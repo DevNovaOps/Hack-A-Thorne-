@@ -1,0 +1,1 @@
+"""courses Django application."""

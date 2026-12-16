@@ -1,0 +1,1 @@
+"""recommendations Django application."""
