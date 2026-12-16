@@ -18,14 +18,14 @@ backend/
 │   └── asgi.py
 ├── apps/                    # Modular Django apps (business logic in services.py)
 │   ├── accounts/            # Custom User model, RBAC permissions, JWT auth APIs
-│   ├── locations/
-│   ├── students/
-│   ├── institutions/
-│   ├── employers/
-│   ├── industries/
-│   ├── skills/
-│   ├── labour_market/
-│   ├── courses/
+│   ├── locations/           # State and District geographic models
+│   ├── students/            # StudentProfile and StudentSkill models
+│   ├── institutions/        # Institution catalog and verification models
+│   ├── employers/           # EmployerProfile models
+│   ├── industries/          # Industry and JobRole models
+│   ├── skills/              # SkillCategory and Skill taxonomy models
+│   ├── labour_market/       # JobPosting (with provenance) and JobRequiredSkill
+│   ├── courses/             # Course and CourseSkill models
 │   ├── curriculum/
 │   ├── training/
 │   ├── analytics/
@@ -41,7 +41,8 @@ backend/
 │   ├── course_recommendation/
 │   └── district_planning/
 ├── docs/
-│   └── API.md               # Endpoint reference
+│   ├── API.md               # Endpoint reference
+│   └── DATABASE_SCHEMA.md   # Normalized MySQL schema & ER documentation
 ├── manage.py
 ├── requirements.txt
 └── .env.example
@@ -120,4 +121,4 @@ Run tests:
 python manage.py test
 ```
 
-See [docs/API.md](docs/API.md) for authentication request/response examples and RBAC details.
+See [docs/API.md](docs/API.md) for authentication request/response examples and RBAC details, and [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md) for the database schema, relationships, and constraints.

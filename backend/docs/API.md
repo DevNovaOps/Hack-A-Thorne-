@@ -217,3 +217,19 @@ Reusable DRF permission classes live in `apps/accounts/permissions.py`:
 - `RoleBasedPermission` (reads `view.allowed_roles`)
 - `require_roles(*roles)` helper for composing custom role combinations
 - `IsOwnerOrAdmin` for object-level ownership checks
+
+---
+
+## Domain Schema Status (Phase 2)
+
+Core normalized database models have been implemented for:
+- `locations` (`State`, `District`)
+- `industries` (`Industry`, `JobRole`)
+- `skills` (`SkillCategory`, `Skill`)
+- `employers` (`EmployerProfile`)
+- `institutions` (`Institution`)
+- `students` (`StudentProfile`, `StudentSkill`)
+- `courses` (`Course`, `CourseSkill`)
+- `labour_market` (`JobPosting`, `JobRequiredSkill`)
+
+See [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) for the complete entity-relationship specification. CRUD and analytics API endpoints for these domain models will be added in Phase 3.
