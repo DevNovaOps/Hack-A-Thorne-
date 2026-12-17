@@ -1,0 +1,71 @@
+.vs-toasts {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 360px;
+  width: calc(100vw - 40px);
+}
+
+.vs-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--glass-strong);
+  border: 1px solid var(--border-color);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--card-shadow);
+  animation: vsSlideUp var(--duration-fast) var(--ease-standard) both;
+}
+
+.vs-toast--success .vs-toast__icon {
+  color: var(--success);
+}
+
+.vs-toast--error .vs-toast__icon {
+  color: var(--danger);
+}
+
+.vs-toast--info .vs-toast__icon {
+  color: var(--cyan);
+}
+
+.vs-toast__icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.vs-toast__content {
+  flex: 1;
+  min-width: 0;
+}
+
+.vs-toast__title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--primary-text);
+}
+
+.vs-toast__message {
+  font-size: 0.78rem;
+  color: var(--secondary-text);
+  margin-top: 2px;
+}
+
+.vs-toast__close {
+  border: none;
+  background: transparent;
+  color: var(--muted-text);
+  padding: 4px;
+  border-radius: 6px;
+}
+
+.vs-toast__close:hover {
+  color: var(--primary-text);
+  background: var(--hover-overlay);
+}

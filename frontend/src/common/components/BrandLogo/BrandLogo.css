@@ -1,0 +1,33 @@
+.vs-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.vs-brand__icon {
+  width: 34px;
+  height: 34px;
+}
+
+.vs-brand--sm .vs-brand__icon {
+  width: 28px;
+  height: 28px;
+}
+
+.vs-brand__text {
+  font-family: var(--font-display);
+  font-size: 1.18rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--primary-text);
+}
+
+.vs-brand__accent {
+  color: var(--orange);
+}
+
+[data-theme='light'] .vs-brand__accent {
+  color: var(--primary-blue);
+}

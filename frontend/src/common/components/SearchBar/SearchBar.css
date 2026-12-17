@@ -1,0 +1,49 @@
+.vs-searchbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+
+.vs-searchbar__icon {
+  position: absolute;
+  left: 12px;
+  color: var(--muted-text);
+  pointer-events: none;
+}
+
+.vs-searchbar__input {
+  width: 100%;
+  height: 38px;
+  padding: 0 42px 0 36px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background: var(--card-surface-alt);
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
+  box-shadow: var(--specular-edge);
+  color: var(--primary-text);
+  font-size: 0.85rem;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.vs-searchbar__input:focus {
+  outline: none;
+  border-color: var(--primary-blue);
+  box-shadow: 0 0 0 3px rgba(37, 137, 255, 0.16), var(--specular-edge);
+}
+
+.vs-searchbar__kbd {
+  position: absolute;
+  right: 10px;
+  font-size: 0.72rem;
+  font-family: var(--font-sans);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--card-background);
+  border: 1px solid var(--border-subtle);
+  color: var(--muted-text);
+  pointer-events: none;
+}

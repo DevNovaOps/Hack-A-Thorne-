@@ -1,0 +1,138 @@
+.vs-stat-card {
+  padding: 20px 22px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  transition:
+    transform var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.vs-stat-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(37, 137, 255, 0.36);
+}
+
+.vs-stat-card__icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+[data-theme='light'] .vs-stat-card__icon {
+  border-radius: 50%;
+}
+
+.vs-stat-card__icon--blue {
+  background: rgba(0, 217, 255, 0.14);
+  border-color: rgba(0, 217, 255, 0.45);
+  color: var(--cyan);
+}
+
+[data-theme='light'] .vs-stat-card__icon--blue {
+  background: #eaf2ff;
+  border-color: transparent;
+  color: var(--primary-blue);
+}
+
+.vs-stat-card__icon--green {
+  background: rgba(34, 201, 133, 0.14);
+  border-color: rgba(34, 201, 133, 0.45);
+  color: var(--success);
+}
+
+[data-theme='light'] .vs-stat-card__icon--green {
+  background: #e7f9ee;
+  border-color: transparent;
+}
+
+.vs-stat-card__icon--amber {
+  background: rgba(255, 176, 32, 0.14);
+  border-color: rgba(255, 176, 32, 0.45);
+  color: var(--warning);
+}
+
+[data-theme='light'] .vs-stat-card__icon--amber {
+  background: #fff6e0;
+  border-color: transparent;
+}
+
+.vs-stat-card__icon--danger {
+  background: rgba(255, 77, 94, 0.14);
+  border-color: rgba(255, 77, 94, 0.45);
+  color: var(--danger);
+}
+
+[data-theme='light'] .vs-stat-card__icon--danger {
+  background: #ffe9ec;
+  border-color: transparent;
+}
+
+.vs-stat-card__icon--purple {
+  background: rgba(168, 85, 247, 0.14);
+  border-color: rgba(168, 85, 247, 0.45);
+  color: var(--purple);
+}
+
+[data-theme='light'] .vs-stat-card__icon--purple {
+  background: #f3e8ff;
+  border-color: transparent;
+}
+
+.vs-stat-card__content {
+  min-width: 0;
+}
+
+.vs-stat-card__label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--secondary-text);
+}
+
+.vs-stat-card__value {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.12;
+  margin-top: 3px;
+  color: var(--primary-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.vs-stat-card__trend {
+  font-size: 0.76rem;
+  font-weight: 600;
+  margin-top: 5px;
+}
+
+.vs-stat-card__trend--blue {
+  color: var(--cyan);
+}
+
+[data-theme='light'] .vs-stat-card__trend--blue {
+  color: var(--primary-blue);
+}
+
+.vs-stat-card__trend--green {
+  color: var(--success);
+}
+
+.vs-stat-card__trend--amber {
+  color: var(--warning);
+}
+
+.vs-stat-card__trend--danger {
+  color: var(--danger);
+}
+
+.vs-stat-card__trend--purple {
+  color: var(--purple);
+}

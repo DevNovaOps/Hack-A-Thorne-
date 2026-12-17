@@ -1,0 +1,10 @@
+.vs-public-layout {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+}
+
+.vs-public-layout__main {
+  flex: 1;
+}

@@ -1,0 +1,48 @@
+.vs-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vs-field__label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--secondary-text);
+}
+
+.vs-field__input {
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background: var(--card-surface-alt);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
+  box-shadow: var(--specular-edge);
+  color: var(--primary-text);
+  font-size: 0.9rem;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+.vs-field__input:focus {
+  outline: none;
+  border-color: var(--primary-blue);
+  box-shadow: 0 0 0 3px rgba(37, 137, 255, 0.2);
+}
+
+.vs-field__input.is-error {
+  border-color: var(--danger);
+}
+
+.vs-field__error {
+  font-size: 0.78rem;
+  color: var(--danger);
+}
+
+.vs-field__hint {
+  font-size: 0.78rem;
+  color: var(--muted-text);
+}

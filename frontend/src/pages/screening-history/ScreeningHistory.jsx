@@ -1,0 +1,333 @@
+import { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Download,
+  Eye,
+  FileSpreadsheet,
+  Flag,
+  History,
+  RefreshCw,
+  ScanText,
+} from 'lucide-react';
+import DashboardLayout from '../../common/layouts/DashboardLayout';
+import StatCard from '../../common/components/StatCard/StatCard';
+import SearchBar from '../../common/components/SearchBar/SearchBar';
+import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
+import DataTable from '../../common/components/DataTable/DataTable';
+import Button from '../../common/components/Button/Button';
+import { useScreening } from '../../hooks/useScreening';
+import { downloadJson, exportCsv } from '../../common/scripts/common';
+import {
+  HISTORY_DOC_FILTERS,
+  HISTORY_RISK_FILTERS,
+  HISTORY_STATUS_FILTERS,
+} from './ScreeningHistory.js';
+import './ScreeningHistory.css';
+
+export default function ScreeningHistory() {
+  const navigate = useNavigate();
+  const { cases, addToast } = useScreening();
+
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [riskFilter, setRiskFilter] = useState('All');
+  const [docFilter, setDocFilter] = useState('All');
+  const [dateFilter, setDateFilter] = useState('30d');
+  const [sortKey, setSortKey] = useState('screenedAt');
+  const [sortDir, setSortDir] = useState('desc');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = cases.filter((c) => {
+      const okStatus = statusFilter === 'All' || c.status === statusFilter;
+      const okRisk = riskFilter === 'All' || c.riskLevel === riskFilter;
+      const okDoc = docFilter === 'All' || c.documentType === docFilter;
+      const okQ =
+        !q ||
+        c.id.toLowerCase().includes(q) ||
+        c.subjectName.toLowerCase().includes(q) ||
+        c.documentNumber.toLowerCase().includes(q);
+      return okStatus && okRisk && okDoc && okQ;
+    });
+
+    return [...list].sort((a, b) => {
+      const factor = sortDir === 'asc' ? 1 : -1;
+      return String(a[sortKey] || '').localeCompare(String(b[sortKey] || '')) * factor;
+    });
+  }, [cases, query, statusFilter, riskFilter, docFilter, sortKey, sortDir]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const paginatedRows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  const handleSort = (key) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortKey(key);
+      setSortDir('asc');
+    }
+  };
+
+  const handleResetFilters = () => {
+    setQuery('');
+    setStatusFilter('All');
+    setRiskFilter('All');
+    setDocFilter('All');
+    setDateFilter('30d');
+    setPage(1);
+    addToast({ type: 'info', title: 'Filters Reset', message: 'Showing all screening records.' });
+  };
+
+  const columns = [
+    {
+      key: 'id',
+      label: 'Case ID',
+      sortable: true,
+      render: (row) => (
+        <Link to={`/cases/${row.id}`} className="vs-case-link">
+          {row.id}
+        </Link>
+      ),
+    },
+    {
+      key: 'subjectName',
+      label: 'Person / Document',
+      sortable: true,
+      render: (row) => (
+        <div className="vs-hist-person">
+          <img src={row.portraitUrl} alt={row.subjectName} />
+          <div>
+            <strong>{row.subjectName}</strong>
+            <span>{row.documentNumber}</span>
+          </div>
+        </div>
+      ),
+    },
+    { key: 'documentType', label: 'Document Type', sortable: true },
+    { key: 'screenedAt', label: 'Screening Date', sortable: true },
+    {
+      key: 'riskLevel',
+      label: 'Risk Level',
+      sortable: true,
+      render: (row) => <RiskBadge level={row.riskLevel} />,
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (row) => <RiskBadge level={row.status} />,
+    },
+    {
+      key: 'decision',
+      label: 'Decision',
+      render: (row) => <RiskBadge level={row.decision} />,
+    },
+    {
+      key: 'actions',
+      label: 'Actions',
+      render: (row) => (
+        <button
+          type="button"
+          className="vs-hist-action-btn"
+          onClick={() => navigate(`/cases/${row.id}`)}
+          title="View Case Details"
+          aria-label={`View details for ${row.id}`}
+        >
+          <Eye size={15} />
+        </button>
+      ),
+    },
+  ];
+
+  const clearedCount = cases.filter((c) => c.status === 'Cleared').length;
+  const flaggedCount = cases.filter((c) => c.status === 'Flagged').length;
+  const highRiskCount = cases.filter((c) => c.riskLevel === 'High').length;
+
+  return (
+    <DashboardLayout
+      title="Screening"
+      accentTitle="History"
+      subtitle="Search, filter, sort, and export past document screening records."
+      breadcrumbs={[
+        { label: 'Workspace', path: '/dashboard' },
+        { label: 'Screening History' },
+      ]}
+      bannerIcon={History}
+      headerActions={
+        <>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => exportCsv(filtered, 'verishield-screening-history.csv')}
+          >
+            <FileSpreadsheet size={14} aria-hidden="true" />
+            <span>Export CSV</span>
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => downloadJson(filtered, 'verishield-screening-history.json')}
+          >
+            <Download size={14} aria-hidden="true" />
+            <span>Download JSON</span>
+          </Button>
+          <Button variant="secondary" size="sm" onClick={handleResetFilters}>
+            <RefreshCw size={14} aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+        </>
+      }
+    >
+      {/* Filters Bar */}
+      <section className="vs-card vs-hist__filters">
+        <label className="vs-hist__filter-col">
+          <span>Date Range</span>
+          <select
+            className="vs-select"
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+          >
+            <option value="30d">Last 30 Days</option>
+            <option value="7d">Last 7 Days</option>
+            <option value="all">All Time</option>
+          </select>
+        </label>
+
+        <label className="vs-hist__filter-col">
+          <span>Status</span>
+          <select
+            className="vs-select"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            {HISTORY_STATUS_FILTERS.map((s) => (
+              <option key={s} value={s}>{s === 'All' ? 'All Statuses' : s}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="vs-hist__filter-col">
+          <span>Risk Level</span>
+          <select
+            className="vs-select"
+            value={riskFilter}
+            onChange={(e) => {
+              setRiskFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            {HISTORY_RISK_FILTERS.map((r) => (
+              <option key={r} value={r}>{r === 'All' ? 'All Risk Levels' : r}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="vs-hist__filter-col">
+          <span>Document Type</span>
+          <select
+            className="vs-select"
+            value={docFilter}
+            onChange={(e) => {
+              setDocFilter(e.target.value);
+              setPage(1);
+            }}
+          >
+            {HISTORY_DOC_FILTERS.map((d) => (
+              <option key={d} value={d}>{d === 'All' ? 'All Documents' : d}</option>
+            ))}
+          </select>
+        </label>
+
+        <div className="vs-hist__search-col">
+          <span>Search</span>
+          <SearchBar
+            value={query}
+            onChange={(val) => {
+              setQuery(val);
+              setPage(1);
+            }}
+            placeholder="Search by name, document number, or case ID..."
+          />
+        </div>
+      </section>
+
+      {/* Summary KPIs */}
+      <section className="vs-kpi-grid">
+        <StatCard label="Total Records" value={cases.length} trend="Active workspace queue" tone="blue" icon={ScanText} />
+        <StatCard label="Cleared" value={clearedCount} trend="Approved entries" tone="green" icon={CheckCircle2} />
+        <StatCard label="Flagged (Review)" value={flaggedCount} trend="Secondary review" tone="amber" icon={AlertTriangle} />
+        <StatCard label="High Risk" value={highRiskCount} trend="Escalated cases" tone="danger" icon={Flag} />
+      </section>
+
+      {/* Data Table + Pagination */}
+      <section className="vs-card vs-hist__table-wrap">
+        <DataTable
+          columns={columns}
+          rows={paginatedRows}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onSort={handleSort}
+        />
+
+        <div className="vs-hist__pagination">
+          <span className="vs-hist__count">
+            Showing {paginatedRows.length} of {filtered.length} records
+          </span>
+
+          <div className="vs-hist__page-controls">
+            <label className="vs-hist__rows-select">
+              <span>Rows per page</span>
+              <select
+                className="vs-select"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+              >
+                <option value={5}>5</option>
+                <option value={10}>10</option>
+              </select>
+            </label>
+
+            <div className="vs-hist__pages">
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={currentPage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Prev
+              </Button>
+              {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => (
+                <button
+                  key={pageNum}
+                  type="button"
+                  className={`vs-hist__page-pill ${currentPage === pageNum ? 'is-active' : ''}`}
+                  onClick={() => setPage(pageNum)}
+                >
+                  {pageNum}
+                </button>
+              ))}
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </DashboardLayout>
+  );
+}

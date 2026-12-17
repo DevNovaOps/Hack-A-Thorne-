@@ -1,0 +1,75 @@
+.vs-footer {
+  border-top: 1px solid var(--border-color);
+  background: var(--secondary-background);
+  padding: 48px 0 24px;
+}
+
+.vs-footer__grid {
+  display: grid;
+  grid-template-columns: 1.5fr repeat(3, 1fr);
+  gap: 32px;
+}
+
+.vs-footer__brand {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vs-footer__desc {
+  font-size: 0.875rem;
+  color: var(--secondary-text);
+  max-width: 340px;
+  line-height: 1.6;
+}
+
+.vs-footer__heading {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--primary-text);
+  margin-bottom: 12px;
+}
+
+.vs-footer__links {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 0.85rem;
+  color: var(--secondary-text);
+}
+
+.vs-footer__links a:hover {
+  color: var(--primary-blue);
+}
+
+.vs-footer__bottom {
+  margin-top: 36px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.78rem;
+  color: var(--muted-text);
+}
+
+.vs-footer__tag {
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-color);
+  background: var(--card-background);
+}
+
+@media (max-width: 900px) {
+  .vs-footer__grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .vs-footer__grid {
+    grid-template-columns: 1fr;
+  }
+}

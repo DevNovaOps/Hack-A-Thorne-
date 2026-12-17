@@ -1,0 +1,145 @@
+.vs-hist__filters {
+  padding: 16px 18px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(140px, 1fr)) 1.5fr;
+  gap: 12px;
+  align-items: end;
+}
+
+.vs-hist__filter-col,
+.vs-hist__search-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vs-hist__filter-col span,
+.vs-hist__search-col span {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--secondary-text);
+}
+
+.vs-hist__table-wrap {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vs-hist-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.vs-hist-person img {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--border-color);
+}
+
+.vs-hist-person strong {
+  display: block;
+  font-size: 0.84rem;
+}
+
+.vs-hist-person span {
+  font-size: 0.74rem;
+  color: var(--muted-text);
+}
+
+.vs-hist-action-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--card-surface-alt);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--specular-edge);
+  color: var(--primary-text);
+  display: grid;
+  place-items: center;
+  transition:
+    transform var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.vs-hist-action-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--primary-blue);
+  color: var(--primary-blue);
+}
+
+.vs-hist__pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.vs-hist__count {
+  font-size: 0.82rem;
+  color: var(--secondary-text);
+}
+
+.vs-hist__page-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.vs-hist__rows-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--secondary-text);
+}
+
+.vs-hist__pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vs-hist__page-pill {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--card-surface-alt);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.vs-hist__page-pill.is-active {
+  background: var(--accent-primary-gradient);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+@media (max-width: 1120px) {
+  .vs-hist__filters {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .vs-hist__search-col {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 560px) {
+  .vs-hist__filters {
+    grid-template-columns: 1fr;
+  }
+}

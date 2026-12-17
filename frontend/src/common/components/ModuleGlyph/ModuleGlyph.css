@@ -1,0 +1,17 @@
+.vs-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  flex-shrink: 0;
+}
+
+.vs-glyph svg {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 4px 14px rgba(0, 217, 255, 0.24));
+}
+
+[data-theme='light'] .vs-glyph svg {
+  filter: drop-shadow(0 4px 10px rgba(7, 91, 238, 0.14));
+}

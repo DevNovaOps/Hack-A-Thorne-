@@ -1,0 +1,56 @@
+.vs-modal {
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border-color);
+  background: var(--card-background);
+  color: var(--primary-text);
+  overflow: hidden;
+}
+
+.vs-modal[open] {
+  display: flex;
+  flex-direction: column;
+  animation: vsSlideUp var(--duration-fast) var(--ease-standard) both;
+}
+
+.vs-modal__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.vs-modal__title {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.vs-modal__subtitle {
+  margin-top: 4px;
+  font-size: 0.85rem;
+  color: var(--secondary-text);
+}
+
+.vs-modal__close {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-color);
+  background: var(--card-surface-alt);
+  color: var(--secondary-text);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.vs-modal__close:hover {
+  color: var(--primary-text);
+  border-color: var(--primary-blue);
+}
+
+.vs-modal__body {
+  padding: 20px 22px;
+  max-height: 75dvh;
+  overflow-y: auto;
+}

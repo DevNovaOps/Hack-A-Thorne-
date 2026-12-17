@@ -1,0 +1,214 @@
+.vs-risk__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.vs-risk__gauge-card,
+.vs-risk__factors-card,
+.vs-risk__dist-card,
+.vs-risk__rec-card {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vs-risk__gauge-wrap {
+  position: relative;
+  width: 220px;
+  margin-inline: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.vs-risk__arc {
+  width: 100%;
+  height: auto;
+}
+
+.vs-risk__score-center {
+  position: relative;
+  margin-top: -54px;
+  text-align: center;
+}
+
+.vs-risk__score-center strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 2.15rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.vs-risk__score-center strong span {
+  font-size: 1rem;
+  color: var(--secondary-text);
+}
+
+.vs-risk__score-center small {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-color);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.vs-risk__legend {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  padding-top: 8px;
+}
+
+.vs-risk__legend-item {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--card-surface-alt);
+  border: 1px solid var(--border-subtle);
+  text-align: center;
+}
+
+.vs-risk__legend-item span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+}
+
+.vs-risk__legend-item i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.vs-risk__legend-item small {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--muted-text);
+  margin-top: 2px;
+}
+
+.vs-risk__disclaimer,
+.vs-risk__rec-note {
+  font-size: 0.78rem;
+  color: var(--muted-text);
+}
+
+.vs-risk__factors-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vs-risk__factor-row {
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--card-surface-alt);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vs-risk__factor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.84rem;
+}
+
+.vs-risk__factor-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.vs-risk__factor-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  overflow: hidden;
+}
+
+.vs-risk__factor-bar div {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.vs-risk__chart-row {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  align-items: center;
+  gap: 16px;
+}
+
+.vs-risk__donut {
+  position: relative;
+  height: 200px;
+}
+
+.vs-risk__donut-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.vs-risk__donut-label strong {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+.vs-risk__donut-label span {
+  font-size: 0.72rem;
+  color: var(--muted-text);
+}
+
+.vs-risk__dist-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vs-risk__dist-legend li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.8rem;
+}
+
+.vs-risk__dist-legend li span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vs-risk__dist-legend li i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+@media (max-width: 1024px) {
+  .vs-risk__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .vs-risk__chart-row {
+    grid-template-columns: 1fr;
+  }
+}

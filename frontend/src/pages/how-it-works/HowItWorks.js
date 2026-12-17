@@ -1,0 +1,52 @@
+export const HOW_IT_WORKS_STEPS = [
+  {
+    step: 1,
+    kind: 'upload',
+    title: 'Upload Document',
+    description: 'Upload a passport, visa, ID or driving licence.',
+    route: '/screening/new',
+  },
+  {
+    step: 2,
+    kind: 'ocr',
+    title: 'OCR Extraction',
+    description: 'Extract key information from the document using AI.',
+    route: '/screening/ocr',
+  },
+  {
+    step: 3,
+    kind: 'validation',
+    title: 'Document Validation',
+    description: 'Verify format, expiry, mandatory fields and data consistency.',
+    route: '/screening/validation',
+  },
+  {
+    step: 4,
+    kind: 'tampering',
+    title: 'Tampering Detection',
+    description: 'Analyze photo, text, stamp and metadata for signs of manipulation.',
+    route: '/screening/tampering',
+  },
+  {
+    step: 5,
+    kind: 'face',
+    title: 'Face Verification',
+    description: 'Compare the document photo with the presented person.',
+    route: '/screening/face-verification',
+  },
+  {
+    step: 6,
+    kind: 'risk',
+    title: 'Risk Assessment',
+    description: 'Calculate an overall risk score with a detailed breakdown.',
+    badgeText: '12/100 Low Risk',
+    route: '/screening/risk-assessment',
+  },
+  {
+    step: 7,
+    kind: 'report',
+    title: 'Screening Report',
+    description: 'Get complete results and make the officer decision (Approve, Review or Reject).',
+    route: '/screening/report',
+  },
+];

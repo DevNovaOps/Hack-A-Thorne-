@@ -1,0 +1,56 @@
+.vs-theme-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-color);
+  background: var(--card-background);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  box-shadow: var(--specular-edge);
+  height: 36px;
+}
+
+.vs-theme-pill__btn {
+  width: 30px;
+  height: 28px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted-text);
+  display: grid;
+  place-items: center;
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+
+.vs-theme-pill__btn:hover {
+  color: var(--primary-text);
+}
+
+.vs-theme-pill__btn:active {
+  transform: scale(0.92);
+}
+
+.vs-theme-pill__btn.is-active {
+  background: rgba(255, 176, 32, 0.16);
+  color: var(--warning);
+}
+
+[data-theme='dark'] .vs-theme-pill__btn.is-active:last-child {
+  background: rgba(37, 137, 255, 0.22);
+  color: var(--cyan);
+}
+
+[data-theme='light'] .vs-theme-pill__btn.is-active:first-child {
+  background: rgba(245, 168, 0, 0.16);
+  color: #d97706;
+}
+
+.vs-theme-pill__sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border-subtle);
+  margin-inline: 2px;
+}

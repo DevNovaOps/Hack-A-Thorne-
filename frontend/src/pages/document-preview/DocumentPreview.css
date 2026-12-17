@@ -1,0 +1,234 @@
+.vs-doc-preview__grid {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.vs-doc-preview__viewer-card,
+.vs-doc-preview__info-card,
+.vs-doc-preview__quality-card {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vs-doc-preview__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vs-doc-preview__file-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+
+.vs-file-pill,
+.vs-page-pill {
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--card-surface-alt);
+  border: 1px solid var(--border-color);
+  font-weight: 600;
+}
+
+.vs-viewer-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  background: var(--card-surface-alt);
+}
+
+.vs-viewer-toolbar__group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vs-tool-btn {
+  height: 32px;
+  min-width: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--card-background);
+  color: var(--primary-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.vs-tool-btn:hover,
+.vs-tool-btn.is-active {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+[data-theme='light'] .vs-tool-btn:hover,
+[data-theme='light'] .vs-tool-btn.is-active {
+  border-color: var(--primary-blue);
+  color: var(--primary-blue);
+}
+
+.vs-zoom-readout {
+  min-width: 44px;
+  text-align: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.vs-viewer-canvas {
+  border-radius: 14px;
+  border: 1px solid var(--border-subtle);
+  background: var(--card-surface-alt);
+  min-height: 320px;
+  display: grid;
+  place-items: center;
+}
+
+.vs-viewer-hint {
+  font-size: 0.78rem;
+  color: var(--muted-text);
+  text-align: center;
+}
+
+.vs-preview-thumbs {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vs-preview-thumb {
+  width: 92px;
+  height: 76px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border-color);
+  background: var(--card-surface-alt);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.vs-preview-thumb.is-active {
+  border-color: var(--primary-blue);
+  box-shadow: 0 0 0 2px rgba(37, 137, 255, 0.2);
+}
+
+.vs-preview-thumb img {
+  width: 44px;
+  height: 44px;
+  border-radius: 5px;
+  object-fit: cover;
+}
+
+.vs-preview-thumb--add {
+  border-style: dashed;
+  color: var(--secondary-text);
+}
+
+.vs-preview-thumb--add:hover {
+  border-color: var(--primary-blue);
+  color: var(--primary-blue);
+}
+
+.vs-doc-preview__side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vs-quality-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.vs-quality-ring {
+  position: relative;
+  width: 82px;
+  height: 82px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.vs-quality-ring svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.vs-quality-ring .track {
+  fill: none;
+  stroke: var(--border-subtle);
+  stroke-width: 8;
+}
+
+.vs-quality-ring .fill {
+  fill: none;
+  stroke: var(--success);
+  stroke-width: 8;
+  stroke-linecap: round;
+}
+
+.vs-quality-ring span {
+  position: absolute;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--success);
+}
+
+.vs-quality-checks {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vs-quality-checks li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+
+.vs-quality-checks svg {
+  color: var(--success);
+}
+
+.vs-quality-checks strong {
+  color: var(--success);
+}
+
+.vs-doc-preview__nav-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (max-width: 1024px) {
+  .vs-doc-preview__grid {
+    grid-template-columns: 1fr;
+  }
+}
