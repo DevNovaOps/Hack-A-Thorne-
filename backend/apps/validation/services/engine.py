@@ -108,6 +108,8 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
     fields_by_name = {f.field_name: f for f in fields_qs}
     if ocr_result.document_subtype == 'AADHAAR' or ocr_result.detected_document_type == DocumentType.AADHAAR:
         effective_type = DocumentType.AADHAAR
+    elif ocr_result.classification_status == 'CLASSIFIED' and ocr_result.detected_document_type != DocumentType.OTHER:
+        effective_type = ocr_result.detected_document_type
     elif document.document_type != DocumentType.OTHER:
         effective_type = document.document_type
     else:

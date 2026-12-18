@@ -11,8 +11,9 @@ CATEGORY_KEYWORDS = {
         'पासपोर्ट', 'પારપત્ર', 'પાસપોર્ટ', 'جواز سفر', 'جواز السفر', '护照', '旅券', 'ПАСПОРТ',
     ),
     DocumentType.VISA: (
-        'VISA', 'ENTRIES', 'NUMBER OF ENTRIES', 'VISA CATEGORY', 'DURATION OF STAY', 'V<',
-        'वीज़ा', 'વિઝા', 'تأشيرة', 'التأشيرة', '签证', '査証', 'ВИЗА',
+        'VISA', 'ENTRIES', 'NO OF ENTRIES', 'NUMBER OF ENTRIES', 'VISA CATEGORY', 'VISA TYPE',
+        'DURATION OF STAY', 'TOURIST', 'MULTIPLE', 'V<', 'VT',
+        'वीज़ा', 'वीजा', 'વિઝા', 'تأشيرة', 'التأشيرة', '签证', '査証', 'ВИЗА',
     ),
     DocumentType.AADHAAR: (
         'AADHAAR', 'AADHAR', 'UNIQUE IDENTIFICATION AUTHORITY', 'UIDAI', 'MERA AADHAAR',
@@ -61,19 +62,27 @@ def classify_document_with_profile(
     upper_text = text.upper()
     scores = {cat: 0.0 for cat in CATEGORY_KEYWORDS}
 
-    if mrz_data.get('detected') and not mrz_data.get('malformed'):
+    if mrz_data.get('detected'):
         fmt = mrz_data.get('format', '')
-        if fmt == 'TD3':
-            scores[DocumentType.PASSPORT] += 0.65
-        elif fmt.startswith('MRV'):
-            scores[DocumentType.VISA] += 0.65
+        raw_mrz_l1 = (mrz_data.get('raw_lines') or [''])[0].upper()
+        weight = 0.65 if not mrz_data.get('malformed') else 0.55
+        if fmt == 'TD3' or (raw_mrz_l1.startswith('P') and fmt != 'MRV-A'):
+            scores[DocumentType.PASSPORT] += weight
+        elif fmt.startswith('MRV') or raw_mrz_l1.startswith('V'):
+            scores[DocumentType.VISA] += weight
         elif fmt == 'TD1':
-            scores[DocumentType.NATIONAL_ID] += 0.55
+            scores[DocumentType.NATIONAL_ID] += weight
 
+    has_visa_marker = ('VISA' in upper_text) or ('वीजा' in text) or ('वीज़ा' in text)
     for category, keywords in CATEGORY_KEYWORDS.items():
         if category == DocumentType.AADHAAR:
             continue
-        hits = sum(1 for kw in keywords if kw in upper_text or kw in text)
+        if category == DocumentType.PASSPORT and has_visa_marker:
+            # Visas routinely contain 'Passport No.' and 'Change of Passport' field labels — only score P< or standalone title
+            clean_text = re.sub(r'\bPASSPORT\s*(?:NO\.?|NUMBER)\b|CHANGE\s+OF\s+PASSPORT', '', upper_text)
+            hits = sum(1 for kw in keywords if kw in clean_text)
+        else:
+            hits = sum(1 for kw in keywords if kw in upper_text or kw in text)
         if hits:
             scores[category] += min(0.75, hits * 0.25)
 

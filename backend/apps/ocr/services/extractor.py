@@ -191,12 +191,13 @@ LABEL_PATTERNS = {
         r'\bдата\s*выдачи\b',
     ],
     'expiry_date': [
-        r'\bdate\s*of\s*exp(?:iry|iration)?\b',
+        r'\bdate\s*of\s*exp(?:iry|ry|iration)?\b',
         r'\bdateof\s*exp(?:iry|iration)?\b',
         r'\bexpir(?:y|ation)\s*date\b',
         r'\bvalid\s*until\b',
         r'\bexpires?\b',
         r'\bdate\s*d[\'’]?expiration\b',
+        r'\bof\s*expir(?:y|ation)\b',
         r'\bfecha\s*de\s*(?:caducidad|vencimiento|expiraci[óo]n)\b',
         r'\bg[üu]ltig\s*bis\b',
         r'(?:समाप्ति\s*तिथि|वैधता\s*तिथि)',
@@ -257,8 +258,10 @@ KNOWN_LABEL_ONLY_WORDS = {
     'fecha de nacimiento', 'geburtsdatum', 'date of issue', 'dateof issue', 'date of iss',
     'issue date', 'date issued', 'date de delivrance', 'date of expiry', 'dateof expiry',
     'expiry date', 'date d expiration', 'fecha de caducidad', 'gultig bis',
-    'passport no', 'passport number', 'passnummer', 'aadhaar no', 'aadhaar number',
+    'passport no', 'passport number', 'pesspon no', 'passnummer', 'aadhaar no', 'aadhaar number',
     'country code', 'type', 'place of birth', 'place of issue', 'signature', 'address',
+    'visa', 'passport', 'aadhaar', 'driving licence', 'driving license', 'permit',
+    'no of entries', 'number of entries', 'place of expiry', 'visa type',
     'लिंग', 'જાતિ', 'الجنس', 'النوع', '性别', '性別', 'пол',
     'राष्ट्रीयता', 'રાષ્ટ્રીયતા', 'الجنسية', '国籍', 'гражданство', 'पता', 'नाम', 'पूरा नाम', 'जन्म तिथि',
 }
@@ -453,10 +456,13 @@ def _find_associated_line(label_idx: int, label_line: dict, visual_lines: list[d
                 continue
             cx1, cy1, cx2, cy2 = cbox
 
+            cy_mid = (cy1 + cy2) / 2.0
+            ly_mid = (ly1 + ly2) / 2.0
             same_row_right = abs(cy1 - ly1) <= l_height * 0.9 and cx1 >= lx2 - 10
             same_row_left = abs(cy1 - ly1) <= l_height * 0.9 and cx2 <= lx1 + 10
             below_col = (
-                cy1 >= ly2 - 6
+                cy_mid > ly_mid + 4.0
+                and cy1 >= ly1 + 6.0
                 and (cy1 - ly2) <= max(90.0, l_height * 4.0)
                 and (min(cx2, lx2 + 140) - max(cx1, lx1 - 140)) > 0
             )
@@ -482,6 +488,26 @@ def _find_associated_line(label_idx: int, label_line: dict, visual_lines: list[d
             if nxt_text and ':' not in nxt_text and '：' not in nxt_text and not _is_label_only(nxt_text):
                 return nxt
     return None
+
+
+def _is_valid_field_value(field_key: str, val: str) -> bool:
+    if not val or _is_label_only(val):
+        return False
+    upper = val.upper().strip()
+    if field_key in {'full_name', 'surname', 'given_names'}:
+        if upper in {'VISA', 'PASSPORT', 'AADHAAR', 'TOURIST', 'MULTIPLE', 'SINGLE', 'REPUBLIC OF INDIA', 'PQ'}:
+            return False
+        if re.search(r'\d', val):
+            return False
+        if not re.search(r'[A-Za-z\u00C0-\u024F\u0900-\u097F\u0A80-\u0AFF\u0600-\u06FF\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF]{3,}', val):
+            return False
+    if field_key == 'document_number':
+        # Document numbers must contain at least one digit and not be an OCR label fragment ending in 'No'
+        if not re.search(r'\d', val):
+            return False
+        if re.search(r'\b(?:no|number|pesspon|passport)\b', val, re.IGNORECASE):
+            return False
+    return True
 
 
 def _clean_extracted_value(field_key: str, raw_val: str) -> tuple[str, str]:
@@ -689,7 +715,7 @@ def extract_structured_fields(
                     val = ', '.join(extra_parts)
 
                 orig_val, norm_val = _clean_extracted_value(target_key, val) if val else ('', '')
-                if orig_val and not _is_label_only(orig_val):
+                if _is_valid_field_value(target_key, orig_val):
                     extracted_map[target_key] = {
                         'value': orig_val,
                         'normalized_value': norm_val,
@@ -703,6 +729,171 @@ def extract_structured_fields(
 
     if document_type == DocumentType.AADHAAR:
         _extract_aadhaar_specifics(visual_lines, extracted_map, default_language)
+
+    if document_type == DocumentType.VISA:
+        # 1) Top header Visa number (e.g. 'REPUBLIC OF INDIA VJ3492817') when unlabeled
+        if 'document_number' not in extracted_map:
+            for ln in visual_lines[:6]:
+                m = re.search(r'\b([A-Z]{1,3}\d{6,9})\b', ln.get('text', '').upper())
+                if m:
+                    conf = ln.get('confidence')
+                    extracted_map['document_number'] = {
+                        'value': m.group(1),
+                        'normalized_value': m.group(1),
+                        'source_language': 'en',
+                        'confidence': conf,
+                        'field_confidence': round(float(conf) * 0.94, 2) if conf is not None else None,
+                        'source_page': ln.get('page', 1),
+                        'bounding_box': ln.get('box'),
+                    }
+                    break
+
+        # 2) Visa category standalone keyword ('TOURIST', 'BUSINESS', 'EMPLOYMENT', 'STUDENT', 'MEDICAL', 'TRANSIT')
+        if 'visa_category' not in extracted_map:
+            for ln in visual_lines:
+                m = re.search(r'\b(TOURIST|BUSINESS|EMPLOYMENT|STUDENT|MEDICAL|TRANSIT|DIPLOMATIC)\b', ln.get('text', '').upper())
+                if m:
+                    conf = ln.get('confidence')
+                    extracted_map['visa_category'] = {
+                        'value': m.group(1),
+                        'normalized_value': m.group(1),
+                        'source_language': 'en',
+                        'confidence': conf,
+                        'field_confidence': round(float(conf) * 0.95, 2) if conf is not None else None,
+                        'source_page': ln.get('page', 1),
+                        'bounding_box': ln.get('box'),
+                    }
+                    break
+
+        # 3) Standalone Entries value ('MULTIPLE', 'SINGLE', 'DOUBLE')
+        if 'entries' not in extracted_map:
+            for ln in visual_lines:
+                m = re.search(r'\b(MULTIPLE|SINGLE|DOUBLE|TRIPLE)\b', ln.get('text', '').upper())
+                if m:
+                    conf = ln.get('confidence')
+                    extracted_map['entries'] = {
+                        'value': m.group(1),
+                        'normalized_value': m.group(1),
+                        'source_language': 'en',
+                        'confidence': conf,
+                        'field_confidence': round(float(conf) * 0.95, 2) if conf is not None else None,
+                        'source_page': ln.get('page', 1),
+                        'bounding_box': ln.get('box'),
+                    }
+                    break
+
+        # 4) Applicant name below 'Given Name' label when stamped line wasn't adjacent in CH det
+        if 'full_name' not in extracted_map:
+            name_lbl_idx = next(
+                (i for i, ln in enumerate(visual_lines) if re.search(r'(?:given\s*name|surname|applicant|last\s*name|\bkame\b)', ln.get('text', ''), re.IGNORECASE)),
+                None,
+            )
+            if name_lbl_idx is not None:
+                lbl_box = _box_metrics(visual_lines[name_lbl_idx].get('box'))
+                for cand in visual_lines:
+                    ctxt = normalize_identity_value(cand.get('text', ''))
+                    if not _is_valid_field_value('full_name', ctxt):
+                        continue
+                    cbox = _box_metrics(cand.get('box'))
+                    if lbl_box and cbox and (-6 <= cbox[1] - lbl_box[3] <= 65.0) and cbox[0] <= lbl_box[2] + 60:
+                        if len(ctxt.split()) >= 2 and ctxt.isupper():
+                            conf = cand.get('confidence')
+                            extracted_map['full_name'] = {
+                                'value': ctxt,
+                                'normalized_value': ctxt,
+                                'source_language': 'en',
+                                'confidence': conf,
+                                'field_confidence': round(float(conf) * 0.92, 2) if conf is not None else None,
+                                'source_page': cand.get('page', 1),
+                                'bounding_box': cand.get('box'),
+                            }
+                            break
+
+        # 5) Visa numeric dates (issue_date on left, expiry_date on right)
+        numeric_date_candidates = []
+        for ln in visual_lines:
+            txt = normalize_identity_value(ln.get('text', ''))
+            m = re.search(r'(\d{2}[./-]\d{2}[./-]\d{4})', txt)
+            cbox = _box_metrics(ln.get('box'))
+            if m and cbox:
+                numeric_date_candidates.append((cbox, m.group(1), ln))
+
+        if 'expiry_date' not in extracted_map and 'issue_date' not in extracted_map and len(numeric_date_candidates) >= 2:
+            # Sort left-to-right on the top visual date row
+            numeric_date_candidates.sort(key=lambda item: item[0][0])
+            left_box, left_val, left_ln = numeric_date_candidates[0]
+            for r_box, r_val, r_ln in numeric_date_candidates[1:]:
+                if abs(r_box[1] - left_box[1]) <= 28.0:
+                    extracted_map['issue_date'] = {
+                        'value': left_val,
+                        'normalized_value': left_val,
+                        'source_language': 'en',
+                        'confidence': left_ln.get('confidence'),
+                        'field_confidence': round(float(left_ln.get('confidence') or 0.0) * 0.92, 2) if left_ln.get('confidence') is not None else None,
+                        'source_page': left_ln.get('page', 1),
+                        'bounding_box': left_ln.get('box'),
+                    }
+                    extracted_map['expiry_date'] = {
+                        'value': r_val,
+                        'normalized_value': r_val,
+                        'source_language': 'en',
+                        'confidence': r_ln.get('confidence'),
+                        'field_confidence': round(float(r_ln.get('confidence') or 0.0) * 0.92, 2) if r_ln.get('confidence') is not None else None,
+                        'source_page': r_ln.get('page', 1),
+                        'bounding_box': r_ln.get('box'),
+                    }
+                    break
+        elif 'expiry_date' not in extracted_map and 'issue_date' in extracted_map and extracted_map['issue_date'].get('bounding_box'):
+            iss_box = _box_metrics(extracted_map['issue_date']['bounding_box'])
+            for r_box, r_val, r_ln in numeric_date_candidates:
+                if iss_box and abs(r_box[1] - iss_box[1]) <= 28.0 and r_box[0] > iss_box[2]:
+                    conf = r_ln.get('confidence')
+                    extracted_map['expiry_date'] = {
+                        'value': r_val,
+                        'normalized_value': r_val,
+                        'source_language': 'en',
+                        'confidence': conf,
+                        'field_confidence': round(float(conf) * 0.92, 2) if conf is not None else None,
+                        'source_page': r_ln.get('page', 1),
+                        'bounding_box': r_ln.get('box'),
+                    }
+                    break
+        elif 'issue_date' not in extracted_map and 'expiry_date' in extracted_map and extracted_map['expiry_date'].get('bounding_box'):
+            exp_box = _box_metrics(extracted_map['expiry_date']['bounding_box'])
+            for ln in visual_lines:
+                txt = normalize_identity_value(ln.get('text', ''))
+                m = DATE_VALUE_REGEX.search(txt)
+                cbox = _box_metrics(ln.get('box'))
+                if m and exp_box and cbox and abs(cbox[1] - exp_box[1]) <= 25.0 and cbox[2] < exp_box[0]:
+                    val = m.group(1).strip()
+                    conf = ln.get('confidence')
+                    extracted_map['issue_date'] = {
+                        'value': val,
+                        'normalized_value': val,
+                        'source_language': 'en',
+                        'confidence': conf,
+                        'field_confidence': round(float(conf) * 0.92, 2) if conf is not None else None,
+                        'source_page': ln.get('page', 1),
+                        'bounding_box': ln.get('box'),
+                    }
+                    break
+
+        # 6) Issuing Country from header ('REPUBLIC OF <COUNTRY>' / 'GOVERNMENT OF <COUNTRY>')
+        if 'issuing_country' not in extracted_map:
+            for ln in visual_lines[:4]:
+                m = re.search(r'(?:REPUBLIC\s+OF|GOVERNMENT\s+OF)\s+([A-Z]{3,20})\b', ln.get('text', '').upper())
+                if m:
+                    conf = ln.get('confidence')
+                    extracted_map['issuing_country'] = {
+                        'value': m.group(1),
+                        'normalized_value': m.group(1),
+                        'source_language': 'en',
+                        'confidence': conf,
+                        'field_confidence': round(float(conf) * 0.94, 2) if conf is not None else None,
+                        'source_page': ln.get('page', 1),
+                        'bounding_box': ln.get('box'),
+                    }
+                    break
 
     # Standalone nationality demonym fallback strictly for schemas containing 'nationality'
     if 'nationality' in schema_keys and 'nationality' not in extracted_map:

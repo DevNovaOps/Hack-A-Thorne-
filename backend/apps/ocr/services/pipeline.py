@@ -152,6 +152,8 @@ def process_document_ocr(
         ):
             extraction_type = 'AADHAAR'
             doc_subtype = 'AADHAAR'
+        elif cls_status == 'CLASSIFIED' and detected_type != 'OTHER':
+            extraction_type = detected_type
         else:
             extraction_type = document.document_type if document.document_type != 'OTHER' else detected_type
 
