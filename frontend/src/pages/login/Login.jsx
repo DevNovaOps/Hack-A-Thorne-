@@ -6,7 +6,8 @@ import Input from '../../common/components/Input/Input';
 import Button from '../../common/components/Button/Button';
 import { useAuth } from '../../hooks/useAuth';
 import { useScreening } from '../../hooks/useScreening';
-import { isValidEmail } from '../../common/scripts/validation';
+import PasswordStrengthMeter from '../../common/components/PasswordStrengthMeter/PasswordStrengthMeter';
+import { isValidEmail, validateStrongPassword } from '../../common/scripts/validation';
 import { DEMO_LOGIN_HINT } from './Login.js';
 import './Login.css';
 
@@ -41,8 +42,8 @@ export default function Login() {
       setError('Please enter a valid officer email address.');
       return;
     }
-    if (!password || password.length < 4) {
-      setError('Please enter your password (minimum 4 characters).');
+    if (!password) {
+      setError('Please enter your password.');
       return;
     }
 
@@ -77,8 +78,9 @@ export default function Login() {
       setError('Please enter your agency badge or reference ID.');
       return;
     }
-    if (!signUpPassword || signUpPassword.length < 4) {
-      setError('Please create a password (minimum 4 characters).');
+    const passwordError = validateStrongPassword(signUpPassword);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (signUpPassword !== signUpConfirmPassword) {
@@ -93,6 +95,7 @@ export default function Login() {
         email: signUpEmail,
         badgeNumber: signUpBadgeId,
         password: signUpPassword,
+        confirmPassword: signUpConfirmPassword,
         remember: true,
       });
       addToast({
@@ -211,7 +214,7 @@ export default function Login() {
           </Button>
 
           <p className="vs-auth-footnote">
-            Demo officer: <strong>{DEMO_LOGIN_HINT.email}</strong> (any 4+ char password) or create a new account in Sign Up.
+            Demo officer: <strong>{DEMO_LOGIN_HINT.email}</strong> or create a new account in Sign Up.
           </p>
         </form>
       ) : (
@@ -249,7 +252,7 @@ export default function Login() {
               type={showSignUpPassword ? 'text' : 'password'}
               value={signUpPassword}
               onChange={(e) => setSignUpPassword(e.target.value)}
-              placeholder="Create password (min 4 characters)"
+              placeholder="Create password (min 8 characters)"
               autoComplete="new-password"
               required
             />
@@ -262,6 +265,8 @@ export default function Login() {
               {showSignUpPassword ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </div>
+
+          <PasswordStrengthMeter password={signUpPassword} />
 
           <Input
             label="Confirm Password"

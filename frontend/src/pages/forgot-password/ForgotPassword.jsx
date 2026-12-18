@@ -12,12 +12,14 @@ import './ForgotPassword.css';
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
+  const [resetPath, setResetPath] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [resetInfo, setResetInfo] = useState(null);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setResetPath('');
     if (!isValidEmail(email)) {
       setError('Enter a valid officer email address.');
       return;
@@ -26,9 +28,18 @@ export default function ForgotPassword() {
     try {
       setSubmitting(true);
       const res = await requestPasswordReset(email);
-      setResetInfo({ email: res.email || email.trim(), token: res.token || 'direct' });
+      const devResetUrl = res?.data?.reset_url;
+      if (devResetUrl) {
+        try {
+          const parsed = new URL(devResetUrl);
+          setResetPath(`${parsed.pathname}${parsed.search}`);
+        } catch {
+          // ignore malformed dev URL
+        }
+      }
+      setSent(true);
     } catch (err) {
-      setError(err.message || 'Unable to send reset link.');
+      setError(err.message || 'Unable to send reset instructions.');
     } finally {
       setSubmitting(false);
     }
@@ -39,20 +50,19 @@ export default function ForgotPassword() {
       heading="Forgot Password"
       subheading="Reset the password for your registered officer account"
     >
-      {resetInfo ? (
+      {sent ? (
         <div className="vs-forgot-success">
           <CheckCircle2 size={34} className="ok" aria-hidden="true" />
-          <h3>Reset Link Ready</h3>
+          <h3>Reset Link Sent</h3>
           <p>
-            Password recovery verified for <strong>{resetInfo.email}</strong>. Continue below to set your new password.
+            If an officer account exists for <strong>{email}</strong>, password recovery instructions have been dispatched.
           </p>
           <div className="vs-forgot-actions">
-            <Link
-              to={`/reset-password?email=${encodeURIComponent(resetInfo.email)}&token=${encodeURIComponent(resetInfo.token)}`}
-              className="vs-auth-link"
-            >
-              Continue to Reset Password &rarr;
-            </Link>
+            {resetPath && (
+              <Link to={resetPath} className="vs-auth-link">
+                Continue to Reset Password &rarr;
+              </Link>
+            )}
             <Link to="/login" className="vs-auth-link">
               <ArrowLeft size={14} aria-hidden="true" /> Return to Sign In
             </Link>
@@ -71,7 +81,7 @@ export default function ForgotPassword() {
           />
           <Button type="submit" variant="primary" size="lg" disabled={submitting}>
             <Mail size={16} aria-hidden="true" />
-            <span>{submitting ? 'Verifying...' : 'Send Reset Link'}</span>
+            <span>{submitting ? 'Sending...' : 'Send Reset Link'}</span>
           </Button>
           <p className="vs-auth-footnote">{FORGOT_PASSWORD_NOTE}</p>
           <Link to="/login" className="vs-auth-link vs-auth-back">

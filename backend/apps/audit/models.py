@@ -1,0 +1,52 @@
+"""Extensible audit logging models for authentication and future screening events."""
+
+import uuid
+
+from django.conf import settings
+from django.db import models
+
+
+class AuditEventType(models.TextChoices):
+    """Standardized audit event types."""
+
+    USER_REGISTERED = 'USER_REGISTERED', 'User Registered'
+    LOGIN_SUCCESS = 'LOGIN_SUCCESS', 'Login Success'
+    LOGIN_FAILED = 'LOGIN_FAILED', 'Login Failed'
+    LOGOUT = 'LOGOUT', 'Logout'
+    TOKEN_REFRESHED = 'TOKEN_REFRESHED', 'Token Refreshed'
+    PROFILE_UPDATED = 'PROFILE_UPDATED', 'Profile Updated'
+    PASSWORD_CHANGED = 'PASSWORD_CHANGED', 'Password Changed'
+    PASSWORD_RESET_REQUESTED = 'PASSWORD_RESET_REQUESTED', 'Password Reset Requested'
+    PASSWORD_RESET_COMPLETED = 'PASSWORD_RESET_COMPLETED', 'Password Reset Completed'
+
+
+class AuditLog(models.Model):
+    """Immutable audit record for security and screening compliance events."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='audit_logs',
+    )
+    event_type = models.CharField(max_length=64, db_index=True)
+    entity_type = models.CharField(max_length=64, default='auth', db_index=True)
+    entity_id = models.CharField(max_length=64, blank=True, default='')
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=255, blank=True, default='')
+    metadata = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'audit_logs'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['event_type', 'created_at']),
+            models.Index(fields=['entity_type', 'entity_id']),
+        ]
+
+    def __str__(self):
+        actor = self.user.email if self.user else 'anonymous'
+        return f'{self.event_type} ({actor}) @ {self.created_at.isoformat()}'

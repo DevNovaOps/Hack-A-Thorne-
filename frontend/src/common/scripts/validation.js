@@ -2,17 +2,41 @@ export function isValidEmail(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
 }
 
-export function getPasswordStrength(password = '') {
-  let score = 0;
-  if (password.length >= 8) score += 1;
-  if (/[A-Z]/.test(password)) score += 1;
-  if (/[0-9]/.test(password)) score += 1;
-  if (/[^A-Za-z0-9]/.test(password)) score += 1;
+export function getPasswordChecks(password = '') {
+  return {
+    minLength: password.length >= 8,
+    hasUpper: /[A-Z]/.test(password),
+    hasLower: /[a-z]/.test(password),
+    hasNumber: /[0-9]/.test(password),
+    hasSpecial: /[^A-Za-z0-9]/.test(password),
+  };
+}
 
-  if (score <= 1) return { label: 'Weak', level: 1, color: 'var(--danger)' };
-  if (score === 2) return { label: 'Fair', level: 2, color: 'var(--warning)' };
-  if (score === 3) return { label: 'Good', level: 3, color: 'var(--cyan)' };
-  return { label: 'Strong', level: 4, color: 'var(--success)' };
+export function getPasswordStrength(password = '') {
+  const checks = getPasswordChecks(password);
+  const passed = Object.values(checks).filter(Boolean).length;
+  const percent = password ? Math.round((passed / 5) * 100) : 0;
+
+  if (passed <= 2) {
+    return { label: 'Weak', level: 1, percent: Math.max(percent, password ? 20 : 0), color: 'var(--danger)', checks };
+  }
+  if (passed === 3) {
+    return { label: 'Fair', level: 2, percent, color: 'var(--warning)', checks };
+  }
+  if (passed === 4) {
+    return { label: 'Good', level: 3, percent, color: 'var(--cyan)', checks };
+  }
+  return { label: 'Strong', level: 4, percent: 100, color: 'var(--success)', checks };
+}
+
+export function validateStrongPassword(password = '') {
+  const checks = getPasswordChecks(password);
+  if (!checks.minLength) return 'Password must be at least 8 characters long.';
+  if (!checks.hasUpper) return 'Password must include at least one uppercase letter.';
+  if (!checks.hasLower) return 'Password must include at least one lowercase letter.';
+  if (!checks.hasNumber) return 'Password must include at least one number.';
+  if (!checks.hasSpecial) return 'Password must include at least one special character.';
+  return '';
 }
 
 export const ALLOWED_DOCUMENT_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];

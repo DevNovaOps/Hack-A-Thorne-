@@ -4,7 +4,8 @@ import { KeyRound } from 'lucide-react';
 import AuthLayout from '../../common/layouts/AuthLayout';
 import Input from '../../common/components/Input/Input';
 import Button from '../../common/components/Button/Button';
-import { getPasswordStrength, isValidEmail } from '../../common/scripts/validation';
+import PasswordStrengthMeter from '../../common/components/PasswordStrengthMeter/PasswordStrengthMeter';
+import { validateStrongPassword } from '../../common/scripts/validation';
 import { resetOfficerPassword } from '../../services/authService';
 import { useScreening } from '../../hooks/useScreening';
 import { PASSWORD_RULES_HINT } from './ResetPassword.js';
@@ -15,24 +16,24 @@ export default function ResetPassword() {
   const [searchParams] = useSearchParams();
   const { addToast } = useScreening();
 
-  const [email, setEmail] = useState(searchParams.get('email') || '');
-  const token = searchParams.get('token') || 'direct';
+  const uid = searchParams.get('uid') || '';
+  const token = searchParams.get('token') || '';
+
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const strength = getPasswordStrength(password);
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!isValidEmail(email)) {
-      setError('Please enter your registered officer email address.');
+    if (!uid || !token) {
+      setError('Missing or invalid password reset link parameters. Please request a new reset link.');
       return;
     }
-    if (password.length < 4) {
-      setError('Password must be at least 4 characters long.');
+    const passwordError = validateStrongPassword(password);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (password !== confirm) {
@@ -42,7 +43,12 @@ export default function ResetPassword() {
 
     try {
       setSubmitting(true);
-      await resetOfficerPassword({ email, token, newPassword: password });
+      await resetOfficerPassword({
+        uid,
+        token,
+        newPassword: password,
+        confirmPassword: confirm,
+      });
       addToast({
         type: 'success',
         title: 'Password Updated',
@@ -50,7 +56,7 @@ export default function ResetPassword() {
       });
       navigate('/login');
     } catch (err) {
-      setError(err.message || 'Unable to reset password.');
+      setError(err.message || 'Password reset failed. Please request a new link.');
     } finally {
       setSubmitting(false);
     }
@@ -65,16 +71,6 @@ export default function ResetPassword() {
         {error && <div className="vs-auth-alert is-error" role="alert">{error}</div>}
 
         <Input
-          label="Officer Email"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="officer.tan@verishield.gov"
-          autoComplete="username"
-          required
-        />
-
-        <Input
           label="New Password"
           type="password"
           value={password}
@@ -84,21 +80,7 @@ export default function ResetPassword() {
           required
         />
 
-        {password && (
-          <div className="vs-strength">
-            <div className="vs-strength__bars">
-              {[1, 2, 3, 4].map((step) => (
-                <span
-                  key={step}
-                  style={{
-                    background: step <= strength.level ? strength.color : 'var(--border-subtle)',
-                  }}
-                />
-              ))}
-            </div>
-            <span style={{ color: strength.color }}>{strength.label}</span>
-          </div>
-        )}
+        <PasswordStrengthMeter password={password} />
 
         <Input
           label="Confirm Password"
@@ -114,7 +96,7 @@ export default function ResetPassword() {
 
         <Button type="submit" variant="primary" size="lg" disabled={submitting}>
           <KeyRound size={16} aria-hidden="true" />
-          <span>{submitting ? 'Updating...' : 'Reset Password'}</span>
+          <span>{submitting ? 'Resetting...' : 'Reset Password'}</span>
         </Button>
 
         <Link to="/login" className="vs-auth-link vs-auth-back">

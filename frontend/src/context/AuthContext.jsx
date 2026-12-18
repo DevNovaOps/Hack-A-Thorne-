@@ -1,17 +1,29 @@
 import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  clearAuthTokens,
+  getStoredAccessToken,
+  getStoredRefreshToken,
+  saveAuthTokens,
+  USE_MOCK_AUTH,
+} from '../services/api';
+import {
+  getOfficerProfile,
   loginOfficer,
-  persistProfileChangesInRegistry,
+  logoutOfficer,
   registerOfficer,
+  updateOfficerProfileApi,
 } from '../services/authService';
 
 export const AuthContext = createContext(null);
 
 const USER_STORAGE_KEY = 'verishield_officer_session';
-const TOKEN_STORAGE_KEY = 'verishield_access_token';
 
 function loadSavedOfficer() {
   try {
+    const token = getStoredAccessToken() || getStoredRefreshToken();
+    if (!token && !USE_MOCK_AUTH) {
+      return null;
+    }
     const raw =
       window.localStorage.getItem(USER_STORAGE_KEY) ||
       window.sessionStorage.getItem(USER_STORAGE_KEY);
@@ -25,76 +37,120 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(loadSavedOfficer);
   const [sessionExpired, setSessionExpired] = useState(false);
 
-  const persistSession = useCallback((response, remember = true) => {
-    setUser(response.user);
-    setSessionExpired(false);
+  const persistUser = useCallback((nextUser, remember = true) => {
+    setUser(nextUser);
     try {
-      window.sessionStorage.setItem(TOKEN_STORAGE_KEY, response.accessToken);
-      window.sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(response.user));
-      if (remember) {
-        window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(response.user));
+      if (nextUser) {
+        const serialized = JSON.stringify(nextUser);
+        window.sessionStorage.setItem(USER_STORAGE_KEY, serialized);
+        if (remember) {
+          window.localStorage.setItem(USER_STORAGE_KEY, serialized);
+        } else {
+          window.localStorage.removeItem(USER_STORAGE_KEY);
+        }
       } else {
+        window.sessionStorage.removeItem(USER_STORAGE_KEY);
         window.localStorage.removeItem(USER_STORAGE_KEY);
       }
     } catch {
       // ignore storage quota errors
     }
-    return response.user;
   }, []);
 
   const login = useCallback(
     async ({ email, password, remember = true }) => {
       const response = await loginOfficer({ email, password });
-      return persistSession(response, remember);
+      saveAuthTokens({
+        accessToken: response.accessToken,
+        refreshToken: response.refreshToken,
+        remember,
+      });
+      setSessionExpired(false);
+      persistUser(response.user, remember);
+      return response.user;
     },
-    [persistSession]
+    [persistUser]
   );
 
   const register = useCallback(
-    async ({ fullName, email, badgeNumber, password, remember = true }) => {
-      const response = await registerOfficer({ fullName, email, badgeNumber, password });
-      return persistSession(response, remember);
+    async ({ fullName, email, badgeNumber, password, confirmPassword, remember = true }) => {
+      const response = await registerOfficer({
+        fullName,
+        email,
+        badgeNumber,
+        password,
+        confirmPassword,
+      });
+      saveAuthTokens({
+        accessToken: response.accessToken,
+        refreshToken: response.refreshToken,
+        remember,
+      });
+      setSessionExpired(false);
+      persistUser(response.user, remember);
+      return response.user;
     },
-    [persistSession]
+    [persistUser]
   );
 
-  const logout = useCallback(() => {
-    setUser(null);
+  const clearSessionState = useCallback(() => {
+    clearAuthTokens();
+    persistUser(null);
+  }, [persistUser]);
+
+  const logout = useCallback(async () => {
+    const refreshToken = getStoredRefreshToken();
+    clearSessionState();
     try {
-      window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
-      window.sessionStorage.removeItem(USER_STORAGE_KEY);
-      window.localStorage.removeItem(USER_STORAGE_KEY);
+      if (refreshToken) {
+        await logoutOfficer(refreshToken);
+      }
     } catch {
-      // ignore
+      // Local session is already cleared even if token was already expired
     }
-  }, []);
+  }, [clearSessionState]);
 
   const updateOfficerProfile = useCallback(
-    (updates) => {
-      if (!user) return;
-      const updated = { ...user, ...updates };
-      setUser(updated);
-      persistProfileChangesInRegistry(updated);
-      try {
-        window.sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updated));
-        if (window.localStorage.getItem(USER_STORAGE_KEY)) {
-          window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(updated));
-        }
-      } catch {
-        // ignore
-      }
+    async (updates) => {
+      if (!user) return null;
+      const updated = await updateOfficerProfileApi(updates);
+      const remember = Boolean(window.localStorage.getItem(USER_STORAGE_KEY));
+      persistUser(updated, remember);
+      return updated;
     },
-    [user]
+    [user, persistUser]
   );
+
+  useEffect(() => {
+    if (USE_MOCK_AUTH) return;
+    const token = getStoredAccessToken() || getStoredRefreshToken();
+    if (!token) return;
+
+    let cancelled = false;
+    getOfficerProfile()
+      .then((freshUser) => {
+        if (!cancelled && freshUser) {
+          const remember = Boolean(window.localStorage.getItem(USER_STORAGE_KEY));
+          persistUser(freshUser, remember);
+        }
+      })
+      .catch(() => {
+        // Interceptor handles 401 refresh/expiry automatically
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [persistUser]);
 
   useEffect(() => {
     const onExpired = () => {
       setSessionExpired(true);
-      logout();
+      clearSessionState();
     };
     window.addEventListener('verishield:session-expired', onExpired);
     return () => window.removeEventListener('verishield:session-expired', onExpired);
-  }, [logout]);
+  }, [clearSessionState]);
 
   const value = useMemo(
     () => ({
