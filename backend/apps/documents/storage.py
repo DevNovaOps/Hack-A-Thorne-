@@ -13,10 +13,18 @@ from django.utils import timezone
 class PrivateDocumentStorage:
     """Encapsulate private local file storage (swappable for cloud object storage in later phases)."""
 
-    def __init__(self, base_location: Path | None = None):
-        self.base_location = Path(base_location or settings.PRIVATE_MEDIA_ROOT).resolve()
-        self.base_location.mkdir(parents=True, exist_ok=True)
-        self._storage = FileSystemStorage(location=str(self.base_location))
+    def __init__(self, base_location: Path | str | None = None):
+        self._explicit_location = Path(base_location).resolve() if base_location else None
+
+    @property
+    def base_location(self) -> Path:
+        root = self._explicit_location or Path(settings.PRIVATE_MEDIA_ROOT).resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        return root
+
+    @property
+    def _storage(self) -> FileSystemStorage:
+        return FileSystemStorage(location=str(self.base_location))
 
     def build_relative_path(self, user_id, extension: str) -> tuple[str, str]:
         """Generate a randomized UUID storage filename and partitioned relative path."""
@@ -28,9 +36,10 @@ class PrivateDocumentStorage:
     def _safe_resolve(self, relative_path: str) -> Path:
         """Ensure resolved path never escapes PRIVATE_MEDIA_ROOT."""
         normalized = str(relative_path or '').lstrip('/\\')
-        candidate = (self.base_location / normalized).resolve()
+        root = self.base_location
+        candidate = (root / normalized).resolve()
         try:
-            candidate.relative_to(self.base_location)
+            candidate.relative_to(root)
         except ValueError as exc:
             raise ValidationError('Invalid storage path.') from exc
         return candidate
