@@ -1,5 +1,7 @@
 """Authentication, profile, and password management API views."""
 
+import logging
+
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.tokens import default_token_generator
@@ -30,6 +32,7 @@ from .serializers import (
 )
 
 User = get_user_model()
+logger = logging.getLogger(__name__)
 
 
 def _issue_tokens_for_user(user):
@@ -238,18 +241,21 @@ class ForgotPasswordView(APIView):
                 frontend_origin = 'http://localhost:5173'
             reset_url = f'{frontend_origin}/reset-password?uid={uid}&token={token}'
 
-            send_mail(
-                subject='VeriShield AI — Password Reset Instructions',
-                message=(
-                    f'Hello {user.full_name},\n\n'
-                    f'Use the following time-limited link to reset your VeriShield AI password:\n'
-                    f'{reset_url}\n\n'
-                    f'If you did not request this reset, you can ignore this message.'
-                ),
-                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'no-reply@verishield.local'),
-                recipient_list=[user.email],
-                fail_silently=True,
-            )
+            try:
+                send_mail(
+                    subject='VeriShield AI — Password Reset Instructions',
+                    message=(
+                        f'Hello {user.full_name},\n\n'
+                        f'Use the following time-limited link to reset your VeriShield AI password:\n'
+                        f'{reset_url}\n\n'
+                        f'If you did not request this reset, you can ignore this message.'
+                    ),
+                    from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'no-reply@verishield.local'),
+                    recipient_list=[user.email],
+                    fail_silently=False,
+                )
+            except Exception as exc:
+                logger.exception('Failed to send password reset email to %s: %s', user.email, exc)
 
             record_audit_event(
                 AuditEventType.PASSWORD_RESET_REQUESTED,
