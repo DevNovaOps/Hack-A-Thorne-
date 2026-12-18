@@ -44,6 +44,7 @@ export default function OCRResults() {
   const [zoom, setZoom] = useState(100);
   const [languageHint, setLanguageHint] = useState('auto');
   const [translateRequested, setTranslateRequested] = useState(false);
+  const [showTranslit, setShowTranslit] = useState(false);
 
   const documentId = uploadedFile?.documentId || workflowData.id;
 
@@ -72,6 +73,17 @@ export default function OCRResults() {
   const avgConfidence =
     workflowData.ocrMeta?.averageConfidence ?? computeAverageConfidence(workflowData.ocrFields);
   const mrz = workflowData.mrzData;
+  const isAadhaarDoc =
+    workflowData.ocrMeta?.documentSubtype === 'AADHAAR' ||
+    workflowData.ocrMeta?.detectedDocumentType === 'AADHAAR';
+  const langLabel =
+    workflowData.ocrMeta?.detectedLanguages?.length > 0
+      ? workflowData.ocrMeta.detectedLanguages.join(' + ')
+      : workflowData.ocrMeta?.detectedLanguageName || 'Unknown';
+  const scriptLabel =
+    workflowData.ocrMeta?.detectedScripts?.length > 0
+      ? workflowData.ocrMeta.detectedScripts.join(' + ')
+      : workflowData.ocrMeta?.detectedScript || 'UNKNOWN';
 
   const handleToggleEdit = async () => {
     if (editing) {
@@ -256,7 +268,11 @@ export default function OCRResults() {
                 onClick={() => setRawExpanded((p) => !p)}
                 aria-expanded={rawExpanded}
               >
-                <span>Extracted raw text &amp; MRZ ({workflowData.rawOcrLines.length} lines)</span>
+                <span>
+                  {isAadhaarDoc
+                    ? `Extracted raw text (${workflowData.rawOcrLines.length} lines)`
+                    : `Extracted raw text & MRZ (${workflowData.rawOcrLines.length} lines)`}
+                </span>
                 {rawExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>
               {rawExpanded && (
@@ -272,7 +288,7 @@ export default function OCRResults() {
               )}
             </div>
 
-            {mrz?.detected && (
+            {!isAadhaarDoc && mrz?.detected && (
               <div className="vs-ocr__raw-box" style={{ marginTop: '12px' }}>
                 <div className="vs-ocr__raw-toggle" style={{ cursor: 'default' }}>
                   <span>
@@ -318,21 +334,25 @@ export default function OCRResults() {
                   </strong>
                   <span>
                     {workflowData.ocrFields.filter((f) => f.value).length} of {workflowData.ocrFields.length} fields detected
-                    {avgConfidence ? ` • Avg OCR confidence: ${avgConfidence}%` : ''}
+                    {avgConfidence !== null && avgConfidence !== undefined ? ` • OCR conf: ${avgConfidence}%` : ''}
+                    {workflowData.ocrMeta?.fieldExtractionConfidence !== null &&
+                    workflowData.ocrMeta?.fieldExtractionConfidence !== undefined
+                      ? ` • Field conf: ${workflowData.ocrMeta.fieldExtractionConfidence}%`
+                      : ''}
                     {workflowData.ocrMeta?.classificationStatus === 'NEEDS_REVIEW'
-                      ? ' • Classification: NEEDS_REVIEW'
+                      ? ` • Class: NEEDS_REVIEW${workflowData.ocrMeta?.classificationConfidence ? ` (${workflowData.ocrMeta.classificationConfidence}%)` : ''}`
                       : workflowData.ocrMeta?.detectedDocumentType
-                        ? ` • Class: ${workflowData.ocrMeta.detectedDocumentType}`
+                        ? ` • Class: ${workflowData.ocrMeta.documentSubtype || workflowData.ocrMeta.detectedDocumentType}${workflowData.ocrMeta?.classificationConfidence ? ` (${workflowData.ocrMeta.classificationConfidence}%)` : ''}`
                         : ''}
                   </span>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px', fontSize: '12px' }}>
                     <span className="vs-ocr__demo-tag">
-                      Lang: {workflowData.ocrMeta?.detectedLanguageName || 'Unknown'}
+                      Lang: {langLabel}
                       {workflowData.ocrMeta?.languageConfidence ? ` (${workflowData.ocrMeta.languageConfidence}%)` : ''}
                       {workflowData.ocrMeta?.isMixedLanguage ? ' • Mixed' : ''}
                     </span>
                     <span className="vs-ocr__demo-tag">
-                      Script: {workflowData.ocrMeta?.detectedScript || 'UNKNOWN'}
+                      Script: {scriptLabel}
                       {workflowData.ocrMeta?.isRtl ? ' (RTL)' : ''}
                     </span>
                   </div>
@@ -349,15 +369,26 @@ export default function OCRResults() {
                 <h2>Extracted information</h2>
               </div>
 
-              <Button
-                variant={editing ? 'primary' : 'secondary'}
-                size="sm"
-                onClick={handleToggleEdit}
-                disabled={saving || workflowData.ocrFields.length === 0}
-              >
-                {editing ? <Save size={14} aria-hidden="true" /> : <Edit3 size={14} aria-hidden="true" />}
-                <span>{saving ? 'Saving...' : editing ? 'Save edits' : 'Edit fields'}</span>
-              </Button>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                {workflowData.ocrFields.some((f) => f.transliteratedValue) && (
+                  <Button
+                    variant={showTranslit ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => setShowTranslit((v) => !v)}
+                  >
+                    <span>{showTranslit ? 'Hide Transliteration' : 'Show Transliteration'}</span>
+                  </Button>
+                )}
+                <Button
+                  variant={editing ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={handleToggleEdit}
+                  disabled={saving || workflowData.ocrFields.length === 0}
+                >
+                  {editing ? <Save size={14} aria-hidden="true" /> : <Edit3 size={14} aria-hidden="true" />}
+                  <span>{saving ? 'Saving...' : editing ? 'Save edits' : 'Edit fields'}</span>
+                </Button>
+              </div>
             </div>
 
             <div className="vs-ocr__fields-table">
@@ -373,7 +404,7 @@ export default function OCRResults() {
                 </div>
               ) : (
                 workflowData.ocrFields.map((field) => {
-                  const conf = field.confidence;
+                  const conf = field.fieldConfidence ?? field.confidence;
                   const isWarn = typeof conf === 'number' && conf < 80;
                   const missing = !field.value;
                   return (
@@ -400,15 +431,17 @@ export default function OCRResults() {
                         ) : (
                           <div>
                             <span className={missing ? 'muted' : ''} dir="auto">
-                              {field.value || 'Not detected'}
+                              {field.value || 'NOT_DETECTED'}
                             </span>
-                            {(field.transliteratedValue || field.translatedValue) && (
+                            {(showTranslit && field.transliteratedValue) || field.translatedValue ? (
                               <div style={{ fontSize: '11px', color: 'var(--secondary-text)', marginTop: '2px' }}>
-                                {field.transliteratedValue && <span>Translit: {field.transliteratedValue}</span>}
-                                {field.transliteratedValue && field.translatedValue && ' • '}
+                                {showTranslit && field.transliteratedValue && (
+                                  <span>Translit: {field.transliteratedValue}</span>
+                                )}
+                                {showTranslit && field.transliteratedValue && field.translatedValue && ' • '}
                                 {field.translatedValue && <span>Translated: {field.translatedValue}</span>}
                               </div>
-                            )}
+                            ) : null}
                           </div>
                         )}
                       </div>

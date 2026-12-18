@@ -65,6 +65,7 @@ function mapOcrResultToWorkflow(ocrPayload) {
     translatedValue: f.translated_value || '',
     sourceLanguage: f.source_language || '',
     confidence: f.confidence !== null && f.confidence !== undefined ? Number(f.confidence) : null,
+    fieldConfidence: f.field_confidence !== null && f.field_confidence !== undefined ? Number(f.field_confidence) : null,
     sourcePage: f.source_page || 1,
     boundingBox: f.bounding_box || null,
     extractionStatus: f.extraction_status,
@@ -97,9 +98,15 @@ function mapOcrResultToWorkflow(ocrPayload) {
         result.average_confidence !== null && result.average_confidence !== undefined
           ? Number(result.average_confidence)
           : null,
+      fieldExtractionConfidence:
+        result.field_extraction_confidence !== null && result.field_extraction_confidence !== undefined
+          ? Number(result.field_extraction_confidence)
+          : null,
       detectedLanguage: result.detected_language || 'unknown',
       detectedLanguageName: result.detected_language_name || 'Unknown',
+      detectedLanguages: Array.isArray(result.detected_languages) ? result.detected_languages : [],
       detectedScript: result.detected_script || 'UNKNOWN',
+      detectedScripts: Array.isArray(result.detected_scripts) ? result.detected_scripts : [],
       languageConfidence:
         result.language_confidence !== null && result.language_confidence !== undefined
           ? Number(result.language_confidence)
@@ -108,6 +115,7 @@ function mapOcrResultToWorkflow(ocrPayload) {
       isRtl: Boolean(result.is_rtl),
       languageDetails: result.language_details || {},
       detectedDocumentType: result.detected_document_type,
+      documentSubtype: result.document_subtype || '',
       classificationConfidence:
         result.classification_confidence !== null && result.classification_confidence !== undefined
           ? Number(result.classification_confidence)
