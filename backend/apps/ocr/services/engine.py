@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 _ENGINE_LOCK = threading.Lock()
 _LEGACY_ENGINE = None
-_RAPID_V3_CACHE: dict[tuple[str, str], RapidOCRv3] = {}
+_RAPID_V3_CACHE: dict[tuple[str, str, str], RapidOCRv3] = {}
 
 
 def get_ocr_engine() -> RapidOCRLegacy:
@@ -35,17 +35,22 @@ def get_ocr_engine() -> RapidOCRLegacy:
     return _LEGACY_ENGINE
 
 
-def get_rapidocr_v3(ocr_version: OCRVersion = OCRVersion.PPOCRV5, lang_rec: LangRec = LangRec.EN) -> RapidOCRv3:
-    """Return a cached thread-safe RapidOCR v3 ONNX instance for a given version & recognition script."""
-    key = (ocr_version.name, lang_rec.name)
+def get_rapidocr_v3(
+    ocr_version: OCRVersion = OCRVersion.PPOCRV5,
+    lang_rec: LangRec = LangRec.EN,
+    det_ocr_version: OCRVersion = OCRVersion.PPOCRV4,
+    lang_det: LangDet = LangDet.CH,
+) -> RapidOCRv3:
+    """Return a cached thread-safe RapidOCR v3 ONNX instance for a given detector & recognition script."""
+    key = (det_ocr_version.name, lang_det.name, f'{ocr_version.name}:{lang_rec.name}')
     if key not in _RAPID_V3_CACHE:
         with _ENGINE_LOCK:
             if key not in _RAPID_V3_CACHE:
                 _RAPID_V3_CACHE[key] = RapidOCRv3(
                     params={
                         'Det.engine_type': EngineType.ONNXRUNTIME,
-                        'Det.ocr_version': OCRVersion.PPOCRV4,
-                        'Det.lang_type': LangDet.CH,
+                        'Det.ocr_version': det_ocr_version,
+                        'Det.lang_type': lang_det,
                         'Det.model_type': ModelType.MOBILE,
                         'Rec.engine_type': EngineType.ONNXRUNTIME,
                         'Rec.ocr_version': ocr_version,
@@ -154,12 +159,27 @@ def _parse_rapidv3_output(out, page_num: int) -> list[dict]:
     return _sort_lines(lines)
 
 
-def _run_rapidocr_v3(bgr_image, page_num: int, ocr_version: OCRVersion, lang_rec: LangRec) -> tuple[list[dict], float]:
-    engine = get_rapidocr_v3(ocr_version=ocr_version, lang_rec=lang_rec)
+def _avg_conf(lines: list[dict]) -> float:
+    return round(sum(float(ln.get('confidence') or 0.0) for ln in lines) / len(lines), 2) if lines else 0.0
+
+
+def _run_rapidocr_v3(
+    bgr_image,
+    page_num: int,
+    ocr_version: OCRVersion,
+    lang_rec: LangRec,
+    det_ocr_version: OCRVersion = OCRVersion.PPOCRV4,
+    lang_det: LangDet = LangDet.CH,
+) -> tuple[list[dict], float]:
+    engine = get_rapidocr_v3(
+        ocr_version=ocr_version,
+        lang_rec=lang_rec,
+        det_ocr_version=det_ocr_version,
+        lang_det=lang_det,
+    )
     out = engine(bgr_image)
     lines = _parse_rapidv3_output(out, page_num)
-    avg = sum(ln['confidence'] for ln in lines) / len(lines) if lines else 0.0
-    return lines, round(avg, 2)
+    return lines, _avg_conf(lines)
 
 
 def _run_tesseract(bgr_image, page_num: int, lang_spec: str, psm: int = 6) -> tuple[list[dict], float]:
@@ -355,6 +375,79 @@ def _merge_uncovered_dbnet_regions(
     return _sort_lines(merged)
 
 
+def _supplement_stamped_latin_words(primary_lines: list[dict], preprocessed: dict, page_num: int) -> list[dict]:
+    """Recover clean Latin words (e.g. names under ink stamps) missed by CH DBNet using MULTI DBNet."""
+    probe_img = preprocessed.get('deskewed_bgr') if preprocessed.get('deskewed_bgr') is not None else preprocessed.get('enhanced_bgr')
+    if probe_img is None:
+        return primary_lines
+    try:
+        multi_lines, _ = _run_rapidocr_v3(
+            probe_img,
+            page_num,
+            OCRVersion.PPOCRV5,
+            LangRec.EN,
+            det_ocr_version=OCRVersion.PPOCRV4,
+            lang_det=LangDet.MULTI,
+        )
+    except Exception as exc:
+        logger.debug('MULTI detector supplement skipped: %s', exc)
+        return primary_lines
+
+    candidates = []
+    for mln in multi_lines:
+        txt = (mln.get('text') or '').strip()
+        conf = float(mln.get('confidence') or 0.0)
+        box = mln.get('box')
+        if conf < 88.0 or not box or len(txt) < 3 or not txt.isascii():
+            continue
+        if not re.search(r'[A-Za-z]{2,}', txt):
+            continue
+        if _overlaps_existing_line(box, primary_lines):
+            continue
+        band = _line_y_band(box)
+        if band is not None:
+            candidates.append((band, txt, conf, box))
+
+    if not candidates:
+        return primary_lines
+
+    # Group uncovered words lying on the same horizontal row left-to-right (e.g. 'SHARMA' + 'AARAV')
+    candidates.sort(key=lambda item: (item[0][1], item[0][0]))
+    rows: list[list[tuple[tuple[float, float, float, float], str, float, list]]] = []
+    for item in candidates:
+        x1, y1, x2, y2 = item[0]
+        h = max(8.0, y2 - y1)
+        placed = False
+        for row in rows:
+            rx1, ry1, rx2, ry2 = row[0][0]
+            if abs(y1 - ry1) <= max(14.0, h * 0.85):
+                row.append(item)
+                placed = True
+                break
+        if not placed:
+            rows.append([item])
+
+    merged = list(primary_lines)
+    for row in rows:
+        row.sort(key=lambda item: item[0][0])
+        joined_text = ' '.join(item[1] for item in row)
+        avg_c = round(sum(item[2] for item in row) / len(row), 2)
+        min_x = min(item[0][0] for item in row)
+        min_y = min(item[0][1] for item in row)
+        max_x = max(item[0][2] for item in row)
+        max_y = max(item[0][3] for item in row)
+        merged.append(
+            {
+                'text': joined_text,
+                'confidence': avg_c,
+                'box': [[min_x, min_y], [max_x, min_y], [max_x, max_y], [min_x, max_y]],
+                'page': page_num,
+            }
+        )
+
+    return _sort_lines(merged)
+
+
 def _run_explicit_language(preprocessed: dict, lang_code: str, page_num: int) -> dict | None:
     """Execute the benchmarked optimal engine for a known/hinted language code."""
     code = (lang_code or '').lower().strip()
@@ -492,24 +585,6 @@ def run_multilingual_ocr_on_page(
             routed['probe'] = {'osd': osd}
             return routed
 
-    if osd_script == 'devanagari' and osd_conf >= 1.0:
-        routed = _run_explicit_language(preprocessed, 'hi', page_num)
-        if routed:
-            probe_img = preprocessed.get('deskewed_bgr') if preprocessed.get('deskewed_bgr') is not None else enhanced
-            if not any(re.search(r'(?<!\d)\d{4}[\s\-]?\d{4}[\s\-]?\d{4}(?!\d)', ln.get('text', '')) for ln in routed['lines']):
-                en_probe, _ = _run_rapidocr_v3(probe_img, page_num, OCRVersion.PPOCRV5, LangRec.EN)
-                routed['lines'] = _merge_uncovered_dbnet_regions(
-                    routed['lines'], en_probe, probe_img, 'eng+hin', page_num
-                )
-            routed['probe'] = {'osd': osd, 'dbnet_merged': True}
-            return routed
-
-    if osd_script == 'gujarati' and osd_conf >= 1.0:
-        routed = _run_explicit_language(preprocessed, 'gu', page_num)
-        if routed:
-            routed['probe'] = {'osd': osd}
-            return routed
-
     if osd_script in {'han', 'japanese'}:
         if _tesseract_available() and _has_tessdata_langs('jpn+chi_sim+eng'):
             probe_lines, _ = _run_tesseract(enhanced, page_num, 'jpn+chi_sim+eng', psm=6)
@@ -521,7 +596,7 @@ def run_multilingual_ocr_on_page(
                 routed['probe'] = {'osd': osd, 'cjk_resolved': target_lang}
                 return routed
 
-    # Try RapidOCR EN (0% CER on EN + accurate MRZ '<' brackets)
+    # Try RapidOCR EN (0% CER on EN + accurate MRZ '<' brackets + resilient to guilloche patterns)
     en_lines, en_avg = _run_with_adaptive_fallback(
         lambda img: _run_rapidocr_v3(img, page_num, OCRVersion.PPOCRV5, LangRec.EN),
         preprocessed,
@@ -529,22 +604,51 @@ def run_multilingual_ocr_on_page(
     en_text = '\n'.join(ln['text'] for ln in en_lines)
     en_lang_info = detect_language_and_script(en_text, en_lines) if en_lines else {'detected_language': 'unknown'}
 
-    # Probe Indic/bilingual scripts BEFORE European Latin upgrade whenever OSD is absent/low-confidence,
-    # any line is low-confidence (< 85%, typical when EN reads Hindi/Gujarati), Indian ID signals appear without MRZ,
-    # or RapidOCR failed Latin verification
     upper_en = en_text.upper()
     has_weak_line = any(ln['confidence'] < 85.0 for ln in en_lines)
+    has_mrz_or_travel_title = (
+        '<<' in upper_en
+        or bool(re.search(r'\b(PASSPORT|VISA|PASSEPORT|REISEPASS|PASAPORTE)\b', upper_en))
+    )
+
+    # Indic routing only runs on non-MRZ / non-international-travel documents, or when OSD
+    # clearly identifies Devanagari/Gujarati without MRZ/travel headings. Never let a noisy
+    # Tesseract pass over stamps/guilloche overwrite a clean RapidOCR EN travel-document read.
+    if not has_mrz_or_travel_title and osd_script in {'devanagari', 'gujarati'} and osd_conf >= 1.0:
+        target_indic = 'hi' if osd_script == 'devanagari' else 'gu'
+        routed = _run_explicit_language(preprocessed, target_indic, page_num)
+        if routed:
+            routed_avg = _avg_conf(routed['lines'])
+            if routed_avg >= max(62.0, en_avg - 12.0):
+                probe_img = preprocessed.get('deskewed_bgr') if preprocessed.get('deskewed_bgr') is not None else enhanced
+                if target_indic == 'hi' and not any(
+                    re.search(r'(?<!\d)\d{4}[\s\-]?\d{4}[\s\-]?\d{4}(?!\d)', ln.get('text', ''))
+                    for ln in routed['lines']
+                ):
+                    routed['lines'] = _merge_uncovered_dbnet_regions(
+                        routed['lines'], en_lines, probe_img, 'eng+hin', page_num
+                    )
+                elif target_indic == 'gu':
+                    routed['lines'] = _merge_uncovered_dbnet_regions(
+                        routed['lines'], en_lines, probe_img, 'eng+guj', page_num
+                    )
+                routed['probe'] = {'osd': osd, 'dbnet_merged': True}
+                return routed
+
     indian_bilingual_hint = (
         any(k in upper_en for k in ('GOVERNMENT OF INDIA', 'AADHAAR', 'AADHAR', 'UIDAI', 'UNIQUE IDENTIFICATION'))
-        and '<<' not in upper_en
+        and not has_mrz_or_travel_title
     )
     needs_script_probe = (
-        not osd
-        or osd_script != 'latin'
-        or osd_conf < 2.0
-        or has_weak_line
-        or indian_bilingual_hint
-        or not _looks_like_clean_latin_or_mrz(en_lines)
+        not has_mrz_or_travel_title
+        and (
+            not osd
+            or osd_script != 'latin'
+            or osd_conf < 2.0
+            or has_weak_line
+            or indian_bilingual_hint
+            or not _looks_like_clean_latin_or_mrz(en_lines)
+        )
     )
 
     if needs_script_probe and _tesseract_available() and _has_tessdata_langs('eng+hin+guj'):
@@ -556,8 +660,7 @@ def run_multilingual_ocr_on_page(
         dev_cnt = indic_scr['script_counts'].get('DEVANAGARI', 0)
         if guj_cnt >= 4 and guj_cnt >= dev_cnt:
             routed = _run_explicit_language(preprocessed, 'gu', page_num)
-            if routed:
-                probe_img = preprocessed.get('deskewed_bgr') if preprocessed.get('deskewed_bgr') is not None else enhanced
+            if routed and _avg_conf(routed['lines']) >= max(62.0, en_avg - 12.0):
                 routed['lines'] = _merge_uncovered_dbnet_regions(
                     routed['lines'], en_lines, probe_img, 'eng+guj', page_num
                 )
@@ -565,8 +668,7 @@ def run_multilingual_ocr_on_page(
                 return routed
         if dev_cnt >= 4:
             routed = _run_explicit_language(preprocessed, 'hi', page_num)
-            if routed:
-                probe_img = preprocessed.get('deskewed_bgr') if preprocessed.get('deskewed_bgr') is not None else enhanced
+            if routed and _avg_conf(routed['lines']) >= max(62.0, en_avg - 12.0):
                 routed['lines'] = _merge_uncovered_dbnet_regions(
                     routed['lines'], en_lines, probe_img, 'eng+hin', page_num
                 )
@@ -587,6 +689,9 @@ def run_multilingual_ocr_on_page(
                 'model_version': 'latin_PP-OCRv5_rec_mobile',
                 'probe': {'osd': osd, 'latin_upgraded_from': 'en'},
             }
+
+    if has_mrz_or_travel_title or en_lang_info.get('detected_language') == 'en':
+        en_lines = _supplement_stamped_latin_words(en_lines, preprocessed, page_num)
 
     if _looks_like_clean_latin_or_mrz(en_lines):
         return {
