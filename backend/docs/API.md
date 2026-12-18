@@ -1,83 +1,52 @@
-# VeriShield AI — REST API Documentation (Phase 1 & Phase 2)
+# VeriShield AI — REST API Documentation (Phases 1–3)
 
 Base URL: `http://127.0.0.1:8000/api`
 
-## Standard Response Envelopes
-
-### Success
-```json
-{
-  "success": true,
-  "message": "Operation successful",
-  "data": {}
-}
-```
-
-### Error
-```json
-{
-  "success": false,
-  "message": "Error summary",
-  "errors": {}
-}
-```
+All endpoints return standardized envelopes:
+- Success: `{ "success": true, "message": "...", "data": {} }`
+- Error: `{ "success": false, "message": "...", "errors": {} }`
 
 ---
 
-## System & Authentication (Phase 1)
+## Phase 1 — System, Auth, Profile & Audit
+- `GET /api/core/health/` (Public) — API & MySQL connectivity check.
+- `POST /api/auth/register/`, `POST /api/auth/login/`, `POST /api/auth/logout/`, `POST /api/auth/token/refresh/`
+- `GET /api/auth/me/`, `PATCH /api/auth/me/`
+- `POST /api/auth/change-password/`, `POST /api/auth/forgot-password/`, `POST /api/auth/reset-password/`
+- `GET /api/audit/logs/`
 
-- `GET /api/core/health/` (Public) — Checks API and MySQL connectivity.
-- `POST /api/auth/register/` (Public, throttled) — `{ full_name, email, password, confirm_password, badge_number? }` → `201` `{ access, refresh, user }`.
-- `POST /api/auth/login/` (Public, throttled) — `{ email, password }` → `200` `{ access, refresh, user }`.
-- `POST /api/auth/token/refresh/` (Public, throttled) — `{ refresh }` → `200` `{ access, refresh }`.
-- `POST /api/auth/logout/` (Bearer JWT) — `{ refresh }` → blacklists refresh token.
-- `GET /api/auth/me/` (Bearer JWT) — Returns `{ user }`.
-- `PATCH /api/auth/me/` (Bearer JWT) — `{ full_name?, checkpoint?, designation?, badge_number? }` → `{ user }`.
-- `POST /api/auth/change-password/` (Bearer JWT) — `{ current_password, new_password, confirm_password }`.
-- `POST /api/auth/forgot-password/` (Public, throttled) — `{ email }`.
-- `POST /api/auth/reset-password/` (Public, throttled) — `{ uid, token, new_password, confirm_password }`.
-- `GET /api/audit/logs/` (Bearer JWT) — Authenticated user's security & screening audit logs.
+## Phase 2 — Documents, Screenings & Cases (Bearer JWT Required)
+- `POST /api/documents/upload/` (`multipart/form-data`, `document`, `document_type`, `document_number?`)
+- `GET /api/documents/`, `GET /api/documents/{id}/`, `GET /api/documents/{id}/content/`, `DELETE /api/documents/{id}/`
+- `POST /api/screenings/`, `GET /api/screenings/`, `GET /api/screenings/{id}/`, `PATCH /api/screenings/{id}/`
+- `GET /api/cases/`, `GET /api/cases/{id}/`
 
----
+## Phase 3 — OCR Extraction & Document Intelligence (Bearer JWT Required)
+- **`POST /api/ocr/documents/{document_id}/process/`**
+  - Runs OpenCV preprocessing, multi-page PDF/image decoding, RapidOCR extraction, MRZ parsing, classification, and schema-based field extraction.
+  - Persists versioned `OCRJob`, `OCRResult`, and `ExtractedField` records in MySQL and updates linked `Screening.screening_status`.
+  - Returns `201 Created` (`{ job, result }`) or `422 Unprocessable Entity` if unreadable/corrupted.
+- **`GET /api/ocr/documents/{document_id}/results/`** — Returns latest `OCRResult` (with `fields`, `mrz_data`, `pages_data`) and versioned `jobs` history.
+- **`PATCH /api/ocr/documents/{document_id}/fields/`** — `{ "fields": [{ "field_name": "...", "extracted_value": "..." }] }` saves manual edits (`is_manually_edited=True`).
+- **`GET /api/ocr/jobs/{job_id}/`** & **`GET /api/ocr/jobs/{job_id}/results/`** — Job status and results by job UUID.
 
-## Document Management (Phase 2 — Bearer JWT Required)
+## Phase 3 — Document Validation Engine (Bearer JWT Required)
+- **`POST /api/validation/documents/{document_id}/validate/`**
+  - Runs deterministic rules (`REQ_FIELDS_CHECK`, `DATE_EXPIRY_CHECK`, `DATE_CHRONOLOGY_CHECK`, `DOC_NUMBER_FORMAT`, `MRZ_STRUCTURE_CHECK`, `CROSS_FIELD_MRZ_*`, `EXTRACTION_QUALITY`).
+  - Persists versioned `DocumentValidationResult` rows and updates `Screening.screening_status = COMPLETED`.
+  - Returns `201 Created` (`{ results, summary }`).
+- **`GET /api/validation/documents/{document_id}/results/`** — Returns latest validation findings and counts (`pass`, `fail`, `warning`, `needs_review`, `not_applicable`).
+- **`GET /api/validation/results/{result_id}/`** — Single validation finding detail (ownership enforced).
 
-### Upload Document
-- **`POST /api/documents/upload/`** (`multipart/form-data`, throttled `20/min`)
-  - Fields: `document` (file: `.pdf`, `.jpg`, `.jpeg`, `.png`, max 10 MB), `document_type` (`PASSPORT`, `VISA`, `NATIONAL_ID`, `DRIVING_LICENSE`, `PERMIT`, `TRAVEL_AUTHORIZATION`, `OTHER`), `document_number` (optional).
-  - Validates extension, size, magic bytes, and Pillow image integrity; stores under randomized UUID path in `PRIVATE_MEDIA_ROOT`.
-  - Records `DOCUMENT_UPLOADED` audit event.
-  - Returns `201 Created` with `{ document }`.
-
-### List & Retrieve Documents
-- **`GET /api/documents/`** — Lists documents owned by `request.user` (optional `?document_type=PASSPORT`).
-- **`GET /api/documents/{id}/`** — Returns metadata for a single owned document (`403` if owned by another user).
-- **`GET /api/documents/{id}/content/`** — Streams private file bytes strictly to the authenticated owner (`X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`).
-
-### Delete Document
-- **`DELETE /api/documents/{id}/`** — Deletes document metadata and private stored file (`409 Conflict` if referenced by a screening case). Records `DOCUMENT_DELETED` audit event.
-
----
-
-## Screening & Case Management (Phase 2 — Bearer JWT Required)
-
-### Screenings
-- **`POST /api/screenings/`**
-  - Body: `{ "document_id": "<uuid>", "case_number?": "SCR-...", "screening_type?": "...", "remarks?": "..." }`
-  - Enforces document ownership (`403` if owned by another user) and prevents duplicate active screenings (`PENDING`, `QUEUED`, `PROCESSING`) on the same document.
-  - Records `SCREENING_CREATED` audit event.
-  - Returns `201 Created` with `{ screening }`.
-- **`GET /api/screenings/`** — Lists authenticated user's screening cases (optional `?status=PENDING`).
-- **`GET /api/screenings/{id}/`** — Retrieves a screening by UUID or `case_number` (ownership enforced).
-- **`PATCH /api/screenings/{id}/`** — Updates `screening_status` (`PENDING`, `QUEUED`, `PROCESSING`, `COMPLETED`, `FAILED`) and/or `remarks`. Records `SCREENING_STATUS_UPDATED`.
-
-### Cases
-- **`GET /api/cases/`** — Lists authenticated user's screening cases with nested document metadata.
-- **`GET /api/cases/{id}/`** — Retrieves a single owned case by UUID or `case_number`.
+## Phase 3 — Live MySQL Dashboard & Analytics (Bearer JWT Required)
+- **`GET /api/analytics/dashboard/?range=7d|30d`** — Real MySQL aggregations for KPI cards, screening activity, validation outcome distribution, document-type counts, and top validation findings.
+- **`GET /api/analytics/reports/?range=30d|7d`** — Real MySQL aggregations for Reports & Analytics.
 
 ---
 
-## Database Schema Summary (Phase 2)
+## Phase 3 Database Schema
 
-- **`documents`**: `id (UUID PK)`, `user_id (FK -> users.id)`, `document_type`, `original_filename`, `stored_filename (unique)`, `file_path (unique)`, `file_size (CHECK > 0)`, `mime_type`, `document_number (nullable)`, `upload_status`, `created_at`, `updated_at`.
-- **`screenings`**: `id (UUID PK)`, `case_number (unique)`, `user_id (FK -> users.id)`, `document_id (FK -> documents.id, PROTECT)`, `screening_type`, `remarks`, `screening_status`, `risk_score (nullable)`, `created_at`, `updated_at`.
+- **`ocr_jobs`**: `id (UUID PK)`, `document_id (FK)`, `screening_id (FK, nullable)`, `user_id (FK)`, `version`, `status`, `engine_name`, `engine_version`, `page_count`, `duration_ms`, `error_message`, `created_at`, `started_at`, `completed_at`.
+- **`ocr_results`**: `id (UUID PK)`, `job_id (OneToOne)`, `document_id (FK)`, `raw_text`, `pages_data (JSON)`, `average_confidence`, `detected_document_type`, `classification_confidence`, `classification_status`, `mrz_detected`, `mrz_data (JSON)`, `processed_image_paths (JSON)`, `created_at`.
+- **`extracted_document_fields`**: `id (UUID PK)`, `ocr_result_id (FK)`, `field_name`, `field_label`, `extracted_value`, `confidence`, `source_page`, `bounding_box (JSON)`, `extraction_status`, `validation_status`, `is_manually_edited`, `created_at`, `updated_at`.
+- **`document_validation_results`**: `id (UUID PK)`, `document_id (FK)`, `ocr_result_id (FK, nullable)`, `screening_id (FK, nullable)`, `user_id (FK)`, `version`, `rule_id`, `rule_label`, `validation_status`, `severity`, `explanation`, `related_field`, `evidence (JSON)`, `created_at`.
