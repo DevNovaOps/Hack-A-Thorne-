@@ -39,8 +39,8 @@ export default function Login() {
       setError('Please enter a valid officer email address.');
       return;
     }
-    if (!password || password.length < 4) {
-      setError('Please enter your password (minimum 4 characters for demo mode).');
+    if (!password) {
+      setError('Please enter your password.');
       return;
     }
 

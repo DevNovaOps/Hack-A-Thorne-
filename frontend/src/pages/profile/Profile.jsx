@@ -19,20 +19,32 @@ export default function Profile() {
   const [checkpoint, setCheckpoint] = useState(
     user?.checkpoint || 'Terminal 3 — International Arrivals'
   );
+  const [saving, setSaving] = useState(false);
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
     if (!name.trim()) return;
-    updateOfficerProfile({ name: name.trim(), checkpoint: checkpoint.trim() });
-    addToast({
-      type: 'success',
-      title: 'Profile Updated',
-      message: 'Officer workspace preferences saved.',
-    });
+    try {
+      setSaving(true);
+      await updateOfficerProfile({ name: name.trim(), checkpoint: checkpoint.trim() });
+      addToast({
+        type: 'success',
+        title: 'Profile Updated',
+        message: 'Officer workspace preferences saved.',
+      });
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Update Failed',
+        message: err.message || 'Could not update profile.',
+      });
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const handleSignOut = () => {
-    logout();
+  const handleSignOut = async () => {
+    await logout();
     navigate('/login');
   };
 
@@ -111,9 +123,9 @@ export default function Profile() {
             </div>
 
             <div className="vs-profile__actions">
-              <Button type="submit" variant="primary">
+              <Button type="submit" variant="primary" disabled={saving}>
                 <Save size={15} aria-hidden="true" />
-                <span>Save Changes</span>
+                <span>{saving ? 'Saving...' : 'Save Changes'}</span>
               </Button>
               <Button type="button" variant="danger" onClick={handleSignOut}>
                 <LogOut size={15} aria-hidden="true" />

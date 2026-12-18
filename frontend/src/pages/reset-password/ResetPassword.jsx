@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { KeyRound } from 'lucide-react';
 import AuthLayout from '../../common/layouts/AuthLayout';
 import Input from '../../common/components/Input/Input';
@@ -12,17 +12,26 @@ import './ResetPassword.css';
 
 export default function ResetPassword() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { addToast } = useScreening();
+
+  const uid = searchParams.get('uid') || '';
+  const token = searchParams.get('token') || '';
 
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const strength = getPasswordStrength(password);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (!uid || !token) {
+      setError('Missing or invalid password reset link parameters. Please request a new reset link.');
+      return;
+    }
     if (password.length < 8) {
       setError('Password must be at least 8 characters long.');
       return;
@@ -31,13 +40,20 @@ export default function ResetPassword() {
       setError('Passwords do not match.');
       return;
     }
-    await resetOfficerPassword({ token: 'demo-reset', newPassword: password });
-    addToast({
-      type: 'success',
-      title: 'Password Updated',
-      message: 'You can now sign in with your new password.',
-    });
-    navigate('/login');
+    try {
+      setSubmitting(true);
+      await resetOfficerPassword({ uid, token, newPassword: password, confirmPassword: confirm });
+      addToast({
+        type: 'success',
+        title: 'Password Updated',
+        message: 'You can now sign in with your new password.',
+      });
+      navigate('/login');
+    } catch (err) {
+      setError(err.message || 'Password reset failed. Please request a new link.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -84,9 +100,9 @@ export default function ResetPassword() {
 
         <p className="vs-auth-footnote">{PASSWORD_RULES_HINT}</p>
 
-        <Button type="submit" variant="primary" size="lg">
+        <Button type="submit" variant="primary" size="lg" disabled={submitting}>
           <KeyRound size={16} aria-hidden="true" />
-          <span>Reset Password</span>
+          <span>{submitting ? 'Resetting...' : 'Reset Password'}</span>
         </Button>
 
         <Link to="/login" className="vs-auth-link vs-auth-back">

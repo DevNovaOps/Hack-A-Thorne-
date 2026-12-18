@@ -13,6 +13,7 @@ export default function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -21,8 +22,15 @@ export default function ForgotPassword() {
       setError('Enter a valid officer email address.');
       return;
     }
-    await requestPasswordReset(email);
-    setSent(true);
+    try {
+      setSubmitting(true);
+      await requestPasswordReset(email);
+      setSent(true);
+    } catch (err) {
+      setError(err.message || 'Unable to send reset instructions.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -57,9 +65,9 @@ export default function ForgotPassword() {
             placeholder="officer.tan@verishield.gov"
             required
           />
-          <Button type="submit" variant="primary" size="lg">
+          <Button type="submit" variant="primary" size="lg" disabled={submitting}>
             <Mail size={16} aria-hidden="true" />
-            <span>Send Reset Link</span>
+            <span>{submitting ? 'Sending...' : 'Send Reset Link'}</span>
           </Button>
           <p className="vs-auth-footnote">{FORGOT_PASSWORD_NOTE}</p>
           <Link to="/login" className="vs-auth-link vs-auth-back">

@@ -1,8 +1,9 @@
-import api, { USE_MOCK_DATA } from './api';
+import api, { USE_MOCK_AUTH } from './api';
 
 const DEMO_OFFICER_PROFILE = {
   id: 'OFF-2025-041',
   name: 'Officer Tan',
+  full_name: 'Officer Tan',
   email: 'officer.tan@verishield.gov',
   designation: 'Senior Immigration Screening Officer',
   checkpoint: 'Terminal 3 — International Arrivals',
@@ -10,37 +11,128 @@ const DEMO_OFFICER_PROFILE = {
   avatarUrl: '/assets/images/officer-tan.jpg',
 };
 
+export function normalizeUser(rawUser) {
+  if (!rawUser) return null;
+  const fullName = rawUser.full_name || rawUser.name || 'Officer';
+  return {
+    ...rawUser,
+    name: fullName,
+    full_name: fullName,
+    designation: rawUser.designation || 'Immigration Screening Officer',
+    checkpoint: rawUser.checkpoint || 'Terminal 3 — International Arrivals',
+    badgeNumber: rawUser.badge_number || rawUser.badgeNumber || 'VS-BDR-4108',
+    avatarUrl: rawUser.avatarUrl || '/assets/images/officer-tan.jpg',
+  };
+}
+
+export async function registerOfficer({ fullName, email, password, confirmPassword }) {
+  if (USE_MOCK_AUTH) {
+    return {
+      user: normalizeUser({ ...DEMO_OFFICER_PROFILE, full_name: fullName, email }),
+      accessToken: 'demo-jwt-session-token',
+      refreshToken: 'demo-jwt-refresh-token',
+      isSimulated: true,
+    };
+  }
+  const res = await api.post('/auth/register/', {
+    full_name: fullName,
+    email,
+    password,
+    confirm_password: confirmPassword,
+  });
+  const payload = res.data || res;
+  return {
+    user: normalizeUser(payload.user),
+    accessToken: payload.access,
+    refreshToken: payload.refresh,
+  };
+}
+
 export async function loginOfficer({ email, password }) {
-  if (USE_MOCK_DATA) {
+  if (USE_MOCK_AUTH) {
     if (!email || !password || password.length < 4) {
       throw new Error('Please enter valid officer credentials.');
     }
     return {
-      user: { ...DEMO_OFFICER_PROFILE, email },
+      user: normalizeUser({ ...DEMO_OFFICER_PROFILE, email }),
       accessToken: 'demo-jwt-session-token',
+      refreshToken: 'demo-jwt-refresh-token',
       isSimulated: true,
     };
   }
-  return api.post('/auth/login/', { email, password });
+  const res = await api.post('/auth/login/', { email, password });
+  const payload = res.data || res;
+  return {
+    user: normalizeUser(payload.user),
+    accessToken: payload.access,
+    refreshToken: payload.refresh,
+  };
+}
+
+export async function logoutOfficer(refreshToken) {
+  if (USE_MOCK_AUTH || !refreshToken) {
+    return { ok: true };
+  }
+  return api.post('/auth/logout/', { refresh: refreshToken });
 }
 
 export async function requestPasswordReset(email) {
-  if (USE_MOCK_DATA) {
+  if (USE_MOCK_AUTH) {
     return { ok: true, email, isSimulated: true };
   }
   return api.post('/auth/forgot-password/', { email });
 }
 
-export async function resetOfficerPassword({ token, newPassword }) {
-  if (USE_MOCK_DATA) {
+export async function resetOfficerPassword({ uid, token, newPassword, confirmPassword }) {
+  if (USE_MOCK_AUTH) {
     return { ok: true, isSimulated: true };
   }
-  return api.post('/auth/reset-password/', { token, password: newPassword });
+  return api.post('/auth/reset-password/', {
+    uid,
+    token,
+    new_password: newPassword,
+    confirm_password: confirmPassword ?? newPassword,
+  });
 }
 
 export async function getOfficerProfile() {
-  if (USE_MOCK_DATA) {
-    return { ...DEMO_OFFICER_PROFILE, isSimulated: true };
+  if (USE_MOCK_AUTH) {
+    return normalizeUser({ ...DEMO_OFFICER_PROFILE, isSimulated: true });
   }
-  return api.get('/auth/profile/');
+  const res = await api.get('/auth/me/');
+  const payload = res.data || res;
+  return normalizeUser(payload.user || payload);
+}
+
+export async function updateOfficerProfileApi(updates) {
+  if (USE_MOCK_AUTH) {
+    return normalizeUser({ ...DEMO_OFFICER_PROFILE, ...updates, isSimulated: true });
+  }
+  const body = {};
+  if (updates.name !== undefined || updates.full_name !== undefined) {
+    body.full_name = updates.full_name ?? updates.name;
+  }
+  if (updates.checkpoint !== undefined) {
+    body.checkpoint = updates.checkpoint;
+  }
+  if (updates.designation !== undefined) {
+    body.designation = updates.designation;
+  }
+  if (updates.badgeNumber !== undefined || updates.badge_number !== undefined) {
+    body.badge_number = updates.badge_number ?? updates.badgeNumber;
+  }
+  const res = await api.patch('/auth/me/', body);
+  const payload = res.data || res;
+  return normalizeUser(payload.user || payload);
+}
+
+export async function changeOfficerPassword({ currentPassword, newPassword, confirmPassword }) {
+  if (USE_MOCK_AUTH) {
+    return { ok: true, isSimulated: true };
+  }
+  return api.post('/auth/change-password/', {
+    current_password: currentPassword,
+    new_password: newPassword,
+    confirm_password: confirmPassword,
+  });
 }
