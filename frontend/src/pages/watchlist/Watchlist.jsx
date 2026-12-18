@@ -7,13 +7,12 @@ import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import Button from '../../common/components/Button/Button';
 import Modal from '../../common/components/Modal/Modal';
 import Input from '../../common/components/Input/Input';
-import { WATCHLIST_ENTRIES } from '../../data/mockDocuments';
 import { useScreening } from '../../hooks/useScreening';
 import './Watchlist.css';
 
 export default function Watchlist() {
   const { addToast } = useScreening();
-  const [entries, setEntries] = useState(WATCHLIST_ENTRIES);
+  const [entries, setEntries] = useState([]);
   const [query, setQuery] = useState('');
   const [severityFilter, setSeverityFilter] = useState('All');
   const [addOpen, setAddOpen] = useState(false);
