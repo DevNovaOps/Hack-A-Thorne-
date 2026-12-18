@@ -15,13 +15,11 @@ export default function Profile() {
   const { user, updateOfficerProfile, logout } = useAuth();
   const { addToast } = useScreening();
 
-  const [name, setName] = useState(user?.name || 'Officer Tan');
+  const [name, setName] = useState(user?.name || user?.full_name || '');
   const [designation, setDesignation] = useState(
-    user?.designation || 'Senior Immigration Screening Officer'
+    user?.designation || 'Immigration Screening Officer'
   );
-  const [checkpoint, setCheckpoint] = useState(
-    user?.checkpoint || 'Terminal 3 — International Arrivals'
-  );
+  const [checkpoint, setCheckpoint] = useState(user?.checkpoint || '');
   const [saving, setSaving] = useState(false);
 
   const handleSave = async (e) => {
@@ -84,11 +82,11 @@ export default function Profile() {
               className="vs-profile__avatar"
             />
             <div>
-              <h2>{user?.name || 'Officer Tan'}</h2>
-              <p>{user?.designation || 'Senior Immigration Screening Officer'}</p>
+              <h2>{user?.name || user?.email || 'Officer'}</h2>
+              <p>{user?.designation || 'Immigration Screening Officer'}</p>
               <span className="vs-profile__badge">
                 <ShieldCheck size={14} aria-hidden="true" />
-                Badge #{user?.badgeNumber || 'VS-BDR-4108'}
+                Badge #{user?.badgeNumber || 'Unassigned'}
               </span>
             </div>
           </div>
@@ -96,7 +94,7 @@ export default function Profile() {
           <dl className="vs-kv-list">
             <div>
               <dt>Official Email</dt>
-              <dd>{user?.email || 'officer.tan@verishield.gov'}</dd>
+              <dd>{user?.email || '—'}</dd>
             </div>
             <div>
               <dt>Designation</dt>

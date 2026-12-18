@@ -1,5 +1,4 @@
-import api, { USE_MOCK_DOCS_SCREENINGS } from './api';
-import { INITIAL_CASES } from '../data/mockCases';
+import api from './api';
 import { formatFileSize } from '../common/scripts/common';
 
 function formatCaseTimestamp(isoString) {
@@ -115,25 +114,13 @@ export function mapBackendScreeningToCase(screening) {
 }
 
 export async function fetchScreeningCases() {
-  if (USE_MOCK_DOCS_SCREENINGS) {
-    return INITIAL_CASES;
-  }
   const res = await api.get('/cases/');
   const list = res?.data?.cases || [];
   return list.map(mapBackendScreeningToCase);
 }
 
 export async function fetchCaseById(caseId) {
-  if (USE_MOCK_DOCS_SCREENINGS) {
-    return INITIAL_CASES.find((c) => c.id === caseId || c.shortId === caseId) || INITIAL_CASES[0];
-  }
-  try {
-    const res = await api.get(`/cases/${encodeURIComponent(caseId)}/`);
-    const item = res?.data?.case || res?.data;
-    return mapBackendScreeningToCase(item);
-  } catch (err) {
-    const demoMatch = INITIAL_CASES.find((c) => c.id === caseId || c.shortId === caseId);
-    if (demoMatch) return demoMatch;
-    throw err;
-  }
+  const res = await api.get(`/cases/${encodeURIComponent(caseId)}/`);
+  const item = res?.data?.case || res?.data;
+  return mapBackendScreeningToCase(item);
 }

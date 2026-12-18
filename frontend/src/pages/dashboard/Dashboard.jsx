@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -27,14 +27,8 @@ import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import SearchBar from '../../common/components/SearchBar/SearchBar';
 import DataTable from '../../common/components/DataTable/DataTable';
 import Button from '../../common/components/Button/Button';
-import {
-  DASHBOARD_KPIS,
-  DOCUMENT_TYPES_SUMMARY,
-  RISK_DISTRIBUTION_DATA,
-  SCREENING_ACTIVITY_BY_RANGE,
-  TOP_RISK_INDICATORS,
-} from '../../data/mockDashboard';
 import { useScreening } from '../../hooks/useScreening';
+import { fetchDashboardOverview } from '../../services/analyticsService';
 import { DASHBOARD_RANGE_OPTIONS } from './Dashboard.js';
 import './Dashboard.css';
 
@@ -50,13 +44,44 @@ export default function Dashboard() {
   const { cases } = useScreening();
   const [range, setRange] = useState('7d');
   const [searchQuery, setSearchQuery] = useState('');
-  const [riskFilter, setRiskFilter] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [metrics, setMetrics] = useState(null);
+  const [metricsError, setMetricsError] = useState('');
 
-  const activityData = SCREENING_ACTIVITY_BY_RANGE[range] || SCREENING_ACTIVITY_BY_RANGE['7d'];
+  useEffect(() => {
+    let cancelled = false;
+    fetchDashboardOverview(range)
+      .then((data) => {
+        if (!cancelled) {
+          setMetrics(data);
+          setMetricsError('');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setMetricsError(err?.message || 'Unable to load dashboard metrics.');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [range]);
+
+  const kpis = metrics?.kpis || [
+    { id: 'documents', label: 'Uploaded Documents', displayValue: '0', trend: '—', tone: 'blue', icon: 'ScanText' },
+    { id: 'completed', label: 'Completed Screenings', displayValue: '0', trend: '—', tone: 'green', icon: 'CheckCircle2' },
+    { id: 'pending', label: 'Pending Screenings', displayValue: '0', trend: '—', tone: 'amber', icon: 'AlertTriangle' },
+    { id: 'failed', label: 'Failed Screenings', displayValue: '0', trend: '—', tone: 'danger', icon: 'Flag' },
+  ];
+  const activityData = metrics?.activity || [];
+  const validationDistribution = metrics?.riskDistribution || [];
+  const documentTypes = metrics?.documentTypes || [];
+  const topIndicators = metrics?.topIndicators || [];
+  const totalDocs = metrics?.summary?.total_documents ?? 0;
 
   const filteredCases = useMemo(() => {
     return cases.filter((c) => {
-      const matchesRisk = riskFilter === 'All' || c.riskLevel === riskFilter;
+      const matchesStatus = statusFilter === 'All' || c.status === statusFilter;
       const q = searchQuery.trim().toLowerCase();
       const matchesQuery =
         !q ||
@@ -64,9 +89,9 @@ export default function Dashboard() {
         String(c.shortId || '').toLowerCase().includes(q) ||
         String(c.subjectName || '').toLowerCase().includes(q) ||
         String(c.documentType || '').toLowerCase().includes(q);
-      return matchesRisk && matchesQuery;
+      return matchesStatus && matchesQuery;
     });
-  }, [cases, riskFilter, searchQuery]);
+  }, [cases, statusFilter, searchQuery]);
 
   const columns = [
     {
@@ -78,9 +103,9 @@ export default function Dashboard() {
         </Link>
       ),
     },
-    { key: 'subjectName', label: 'Subject' },
+    { key: 'subjectName', label: 'Document / Subject' },
     { key: 'documentType', label: 'Document Type' },
-    { key: 'screenedAt', label: 'Screened At' },
+    { key: 'screenedAt', label: 'Created At' },
     {
       key: 'riskLevel',
       label: 'Risk Signal',
@@ -107,7 +132,7 @@ export default function Dashboard() {
     <DashboardLayout
       title="Officer"
       accentTitle="Dashboard"
-      subtitle="Review border screening activity, risk distribution, and open investigation cases."
+      subtitle="Review live document uploads, screening pipeline progress, and validation findings."
       breadcrumbs={[
         { label: 'Workspace', path: '/dashboard' },
         { label: 'Dashboard' },
@@ -127,7 +152,6 @@ export default function Dashboard() {
               </option>
             ))}
           </select>
-          <span className="vs-demo-pill">Demo data</span>
           <Button variant="primary" onClick={() => navigate('/screening/new')}>
             <Plus size={16} aria-hidden="true" />
             <span>New Screening</span>
@@ -135,9 +159,15 @@ export default function Dashboard() {
         </>
       }
     >
+      {metricsError && (
+        <div className="vs-auth-alert is-error" role="alert" style={{ marginBottom: '16px' }}>
+          {metricsError}
+        </div>
+      )}
+
       {/* 4 KPI Stat Cards */}
       <section className="vs-kpi-grid" aria-label="Key Metrics">
-        {DASHBOARD_KPIS.map((kpi) => (
+        {kpis.map((kpi) => (
           <StatCard
             key={kpi.id}
             label={kpi.label}
@@ -156,56 +186,62 @@ export default function Dashboard() {
             <h2 className="vs-dash__section-title">Screening activity</h2>
             <div className="vs-dash__legend">
               <span><i className="blue" /> Screened</span>
-              <span><i className="amber" /> Flagged</span>
+              <span><i className="amber" /> Pending / Failed</span>
             </div>
           </div>
 
           <div className="vs-dash__chart-box">
-            <ResponsiveContainer width="100%" height={220}>
-              <AreaChart data={activityData} margin={{ top: 10, right: 12, left: -18, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="dashAreaBlue" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#00D9FF" stopOpacity={0.35} />
-                    <stop offset="100%" stopColor="#2589FF" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" />
-                <XAxis dataKey="day" tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
-                <YAxis tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'var(--card-background)',
-                    borderColor: 'var(--border-color)',
-                    borderRadius: '10px',
-                    color: 'var(--primary-text)',
-                  }}
-                  itemStyle={{ color: 'var(--primary-text)' }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="screened"
-                  name="Screened"
-                  stroke="#00D9FF"
-                  strokeWidth={2.5}
-                  fill="url(#dashAreaBlue)"
-                />
-                <Area
-                  type="monotone"
-                  dataKey="flagged"
-                  name="Flagged"
-                  stroke="#FFB020"
-                  strokeWidth={2}
-                  fill="none"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+            {activityData.length === 0 ? (
+              <div style={{ padding: '48px 16px', textAlign: 'center', color: 'var(--secondary-text)' }}>
+                No screening activity recorded in this window yet.
+              </div>
+            ) : (
+              <ResponsiveContainer width="100%" height={220}>
+                <AreaChart data={activityData} margin={{ top: 10, right: 12, left: -18, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="dashAreaBlue" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#00D9FF" stopOpacity={0.35} />
+                      <stop offset="100%" stopColor="#2589FF" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" />
+                  <XAxis dataKey="day" tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
+                  <YAxis allowDecimals={false} tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: 'var(--card-background)',
+                      borderColor: 'var(--border-color)',
+                      borderRadius: '10px',
+                      color: 'var(--primary-text)',
+                    }}
+                    itemStyle={{ color: 'var(--primary-text)' }}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="screened"
+                    name="Screened"
+                    stroke="#00D9FF"
+                    strokeWidth={2.5}
+                    fill="url(#dashAreaBlue)"
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="flagged"
+                    name="Pending / Failed"
+                    stroke="#FFB020"
+                    strokeWidth={2}
+                    fill="none"
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
 
-        {/* Risk Distribution Donut */}
+        {/* Validation Distribution Donut */}
         <div className="vs-card vs-card--glow-purple vs-dash__chart-card">
           <div className="vs-card-head">
-            <h2 className="vs-dash__section-title">Risk distribution</h2>
+            <h2 className="vs-dash__section-title">Validation outcomes</h2>
           </div>
 
           <div className="vs-donut-wrap">
@@ -213,14 +249,14 @@ export default function Dashboard() {
               <ResponsiveContainer width="100%" height={184}>
                 <PieChart>
                   <Pie
-                    data={RISK_DISTRIBUTION_DATA}
+                    data={validationDistribution}
                     dataKey="value"
                     nameKey="name"
                     innerRadius={54}
                     outerRadius={76}
                     paddingAngle={3}
                   >
-                    {RISK_DISTRIBUTION_DATA.map((entry) => (
+                    {validationDistribution.map((entry) => (
                       <Cell key={entry.name} fill={entry.color} />
                     ))}
                   </Pie>
@@ -236,13 +272,13 @@ export default function Dashboard() {
                 </PieChart>
               </ResponsiveContainer>
               <div className="vs-donut-center">
-                <strong>1,284</strong>
+                <strong>{totalDocs}</strong>
                 <span>Documents</span>
               </div>
             </div>
 
             <ul className="vs-donut-legend">
-              {RISK_DISTRIBUTION_DATA.map((r) => (
+              {validationDistribution.map((r) => (
                 <li key={r.name}>
                   <span>
                     <i style={{ background: r.color }} />
@@ -262,25 +298,31 @@ export default function Dashboard() {
           </div>
 
           <div className="vs-bars">
-            {DOCUMENT_TYPES_SUMMARY.map((item) => (
-              <div key={item.type} className="vs-bar-row">
-                <span className="lbl">{item.type}</span>
-                <div className="track">
-                  <div
-                    style={{
-                      width: `${Math.round((item.count / item.max) * 100)}%`,
-                      background: `linear-gradient(90deg, ${item.color}, #2589FF)`,
-                    }}
-                  />
+            {documentTypes.length === 0 ? (
+              <p style={{ color: 'var(--secondary-text)', padding: '12px 0' }}>
+                No uploaded documents yet.
+              </p>
+            ) : (
+              documentTypes.map((item) => (
+                <div key={item.type} className="vs-bar-row">
+                  <span className="lbl">{item.type}</span>
+                  <div className="track">
+                    <div
+                      style={{
+                        width: `${Math.round((item.count / (item.max || 1)) * 100)}%`,
+                        background: `linear-gradient(90deg, ${item.color}, #2589FF)`,
+                      }}
+                    />
+                  </div>
+                  <strong className="cnt">{item.count}</strong>
                 </div>
-                <strong className="cnt">{item.count}</strong>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       </section>
 
-      {/* Bottom Row: Recent Screenings Table + Top Risk Indicators */}
+      {/* Bottom Row: Recent Screenings Table + Top Validation Findings */}
       <section className="vs-dash__bottom-grid">
         <div className="vs-card vs-dash__table-card">
           <div className="vs-dash__table-head">
@@ -296,14 +338,15 @@ export default function Dashboard() {
               </div>
               <select
                 className="vs-select"
-                value={riskFilter}
-                onChange={(e) => setRiskFilter(e.target.value)}
-                aria-label="Filter risk level"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                aria-label="Filter screening status"
               >
-                <option value="All">All risk levels</option>
-                <option value="Low">Low Risk</option>
-                <option value="Medium">Medium Risk</option>
-                <option value="High">High Risk</option>
+                <option value="All">All statuses</option>
+                <option value="Pending">Pending</option>
+                <option value="Processing">Processing</option>
+                <option value="Completed">Completed</option>
+                <option value="Failed">Failed</option>
               </select>
               <Link to="/history" className="vs-table-link">
                 <span>View history</span>
@@ -317,23 +360,29 @@ export default function Dashboard() {
 
         <div className="vs-card vs-dash__indicators-card">
           <div className="vs-card-head">
-            <h2 className="vs-dash__section-title">Top risk indicators</h2>
+            <h2 className="vs-dash__section-title">Top validation findings</h2>
           </div>
 
           <div className="vs-bars">
-            {TOP_RISK_INDICATORS.map((ind) => (
-              <div key={ind.label} className="vs-indicator-row">
-                <div className="vs-indicator-meta">
-                  <span>{ind.label}</span>
-                  <strong>
-                    {ind.count} ({ind.percent})
-                  </strong>
+            {topIndicators.length === 0 ? (
+              <p style={{ color: 'var(--secondary-text)', padding: '12px 0' }}>
+                No validation inconsistencies recorded yet.
+              </p>
+            ) : (
+              topIndicators.map((ind) => (
+                <div key={ind.label} className="vs-indicator-row">
+                  <div className="vs-indicator-meta">
+                    <span>{ind.label}</span>
+                    <strong>
+                      {ind.count} ({ind.percent})
+                    </strong>
+                  </div>
+                  <div className="track">
+                    <div style={{ width: `${ind.ratio}%`, background: '#8B5CF6' }} />
+                  </div>
                 </div>
-                <div className="track">
-                  <div style={{ width: `${ind.ratio}%`, background: '#8B5CF6' }} />
-                </div>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         </div>
       </section>

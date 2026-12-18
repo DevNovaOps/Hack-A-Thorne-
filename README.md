@@ -9,55 +9,31 @@ VeriShield AI is an intelligent document screening platform designed to identify
 ## Implemented Scope
 
 ### Phase 1 — Backend Foundation & Authentication
-- Modular **Django 5.2 + DRF** backend (`backend/`) configured for **MySQL**.
-- Single-role custom `User` model (`apps.accounts.User`, UUID primary key, email login).
+- Modular **Django 5.2 + DRF** backend (`backend/`) configured for **MySQL 8**.
+- Single-role custom `User` model (`apps.accounts.User`, UUID PK, email login).
 - **Simple JWT** authentication with access/refresh tokens, rotation, and logout blacklisting.
-- Officer profile (`GET/PATCH /api/auth/me/`), password complexity validation, change password, and Gmail SMTP forgot/reset password flow.
+- Profile management (`GET/PATCH /api/auth/me/`), password complexity validation, change password, and Gmail SMTP forgot/reset password flow.
 - Standardized JSON response envelopes (`{ success, message, data | errors }`) and centralized exception handling.
 
 ### Phase 2 — Document Management & Secure Screening Foundation
-- **Private Document Management (`apps.documents`)**:
-  - `Document` model (`documents` table) supporting `PASSPORT`, `VISA`, `NATIONAL_ID`, `DRIVING_LICENSE`, `PERMIT`, `TRAVEL_AUTHORIZATION`, and `OTHER`.
-  - Multi-layer upload security: configurable max upload size (`10 MB` default), extension whitelist (`.pdf`, `.jpg`, `.jpeg`, `.png`), magic-byte signature validation, Pillow structural image verification, randomized UUID filenames, and path-traversal protection.
-  - Private local storage (`PRIVATE_MEDIA_ROOT`, outside public `/media/`) streamed strictly via authenticated, ownership-verified `GET /api/documents/{id}/content/` with `X-Content-Type-Options: nosniff`.
-- **Screening & Case Management (`apps.screenings`)**:
-  - `Screening` model (`screenings` table) linking an authenticated user and an owned `Document`, with status tracking (`PENDING`, `QUEUED`, `PROCESSING`, `COMPLETED`, `FAILED`) and nullable `risk_score`.
-  - REST APIs for creating, listing, updating screenings and retrieving cases (`/api/screenings/`, `/api/cases/`).
-- **Audit Logging (`apps.audit`)**:
-  - Tracks `DOCUMENT_UPLOADED`, `DOCUMENT_DELETED`, `SCREENING_CREATED`, `SCREENING_STATUS_UPDATED`, and auth events with recursive secret redaction.
-- **React 19 + Vite Integration (`frontend/`)**:
-  - Connected `NewScreening`, `DocumentPreview`, `ScreeningHistory`, `CaseDetails`, and `Dashboard` to live Django APIs (`VITE_USE_MOCK_DOCS_SCREENINGS=false`) while keeping Phase 3+ analytics and AI modules on mock data (`VITE_USE_MOCK_DATA=true`).
+- **Private Document Storage (`apps.documents`)**: Multi-layer upload validation (10 MB max, extension + magic bytes + Pillow check), randomized UUID paths under `PRIVATE_MEDIA_ROOT` (`backend/private_media/`), ownership enforcement, and authenticated private streaming (`/api/documents/{id}/content/`).
+- **Screening Cases (`apps.screenings`)**: `Screening` model linking an authenticated user and an owned `Document`, with status tracking (`PENDING`, `QUEUED`, `PROCESSING`, `COMPLETED`, `FAILED`).
 
-> Note: Actual OCR extraction, tampering detection, face verification, and AI risk scoring are scheduled for Phase 3+.
-
----
-
-## Repository Structure
-
-```text
-HackAThrone/
-├── backend/                  # Django 5.2 + DRF + Simple JWT + MySQL API
-│   ├── config/               # Split settings (base, development, production) & URLs
-│   ├── apps/
-│   │   ├── accounts/         # Custom User model, JWT auth, profile, password flows, email templates
-│   │   ├── audit/            # Extensible AuditLog model & sanitized logger
-│   │   ├── core/             # Health check endpoint
-│   │   ├── documents/        # Document model, private storage, multi-layer validators, upload/stream APIs
-│   │   └── screenings/       # Screening model, screening & case management APIs
-│   ├── common/               # Standardized responses, exception handler, throttling, utils
-│   ├── private_media/        # Private document storage root (gitignored)
-│   ├── tests/                # Automated API, security, CORS, DB, and audit tests
-│   ├── docs/API.md           # REST API contract documentation
-│   ├── .env.example          # Environment variable template
-│   └── requirements.txt
-└── frontend/                 # React 19 + Vite + Vanilla CSS application
-    ├── src/
-    │   ├── context/          # AuthContext, ScreeningContext, ThemeContext
-    │   ├── services/         # Axios instance, authService, documentService, screeningService, caseService
-    │   ├── pages/            # Public, Auth, Dashboard, Screening, Analytics, Profile
-    │   └── routes/           # AppRoutes & ProtectedRoute
-    └── .env.example
-```
+### Phase 3 — OCR Extraction, Document Intelligence & Validation
+- **OCR Engine (`apps.ocr`)**:
+  - **RapidOCR (`rapidocr-onnxruntime` 1.4.4, PaddleOCR PP-OCRv4 ONNX)** + **OpenCV (`opencv-python-headless`)** + **PyMuPDF (`pymupdf`)** + **Pillow**.
+  - Supports JPEG, JPG, PNG, and multi-page PDF documents (200 DPI rendering, up to `OCR_MAX_PAGES=10`).
+  - Non-destructive OpenCV preprocessing (resizing, mild deskewing, bilateral denoising, LAB CLAHE contrast enhancement, adaptive thresholding fallback) with processed outputs saved separately under `PRIVATE_MEDIA_ROOT/processed/<job_id>/`.
+  - Document-type-specific field extraction schemas (`PASSPORT`, `VISA`, `NATIONAL_ID`, `DRIVING_LICENSE`, `PERMIT`, `TRAVEL_AUTHORIZATION`, `OTHER`), retaining `confidence`, `source_page`, `bounding_box`, and distinguishing `EXTRACTED`, `NOT_DETECTED`, `UNREADABLE`, and `REQUIRES_REVIEW`.
+  - Dedicated **ICAO 9303 MRZ Parser** (`TD3` 2×44 passports, `TD1` 3×30 ID cards, `MRV-A`/`MRV-B` visas) with mod-10 weighted check-digit verification.
+  - OCR-driven document classifier with explicit `NEEDS_REVIEW` threshold.
+- **Deterministic Validation Engine (`apps.validation`)**:
+  - Evaluates mandatory fields, flexible calendar date parsing & expiry, chronology consistency, document number format, MRZ check digits, visual-vs-MRZ cross-field consistency, and extraction quality (`PASS`, `FAIL`, `WARNING`, `NEEDS_REVIEW`, `NOT_APPLICABLE`).
+- **Live MySQL Dashboard & Analytics (`apps.analytics`)**:
+  - Real MySQL aggregations for uploaded documents, screening statuses, validation outcomes, document-type distributions, and average OCR confidence (`/api/analytics/dashboard/`, `/api/analytics/reports/`).
+- **Production Mock Data Removal (`frontend/`)**:
+  - Steps 1–4 (Upload, Preview, OCR Results, Document Validation), Dashboard, Screening History, Case Details, Analytics, and Officer Profile use live Django + MySQL data with zero mock fallbacks.
+  - Steps 5–8 (Tampering Detection, Face Verification, AI Risk Assessment, Automated Final Report) transparently indicate they are scheduled for Phase 4+.
 
 ---
 
@@ -79,13 +55,10 @@ pip install -r requirements.txt
 copy .env.example .env
 ```
 
-Edit `backend\.env` with your `SECRET_KEY`, MySQL credentials (`DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`), and optional SMTP settings.
-
-Run migrations, seed the optional demo officer, and start the server:
+Run migrations and start the backend:
 
 ```powershell
 .\.venv\Scripts\python.exe manage.py migrate
-.\.venv\Scripts\python.exe manage.py seed_demo_officer
 .\.venv\Scripts\python.exe manage.py runserver 8000
 ```
 
@@ -104,14 +77,10 @@ Open `http://localhost:5173`.
 
 ## Testing (Windows PowerShell)
 
-### Backend Tests (Django + MySQL)
-
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe manage.py test tests -v 2
 ```
-
-### Frontend Lint & Build
 
 ```powershell
 cd frontend

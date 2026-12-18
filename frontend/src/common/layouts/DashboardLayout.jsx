@@ -206,12 +206,12 @@ export default function DashboardLayout({
               >
                 <img
                   src={user?.avatarUrl || '/assets/images/officer-tan.jpg'}
-                  alt={user?.name || 'Officer'}
+                  alt={user?.name || user?.email || 'Officer'}
                   className="vs-topbar__avatar"
                 />
                 <span className="vs-topbar__officer-meta">
-                  <strong>{user?.name || 'Officer Tan'}</strong>
-                  <span>{user?.designation || 'Immigration Officer'}</span>
+                  <strong>{user?.name || user?.email || 'Officer'}</strong>
+                  <span>{user?.designation || 'Immigration Screening Officer'}</span>
                 </span>
                 <ChevronDown size={14} aria-hidden="true" />
               </button>

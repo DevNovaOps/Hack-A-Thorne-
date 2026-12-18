@@ -12,6 +12,7 @@ class DocumentType(models.TextChoices):
     PASSPORT = 'PASSPORT', 'Passport'
     VISA = 'VISA', 'Visa'
     NATIONAL_ID = 'NATIONAL_ID', 'National Identity Card'
+    AADHAAR = 'AADHAAR', 'Aadhaar Card'
     DRIVING_LICENSE = 'DRIVING_LICENSE', 'Driving Licence'
     PERMIT = 'PERMIT', 'Permit'
     TRAVEL_AUTHORIZATION = 'TRAVEL_AUTHORIZATION', 'Travel Authorization'

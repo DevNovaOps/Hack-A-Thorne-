@@ -13,6 +13,9 @@ urlpatterns = [
     path('api/documents/', include('apps.documents.urls')),
     path('api/screenings/', include('apps.screenings.urls')),
     path('api/cases/', include('apps.screenings.case_urls')),
+    path('api/ocr/', include('apps.ocr.urls')),
+    path('api/validation/', include('apps.validation.urls')),
+    path('api/analytics/', include('apps.analytics.urls')),
 ]
 
 if settings.DEBUG:

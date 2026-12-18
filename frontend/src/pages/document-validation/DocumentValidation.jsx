@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -11,6 +11,7 @@ import {
   Edit3,
   FileCheck,
   MinusCircle,
+  RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
 import DashboardLayout from '../../common/layouts/DashboardLayout';
@@ -18,42 +19,77 @@ import ScreeningStepper from '../../common/components/ScreeningStepper/Screening
 import PassportGraphic from '../../common/components/PassportGraphic/PassportGraphic';
 import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import Button from '../../common/components/Button/Button';
+import LoadingAnimation from '../../common/components/LoadingAnimation/LoadingAnimation';
 import { useScreening } from '../../hooks/useScreening';
 import { downloadJson, triggerPrintPdf } from '../../common/scripts/common';
-import { summarizeValidationChecks } from './DocumentValidation.js';
 import './DocumentValidation.css';
 
 export default function DocumentValidation() {
   const navigate = useNavigate();
-  const { workflowData, uploadedFile } = useScreening();
-  const [expandedId, setExpandedId] = useState('expiry');
+  const { workflowData, uploadedFile, runValidationForDocument } = useScreening();
 
-  const summary = summarizeValidationChecks(workflowData.validationChecks);
+  const [expandedId, setExpandedId] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [valError, setValError] = useState('');
 
-  const faceNeedsReview =
-    workflowData.faceVerification.verdict === 'Review' ||
-    workflowData.faceVerification.verdict === 'Mismatch';
-  const ocrNeedsReview = workflowData.ocrFields.some((f) => f.reviewRequired);
-  const datesCheck = workflowData.validationChecks.find((c) => c.id === 'dates');
-  const datesNeedReview = datesCheck && datesCheck.status !== 'Passed';
+  const documentId = uploadedFile?.documentId || workflowData.id;
 
-  const consistencyItems = [
-    {
-      label: 'Face Match',
-      status: faceNeedsReview ? 'Review' : 'Passed',
-      badgeLabel: faceNeedsReview ? 'Needs Review' : 'Consistent',
+  const executeValidation = useCallback(
+    async ({ force = false } = {}) => {
+      if (!documentId) return;
+      try {
+        setLoading(true);
+        setValError('');
+        await runValidationForDocument(documentId, { force });
+      } catch (err) {
+        setValError(err?.message || 'Document validation could not be completed.');
+      } finally {
+        setLoading(false);
+      }
     },
-    {
-      label: 'Personal Details',
-      status: ocrNeedsReview ? 'Review' : 'Passed',
-      badgeLabel: ocrNeedsReview ? 'Verify OCR' : 'Consistent',
-    },
-    {
-      label: 'Field Relationships',
-      status: datesNeedReview ? 'Review' : 'Passed',
-      badgeLabel: datesNeedReview ? 'Verify Dates' : 'Consistent',
-    },
-  ];
+    [documentId, runValidationForDocument]
+  );
+
+  useEffect(() => {
+    if (documentId && workflowData.validationChecks.length === 0) {
+      executeValidation({ force: false });
+    }
+  }, [documentId, workflowData.validationChecks.length, executeValidation]);
+
+  const checks = workflowData.validationChecks || [];
+  const passedCount = checks.filter((c) => c.rawStatus === 'PASS').length;
+  const failedCount = checks.filter((c) => c.rawStatus === 'FAIL').length;
+  const reviewCount = checks.filter(
+    (c) => c.rawStatus === 'NEEDS_REVIEW' || c.rawStatus === 'WARNING'
+  ).length;
+  const naCount = checks.filter((c) => c.rawStatus === 'NOT_APPLICABLE').length;
+
+  if (!documentId) {
+    return (
+      <DashboardLayout
+        title="Document"
+        accentTitle="Validation"
+        subtitle="Verify document format, expiry rules, MRZ structure, and data consistency."
+        breadcrumbs={[
+          { label: 'Workspace', path: '/dashboard' },
+          { label: 'Screening', path: '/screening/new' },
+          { label: 'Document Validation' },
+        ]}
+        bannerIcon={ShieldCheck}
+      >
+        <ScreeningStepper currentStep={4} />
+        <section className="vs-card" style={{ padding: '28px', textAlign: 'center' }}>
+          <h2>No Document Staged for Validation</h2>
+          <p style={{ color: 'var(--secondary-text)', margin: '10px 0 20px' }}>
+            Upload a document and run OCR extraction before validating rules.
+          </p>
+          <Button variant="primary" onClick={() => navigate('/screening/new')}>
+            <span>Go to New Screening</span>
+          </Button>
+        </section>
+      </DashboardLayout>
+    );
+  }
 
   return (
     <DashboardLayout
@@ -71,7 +107,17 @@ export default function DocumentValidation() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => downloadJson(workflowData.validationChecks, `${workflowData.caseId}-validation.json`)}
+            onClick={() => executeValidation({ force: true })}
+            disabled={loading}
+          >
+            <RefreshCw size={14} aria-hidden="true" />
+            <span>{loading ? 'Validating...' : 'Re-run Validation'}</span>
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => downloadJson(checks, `${workflowData.caseId || 'document'}-validation.json`)}
+            disabled={checks.length === 0}
           >
             <Download size={14} aria-hidden="true" />
             <span>Export JSON</span>
@@ -85,113 +131,132 @@ export default function DocumentValidation() {
     >
       <ScreeningStepper currentStep={4} />
 
-      {/* Top 3 Summary Cards */}
-      <div className="vs-val__summary-strip">
-        <div className="vs-card vs-card--glow-green vs-val__stat-pill">
-          <CheckCircle2 size={22} className="ok" aria-hidden="true" />
-          <div>
-            <strong>Passed &nbsp;{summary.passed}</strong>
-            <span>Format, fields, consistency, type</span>
-          </div>
-        </div>
-        <div className="vs-card vs-card--glow-amber vs-val__stat-pill">
-          <AlertTriangle size={22} className="warn" aria-hidden="true" />
-          <div>
-            <strong>Needs review &nbsp;{summary.review}</strong>
-            <span>{summary.review > 0 ? 'Expiry or date confirmation needed' : 'Zero manual exceptions'}</span>
-          </div>
-        </div>
-        <div className="vs-card vs-val__stat-pill">
-          <MinusCircle size={22} className="muted" aria-hidden="true" />
-          <div>
-            <strong>Not applicable &nbsp;{summary.na}</strong>
-            <span>Exempt category checks</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="vs-val__grid">
-        {/* Left Validation Checks Table */}
-        <section className="vs-card vs-card--glow-purple vs-val__checks-card">
-          <div className="vs-card-head__title">
-            <ShieldCheck size={18} aria-hidden="true" />
-            <h2>Validation checks</h2>
-          </div>
-
-          <div className="vs-val__table">
-            {workflowData.validationChecks.map((check) => {
-              const isOpen = expandedId === check.id;
-              return (
-                <div key={check.id} className="vs-val__item">
-                  <button
-                    type="button"
-                    className="vs-val__row"
-                    onClick={() => setExpandedId(isOpen ? null : check.id)}
-                    aria-expanded={isOpen}
-                  >
-                    <span className="vs-val__check-name">
-                      {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-                      <strong>{check.label}</strong>
-                    </span>
-                    <span className="vs-val__finding">{check.finding}</span>
-                    <RiskBadge level={check.status} />
-                  </button>
-
-                  {isOpen && (
-                    <div className="vs-val__detail">
-                      <span>
-                        Rule Engine Finding: <strong>{check.finding}</strong>
-                        {typeof check.confidence === 'number' && ` (${check.confidence}% confidence)`}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Consistency Checks Mini Row */}
-          <div className="vs-val__consistency">
-            <h3>Consistency checks</h3>
-            <div className="vs-val__consistency-grid">
-              {consistencyItems.map((item) => (
-                <div key={item.label} className="vs-val__consistency-box">
-                  <span>{item.label}</span>
-                  <RiskBadge level={item.status} label={item.badgeLabel} />
-                </div>
-              ))}
-            </div>
-          </div>
+      {loading ? (
+        <section className="vs-card" style={{ padding: '40px', display: 'grid', placeItems: 'center' }}>
+          <LoadingAnimation label="Evaluating document validation rules & MRZ consistency..." />
         </section>
-
-        {/* Right Preview + Review Action */}
-        <aside className="vs-card vs-card--glow-blue vs-val__side-card">
-          <PassportGraphic subject={workflowData} uploadedFile={uploadedFile} compact />
-
-          {summary.review > 0 ? (
-            <div className="vs-val__alert is-warn">
-              <AlertTriangle size={18} aria-hidden="true" />
-              <div>
-                <strong>Review required</strong>
-                <p>Flagged fields need confirmation against the original document before finalizing.</p>
-              </div>
-            </div>
-          ) : (
-            <div className="vs-val__alert is-ok">
-              <CheckCircle2 size={18} aria-hidden="true" />
-              <div>
-                <strong>Validation Passed</strong>
-                <p>All mandatory passport fields, MRZ checksums, and expiration rules passed.</p>
-              </div>
-            </div>
-          )}
-
-          <Button variant="secondary" onClick={() => navigate('/screening/ocr')}>
-            <Edit3 size={15} aria-hidden="true" />
-            <span>Review OCR fields</span>
+      ) : valError ? (
+        <section className="vs-card" style={{ padding: '28px' }}>
+          <div className="vs-auth-alert is-error" role="alert" style={{ marginBottom: '16px' }}>
+            {valError}
+          </div>
+          <Button variant="primary" onClick={() => executeValidation({ force: true })}>
+            <RefreshCw size={15} aria-hidden="true" />
+            <span>Retry Validation</span>
           </Button>
-        </aside>
-      </div>
+        </section>
+      ) : (
+        <>
+          {/* Top 3 Summary Cards */}
+          <div className="vs-val__summary-strip">
+            <div className="vs-card vs-card--glow-green vs-val__stat-pill">
+              <CheckCircle2 size={22} className="ok" aria-hidden="true" />
+              <div>
+                <strong>Passed &nbsp;{passedCount}</strong>
+                <span>Verified structural &amp; format rules</span>
+              </div>
+            </div>
+            <div className="vs-card vs-card--glow-amber vs-val__stat-pill">
+              <AlertTriangle size={22} className="warn" aria-hidden="true" />
+              <div>
+                <strong>Failed / Review &nbsp;{failedCount + reviewCount}</strong>
+                <span>
+                  {failedCount > 0
+                    ? `${failedCount} inconsistency(ies), ${reviewCount} review`
+                    : reviewCount > 0
+                      ? `${reviewCount} check(s) require manual review`
+                      : 'No inconsistencies detected'}
+                </span>
+              </div>
+            </div>
+            <div className="vs-card vs-val__stat-pill">
+              <MinusCircle size={22} className="muted" aria-hidden="true" />
+              <div>
+                <strong>Not applicable &nbsp;{naCount}</strong>
+                <span>Exempt category checks</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="vs-val__grid">
+            {/* Left Validation Checks Table */}
+            <section className="vs-card vs-card--glow-purple vs-val__checks-card">
+              <div className="vs-card-head__title">
+                <ShieldCheck size={18} aria-hidden="true" />
+                <h2>Validation checks</h2>
+              </div>
+
+              <div className="vs-val__table">
+                {checks.length === 0 ? (
+                  <p style={{ color: 'var(--secondary-text)', padding: '16px' }}>
+                    No validation findings available yet.
+                  </p>
+                ) : (
+                  checks.map((check) => {
+                    const isOpen = expandedId === check.id;
+                    return (
+                      <div key={check.id} className="vs-val__item">
+                        <button
+                          type="button"
+                          className="vs-val__row"
+                          onClick={() => setExpandedId(isOpen ? null : check.id)}
+                          aria-expanded={isOpen}
+                        >
+                          <span className="vs-val__check-name">
+                            {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+                            <strong>{check.label}</strong>
+                          </span>
+                          <span className="vs-val__finding">{check.finding}</span>
+                          <RiskBadge level={check.status} label={check.rawStatus} />
+                        </button>
+
+                        {isOpen && (
+                          <div className="vs-val__detail">
+                            <span>
+                              Rule <code>{check.id}</code> (Severity: <strong>{check.severity}</strong>):{' '}
+                              {check.finding}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </section>
+
+            {/* Right Preview + Review Action */}
+            <aside className="vs-card vs-card--glow-blue vs-val__side-card">
+              <PassportGraphic subject={workflowData} uploadedFile={uploadedFile} compact />
+
+              {failedCount > 0 || reviewCount > 0 ? (
+                <div className="vs-val__alert is-warn">
+                  <AlertTriangle size={18} aria-hidden="true" />
+                  <div>
+                    <strong>Manual review recommended</strong>
+                    <p>
+                      Validation inconsistencies indicate fields needing human confirmation and do not confirm fraud on their own.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="vs-val__alert is-ok">
+                  <CheckCircle2 size={18} aria-hidden="true" />
+                  <div>
+                    <strong>Structural Validation Passed</strong>
+                    <p>All applicable format, date, and consistency checks passed.</p>
+                  </div>
+                </div>
+              )}
+
+              <Button variant="secondary" onClick={() => navigate('/screening/ocr')}>
+                <Edit3 size={15} aria-hidden="true" />
+                <span>Review OCR fields</span>
+              </Button>
+            </aside>
+          </div>
+        </>
+      )}
 
       <div className="vs-workflow-footer">
         <Button variant="secondary" onClick={() => navigate('/screening/ocr')}>

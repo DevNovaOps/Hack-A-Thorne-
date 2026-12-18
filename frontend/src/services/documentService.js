@@ -1,5 +1,4 @@
-import api, { USE_MOCK_DOCS_SCREENINGS } from './api';
-import { SAMPLE_DOCUMENTS_GALLERY } from '../data/mockDocuments';
+import api from './api';
 import { formatFileSize } from '../common/scripts/common';
 
 export function normalizeBackendDocument(doc) {
@@ -21,37 +20,18 @@ export function normalizeBackendDocument(doc) {
 }
 
 export async function uploadDocumentFile(file, { documentType = 'Passport', documentNumber = '' } = {}) {
-  if (USE_MOCK_DOCS_SCREENINGS) {
-    return {
-      id: `mock-doc-${Date.now()}`,
-      fileName: file.name,
-      fileSize: file.size,
-      sizeLabel: formatFileSize(file.size),
-      mimeType: file.type,
-      documentType,
-      documentTypeDisplay: documentType,
-      uploadStatus: 'VALIDATED',
-      uploadedAt: new Date().toISOString(),
-      isSimulated: true,
-    };
-  }
   const formData = new FormData();
   formData.append('document', file);
   formData.append('document_type', documentType);
   if (documentNumber) {
     formData.append('document_number', documentNumber);
   }
-  const res = await api.post('/documents/upload/', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
+  const res = await api.post('/documents/upload/', formData);
   const doc = res?.data?.document || res?.document || res?.data || res;
   return normalizeBackendDocument(doc);
 }
 
 export async function fetchDocuments(documentType = '') {
-  if (USE_MOCK_DOCS_SCREENINGS) {
-    return SAMPLE_DOCUMENTS_GALLERY;
-  }
   const params = documentType ? { document_type: documentType } : undefined;
   const res = await api.get('/documents/', { params });
   const list = res?.data?.documents || [];
@@ -72,8 +52,4 @@ export async function fetchDocumentContentUrl(docId) {
     responseType: 'blob',
   });
   return URL.createObjectURL(blob);
-}
-
-export async function fetchSampleDocuments() {
-  return SAMPLE_DOCUMENTS_GALLERY;
 }

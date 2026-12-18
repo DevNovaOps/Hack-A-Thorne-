@@ -19,6 +19,7 @@ private_media/*
 !media/.gitkeep
 !private_media/.gitkeep
 !static/.gitkeep
+ocr_models/
 
 # Environment
 .env

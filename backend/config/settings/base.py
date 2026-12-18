@@ -37,6 +37,9 @@ INSTALLED_APPS = [
     'apps.audit',
     'apps.documents',
     'apps.screenings',
+    'apps.ocr',
+    'apps.validation',
+    'apps.analytics',
 ]
 
 MIDDLEWARE = [
@@ -112,6 +115,18 @@ PRIVATE_MEDIA_ROOT = Path(os.getenv('PRIVATE_MEDIA_ROOT', str(BASE_DIR / 'privat
 MAX_DOCUMENT_UPLOAD_SIZE = int(os.getenv('MAX_DOCUMENT_UPLOAD_SIZE', str(10 * 1024 * 1024)))
 ALLOWED_DOCUMENT_EXTENSIONS = {'.pdf', '.jpg', '.jpeg', '.png'}
 ALLOWED_DOCUMENT_MIME_TYPES = {'application/pdf', 'image/jpeg', 'image/png'}
+
+import shutil
+
+OCR_ENGINE_NAME = 'Hybrid-RapidOCR-Tesseract'
+OCR_MULTILINGUAL_MODE = os.getenv('OCR_MULTILINGUAL_MODE', 'auto')
+OCR_TESSERACT_CMD = os.getenv(
+    'OCR_TESSERACT_CMD',
+    shutil.which('tesseract') or r'C:\Program Files\Tesseract-OCR\tesseract.exe',
+)
+OCR_TESSDATA_DIR = Path(os.getenv('OCR_TESSDATA_DIR', str(BASE_DIR / 'ocr_models' / 'tessdata')))
+OCR_MAX_PAGES = int(os.getenv('OCR_MAX_PAGES', '10'))
+OCR_LOW_CONFIDENCE_THRESHOLD = float(os.getenv('OCR_LOW_CONFIDENCE_THRESHOLD', '80.0'))
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
