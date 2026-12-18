@@ -5,7 +5,8 @@ import logging
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.tokens import default_token_generator
-from django.core.mail import send_mail
+from django.core.mail import EmailMultiAlternatives
+from django.template.loader import render_to_string
 from django.utils.encoding import force_bytes
 from django.utils.http import urlsafe_base64_encode
 from rest_framework import status
@@ -241,19 +242,32 @@ class ForgotPasswordView(APIView):
                 frontend_origin = 'http://localhost:5173'
             reset_url = f'{frontend_origin}/reset-password?uid={uid}&token={token}'
 
+            expiry_minutes = max(1, int(getattr(settings, 'PASSWORD_RESET_TIMEOUT', 1800)) // 60)
+            email_context = {
+                'full_name': user.full_name,
+                'email': user.email,
+                'checkpoint': user.checkpoint or 'Terminal 3 — International Arrivals',
+                'reset_url': reset_url,
+                'expiry_minutes': expiry_minutes,
+            }
+            text_body = render_to_string('accounts/emails/password_reset.txt', email_context)
+            html_body = render_to_string('accounts/emails/password_reset.html', email_context)
+            sender_addr = getattr(settings, 'DEFAULT_FROM_EMAIL', 'no-reply@verishield.local')
+            from_header = (
+                sender_addr
+                if '<' in sender_addr
+                else f'VeriShield AI Security <{sender_addr}>'
+            )
+
             try:
-                send_mail(
-                    subject='VeriShield AI — Password Reset Instructions',
-                    message=(
-                        f'Hello {user.full_name},\n\n'
-                        f'Use the following time-limited link to reset your VeriShield AI password:\n'
-                        f'{reset_url}\n\n'
-                        f'If you did not request this reset, you can ignore this message.'
-                    ),
-                    from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'no-reply@verishield.local'),
-                    recipient_list=[user.email],
-                    fail_silently=False,
+                msg = EmailMultiAlternatives(
+                    subject='VeriShield AI — Reset Your Officer Password',
+                    body=text_body,
+                    from_email=from_header,
+                    to=[user.email],
                 )
+                msg.attach_alternative(html_body, 'text/html')
+                msg.send(fail_silently=False)
             except Exception as exc:
                 logger.exception('Failed to send password reset email to %s: %s', user.email, exc)
 
