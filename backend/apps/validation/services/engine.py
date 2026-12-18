@@ -26,6 +26,7 @@ REQUIRED_FIELDS_BY_TYPE = {
 
 DATE_FORMATS = (
     '%Y-%m-%d',
+    '%Y/%m/%d',
     '%d %b %Y',
     '%d %B %Y',
     '%d/%m/%Y',
@@ -375,7 +376,7 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
             ('CROSS_FIELD_MRZ_DOC_NUMBER', 'Visual vs MRZ Document Number', 'document_number', fields_by_name.get('document_number').extracted_value if fields_by_name.get('document_number') else '', mrz.get('document_number', ''), lambda vis, mrz_v: _normalize_doc_num(vis) == _normalize_doc_num(mrz_v), _normalize_doc_num),
             ('CROSS_FIELD_MRZ_DOB', 'Visual vs MRZ Date of Birth', 'date_of_birth', fields_by_name.get('date_of_birth').extracted_value if fields_by_name.get('date_of_birth') else '', mrz.get('date_of_birth', ''), lambda vis, mrz_v: (parse_flexible_date(vis) is not None and parse_flexible_date(vis) == parse_flexible_date(mrz_v)), lambda v: parse_flexible_date(v).isoformat() if parse_flexible_date(v) else ''),
             ('CROSS_FIELD_MRZ_NATIONALITY', 'Visual vs MRZ Nationality', 'nationality', fields_by_name.get('nationality').extracted_value if fields_by_name.get('nationality') else '', mrz.get('nationality', ''), nationality_matches_mrz_code, lambda v: re.sub(r'[^A-Z]', '', str(v or '').upper())),
-            ('CROSS_FIELD_MRZ_SEX', 'Visual vs MRZ Sex', 'sex', fields_by_name.get('sex').extracted_value if fields_by_name.get('sex') else '', mrz.get('sex', ''), lambda vis, mrz_v: bool(_normalize_sex(vis) and _normalize_sex(vis) == _normalize_sex(mrz_v)), _normalize_sex),
+            ('CROSS_FIELD_MRZ_SEX', 'Visual vs MRZ Sex', 'sex', (fields_by_name.get('sex').normalized_value or fields_by_name.get('sex').extracted_value) if fields_by_name.get('sex') else '', mrz.get('sex', ''), lambda vis, mrz_v: bool(_normalize_sex(vis) and _normalize_sex(vis) == _normalize_sex(mrz_v)), _normalize_sex),
             ('CROSS_FIELD_MRZ_EXPIRY', 'Visual vs MRZ Expiry Date', 'expiry_date', fields_by_name.get('expiry_date').extracted_value if fields_by_name.get('expiry_date') else '', mrz.get('expiry_date', ''), lambda vis, mrz_v: (parse_flexible_date(vis) is not None and parse_flexible_date(vis) == parse_flexible_date(mrz_v)), lambda v: parse_flexible_date(v).isoformat() if parse_flexible_date(v) else ''),
         ]
         for rule_id, rule_label, rel_field, vis_val, mrz_val, match_fn, norm_fn in comparisons:

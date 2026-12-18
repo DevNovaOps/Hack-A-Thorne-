@@ -4,12 +4,31 @@ from apps.documents.models import DocumentType
 from apps.ocr.models import ClassificationStatus
 
 CATEGORY_KEYWORDS = {
-    DocumentType.PASSPORT: ('PASSPORT', 'PASSEPORT', 'REPUBLIC', 'P<', 'SURNAME', 'GIVEN NAME'),
-    DocumentType.VISA: ('VISA', 'ENTRIES', 'NUMBER OF ENTRIES', 'VISA CATEGORY', 'DURATION OF STAY', 'V<'),
-    DocumentType.NATIONAL_ID: ('NATIONAL ID', 'IDENTITY CARD', 'CITIZEN', 'RESIDENT', 'ID NUMBER', 'IDENTIFICATION'),
-    DocumentType.DRIVING_LICENSE: ('DRIVING LICENCE', 'DRIVING LICENSE', 'DRIVER LICENSE', 'DRIVER LICENCE', 'VEHICLE', 'CATEGORIES'),
-    DocumentType.PERMIT: ('PERMIT', 'WORK PERMIT', 'RESIDENCE PERMIT', 'AUTHORIZATION TO WORK'),
-    DocumentType.TRAVEL_AUTHORIZATION: ('TRAVEL AUTHORIZATION', 'ESTA', 'ETA', 'ELECTRONIC TRAVEL'),
+    DocumentType.PASSPORT: (
+        'PASSPORT', 'PASSEPORT', 'REISEPASS', 'PASAPORTE', 'REPUBLIC', 'P<', 'SURNAME', 'GIVEN NAME',
+        'पासपोर्ट', 'પારપત્ર', 'પાસપોર્ટ', 'جواز سفر', 'جواز السفر', '护照', '旅券', 'ПАСПОРТ',
+    ),
+    DocumentType.VISA: (
+        'VISA', 'ENTRIES', 'NUMBER OF ENTRIES', 'VISA CATEGORY', 'DURATION OF STAY', 'V<',
+        'वीज़ा', 'વિઝા', 'تأشيرة', 'التأشيرة', '签证', '査証', 'ВИЗА',
+    ),
+    DocumentType.NATIONAL_ID: (
+        'NATIONAL ID', 'IDENTITY CARD', 'CARTE NATIONALE', 'DOCUMENTO NACIONAL', 'PERSONALAUSWEIS',
+        'CITIZEN', 'RESIDENT', 'ID NUMBER', 'IDENTIFICATION',
+        'पहचान पत्र', 'आधार', 'ઓળખ કાર્ડ', 'પાન', 'بطاقة الهوية', 'الهوية الوطنية', '身份证', 'マイナンバー', 'УДОСТОВЕРЕНИЕ',
+    ),
+    DocumentType.DRIVING_LICENSE: (
+        'DRIVING LICENCE', 'DRIVING LICENSE', 'DRIVER LICENSE', 'DRIVER LICENCE', 'PERMIS DE CONDUIRE',
+        'PERMISO DE CONDUCIR', 'FÜHRERSCHEIN', 'VEHICLE', 'CATEGORIES',
+        'ड्राइविंग लाइसेंस', 'રખેવાળ', 'ડ્રાઇવિંગ લાયસન્સ', 'رخصة القيادة', '驾驶证', '運転免許', 'ВОДИТЕЛЬСКОЕ',
+    ),
+    DocumentType.PERMIT: (
+        'PERMIT', 'WORK PERMIT', 'RESIDENCE PERMIT', 'TITRE DE SÉJOUR', 'AUFENTHALTSTITEL',
+        'AUTHORIZATION TO WORK', 'अनुमति', 'परमिट', 'પરમિટ', 'تصريح', '居留许可', '在留カード', 'РАЗРЕШЕНИЕ',
+    ),
+    DocumentType.TRAVEL_AUTHORIZATION: (
+        'TRAVEL AUTHORIZATION', 'ESTA', 'ETA', 'ELECTRONIC TRAVEL', 'AUTORISATION DE VOYAGE',
+    ),
 }
 
 

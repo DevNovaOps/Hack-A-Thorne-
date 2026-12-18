@@ -13,13 +13,22 @@ from apps.ocr.models import ExtractedField, OCRJob, OCRJobStatus, OCRResult
 from apps.screenings.models import Screening, ScreeningStatus
 
 from .classifier import classify_document
-from .engine import get_engine_version, run_ocr_on_page
+from .engine import get_engine_version, run_multilingual_ocr_on_page
 from .extractor import extract_structured_fields
+from .language import detect_language_and_script
 from .mrz import parse_mrz
 from .preprocessing import OCRProcessingError, load_document_pages, preprocess_page
 
 
-def process_document_ocr(document, user, screening: Screening | None = None, request=None) -> OCRJob:
+def process_document_ocr(
+    document,
+    user,
+    screening: Screening | None = None,
+    request=None,
+    language_hint: str = 'auto',
+    engine_preference: str = 'auto',
+    translate: bool = False,
+) -> OCRJob:
     """Execute the full OCR pipeline on a private document and persist versioned results."""
     last_version = (
         OCRJob.objects.filter(document=document).aggregate(max_v=Max('version')).get('max_v') or 0
@@ -35,8 +44,9 @@ def process_document_ocr(document, user, screening: Screening | None = None, req
         user=user,
         version=next_version,
         status=OCRJobStatus.PROCESSING,
-        engine_name=getattr(settings, 'OCR_ENGINE_NAME', 'RapidOCR-PPOCRv4'),
+        engine_name=getattr(settings, 'OCR_ENGINE_NAME', 'Hybrid-RapidOCR-Tesseract'),
         engine_version=get_engine_version(),
+        selected_backend=engine_preference or 'auto',
         started_at=timezone.now(),
     )
 
@@ -63,14 +73,29 @@ def process_document_ocr(document, user, screening: Screening | None = None, req
         all_lines = []
         pages_meta = []
         processed_paths = []
+        used_engines = []
+        used_models = []
+        probe_notes = []
 
         for idx, bgr_img in enumerate(raw_pages, start=1):
             pre = preprocess_page(bgr_img, job_id=job.id, page_num=idx)
             if pre['processed_rel_path']:
                 processed_paths.append(pre['processed_rel_path'])
 
-            page_lines = run_ocr_on_page(pre)
+            page_out = run_multilingual_ocr_on_page(
+                pre,
+                language_hint=language_hint,
+                engine_preference=engine_preference,
+            )
+            page_lines = page_out['lines']
             all_lines.extend(page_lines)
+
+            if page_out.get('engine_name') and page_out['engine_name'] not in used_engines:
+                used_engines.append(page_out['engine_name'])
+            if page_out.get('model_version') and page_out['model_version'] not in used_models:
+                used_models.append(page_out['model_version'])
+            if page_out.get('probe'):
+                probe_notes.append({'page': idx, **page_out['probe']})
 
             page_avg = (
                 round(sum(ln['confidence'] for ln in page_lines) / len(page_lines), 2)
@@ -84,6 +109,8 @@ def process_document_ocr(document, user, screening: Screening | None = None, req
                     'height': pre['height'],
                     'line_count': len(page_lines),
                     'average_confidence': page_avg,
+                    'engine_name': page_out.get('engine_name', ''),
+                    'model_version': page_out.get('model_version', ''),
                     'lines': page_lines,
                 }
             )
@@ -94,6 +121,16 @@ def process_document_ocr(document, user, screening: Screening | None = None, req
             if all_lines
             else None
         )
+
+        lang_info = detect_language_and_script(raw_text, all_lines)
+        lang_details = {
+            'languages': lang_info.get('languages', []),
+            'scripts': lang_info.get('scripts', []),
+            'script_counts': lang_info.get('script_counts', {}),
+            'probes': probe_notes,
+            'language_hint': language_hint,
+            'translation_requested': bool(translate),
+        }
 
         mrz_data = parse_mrz(all_lines)
         detected_type, cls_conf, cls_status = classify_document(
@@ -106,6 +143,8 @@ def process_document_ocr(document, user, screening: Screening | None = None, req
             document_type=extraction_type,
             lines=all_lines,
             mrz_data=mrz_data,
+            default_language=lang_info['detected_language'],
+            translate=translate,
         )
 
         duration_ms = int((time.perf_counter() - t_start) * 1000)
@@ -117,6 +156,13 @@ def process_document_ocr(document, user, screening: Screening | None = None, req
                 raw_text=raw_text,
                 pages_data=pages_meta,
                 average_confidence=avg_confidence,
+                detected_language=lang_info['detected_language'],
+                detected_language_name=lang_info['detected_language_name'],
+                detected_script=lang_info['detected_script'],
+                language_confidence=lang_info['language_confidence'],
+                is_mixed_language=lang_info['is_mixed_language'],
+                is_rtl=lang_info['is_rtl'],
+                language_details=lang_details,
                 detected_document_type=detected_type,
                 classification_confidence=cls_conf,
                 classification_status=cls_status,
@@ -132,6 +178,10 @@ def process_document_ocr(document, user, screening: Screening | None = None, req
                         field_name=f['field_name'],
                         field_label=f['field_label'],
                         extracted_value=f['extracted_value'],
+                        normalized_value=f.get('normalized_value', ''),
+                        transliterated_value=f.get('transliterated_value', ''),
+                        translated_value=f.get('translated_value', ''),
+                        source_language=f.get('source_language', ''),
                         confidence=f['confidence'],
                         source_page=f['source_page'],
                         bounding_box=f['bounding_box'],
@@ -152,10 +202,21 @@ def process_document_ocr(document, user, screening: Screening | None = None, req
                     document.save(update_fields=['document_number', 'updated_at'])
 
             job.status = OCRJobStatus.COMPLETED
+            job.engine_name = '+'.join(used_engines)[:64] if used_engines else job.engine_name
+            job.model_version = '+'.join(used_models)[:128] if used_models else ''
             job.page_count = len(raw_pages)
             job.duration_ms = duration_ms
             job.completed_at = timezone.now()
-            job.save(update_fields=['status', 'page_count', 'duration_ms', 'completed_at'])
+            job.save(
+                update_fields=[
+                    'status',
+                    'engine_name',
+                    'model_version',
+                    'page_count',
+                    'duration_ms',
+                    'completed_at',
+                ]
+            )
 
         record_audit_event(
             AuditEventType.OCR_COMPLETED,
@@ -169,6 +230,10 @@ def process_document_ocr(document, user, screening: Screening | None = None, req
                 'page_count': job.page_count,
                 'duration_ms': duration_ms,
                 'detected_document_type': detected_type,
+                'detected_language': lang_info['detected_language'],
+                'detected_script': lang_info['detected_script'],
+                'is_rtl': lang_info['is_rtl'],
+                'model_version': job.model_version,
                 'classification_status': cls_status,
                 'mrz_detected': bool(mrz_data.get('detected')),
             },

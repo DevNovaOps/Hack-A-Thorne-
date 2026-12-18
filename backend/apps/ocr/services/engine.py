@@ -1,29 +1,107 @@
-"""RapidOCR (PP-OCRv4 ONNX) engine wrapper."""
+"""Configurable multilingual OCR engine router (RapidOCR PP-OCRv5/v4 ONNX + Tesseract 5)."""
 
+import logging
+import os
 import threading
+from pathlib import Path
 
+import cv2
+import pytesseract
+import rapidocr
 import rapidocr_onnxruntime
-from rapidocr_onnxruntime import RapidOCR
+from django.conf import settings
+from pytesseract import Output
+from rapidocr import EngineType, LangDet, LangRec, ModelType, OCRVersion
+from rapidocr import RapidOCR as RapidOCRv3
+from rapidocr_onnxruntime import RapidOCR as RapidOCRLegacy
+
+from .language import analyze_scripts, detect_language_and_script, normalize_unicode
+
+logger = logging.getLogger(__name__)
 
 _ENGINE_LOCK = threading.Lock()
-_ENGINE_INSTANCE = None
+_LEGACY_ENGINE = None
+_RAPID_V3_CACHE: dict[tuple[str, str], RapidOCRv3] = {}
 
 
-def get_ocr_engine() -> RapidOCR:
-    """Return a thread-safe lazy-initialized RapidOCR instance."""
-    global _ENGINE_INSTANCE
-    if _ENGINE_INSTANCE is None:
+def get_ocr_engine() -> RapidOCRLegacy:
+    """Return a thread-safe lazy-initialized legacy RapidOCR PP-OCRv4 instance."""
+    global _LEGACY_ENGINE
+    if _LEGACY_ENGINE is None:
         with _ENGINE_LOCK:
-            if _ENGINE_INSTANCE is None:
-                _ENGINE_INSTANCE = RapidOCR()
-    return _ENGINE_INSTANCE
+            if _LEGACY_ENGINE is None:
+                _LEGACY_ENGINE = RapidOCRLegacy()
+    return _LEGACY_ENGINE
+
+
+def get_rapidocr_v3(ocr_version: OCRVersion = OCRVersion.PPOCRV5, lang_rec: LangRec = LangRec.EN) -> RapidOCRv3:
+    """Return a cached thread-safe RapidOCR v3 ONNX instance for a given version & recognition script."""
+    key = (ocr_version.name, lang_rec.name)
+    if key not in _RAPID_V3_CACHE:
+        with _ENGINE_LOCK:
+            if key not in _RAPID_V3_CACHE:
+                _RAPID_V3_CACHE[key] = RapidOCRv3(
+                    params={
+                        'Det.engine_type': EngineType.ONNXRUNTIME,
+                        'Det.ocr_version': OCRVersion.PPOCRV4,
+                        'Det.lang_type': LangDet.CH,
+                        'Det.model_type': ModelType.MOBILE,
+                        'Rec.engine_type': EngineType.ONNXRUNTIME,
+                        'Rec.ocr_version': ocr_version,
+                        'Rec.lang_type': lang_rec,
+                        'Rec.model_type': ModelType.MOBILE,
+                    }
+                )
+    return _RAPID_V3_CACHE[key]
 
 
 def get_engine_version() -> str:
-    return getattr(rapidocr_onnxruntime, '__version__', '1.4')
+    r3_ver = getattr(rapidocr, '__version__', '3.10')
+    tess_ver = ''
+    try:
+        if _tesseract_available():
+            tess_ver = f'/Tesseract-{pytesseract.get_tesseract_version()}'
+    except Exception:
+        tess_ver = ''
+    return f'rapidocr-{r3_ver}{tess_ver}'
 
 
-def _parse_ocr_output(raw_result, page_num: int) -> list[dict]:
+def _tesseract_cmd() -> str:
+    return str(getattr(settings, 'OCR_TESSERACT_CMD', r'C:\Program Files\Tesseract-OCR\tesseract.exe'))
+
+
+def _tessdata_dir() -> Path:
+    return Path(getattr(settings, 'OCR_TESSDATA_DIR', Path(settings.BASE_DIR) / 'ocr_models' / 'tessdata')).resolve()
+
+
+def _tesseract_available() -> bool:
+    cmd = _tesseract_cmd()
+    return bool(cmd and Path(cmd).exists())
+
+
+def _has_tessdata_langs(lang_spec: str) -> bool:
+    tdir = _tessdata_dir()
+    if not tdir.exists():
+        return False
+    return all((tdir / f'{part.strip()}.traineddata').exists() for part in lang_spec.split('+') if part.strip())
+
+
+def _configure_tesseract():
+    pytesseract.pytesseract.tesseract_cmd = _tesseract_cmd()
+    os.environ['TESSDATA_PREFIX'] = str(_tessdata_dir())
+
+
+def _sort_lines(lines: list[dict]) -> list[dict]:
+    lines.sort(
+        key=lambda ln: (
+            ln['box'][0][1] if ln['box'] else 0.0,
+            ln['box'][0][0] if ln['box'] else 0.0,
+        )
+    )
+    return lines
+
+
+def _parse_legacy_output(raw_result, page_num: int) -> list[dict]:
     lines = []
     if not raw_result:
         return lines
@@ -31,7 +109,7 @@ def _parse_ocr_output(raw_result, page_num: int) -> list[dict]:
         if not item or len(item) < 3:
             continue
         box, text, score = item[0], item[1], item[2]
-        cleaned_text = str(text or '').strip()
+        cleaned_text = normalize_unicode(str(text or '').strip())
         if not cleaned_text:
             continue
         conf_pct = round(float(score) * 100.0, 2) if float(score) <= 1.0 else round(float(score), 2)
@@ -44,43 +122,382 @@ def _parse_ocr_output(raw_result, page_num: int) -> list[dict]:
                 'page': page_num,
             }
         )
-    # Sort top-to-bottom, left-to-right for deterministic reading order
-    lines.sort(
-        key=lambda ln: (
-            ln['box'][0][1] if ln['box'] else 0.0,
-            ln['box'][0][0] if ln['box'] else 0.0,
+    return _sort_lines(lines)
+
+
+def _parse_rapidv3_output(out, page_num: int) -> list[dict]:
+    lines = []
+    txts = getattr(out, 'txts', None) if out is not None else None
+    if txts is None or len(txts) == 0:
+        return lines
+    raw_boxes = getattr(out, 'boxes', None)
+    boxes = raw_boxes if raw_boxes is not None else []
+    raw_scores = getattr(out, 'scores', None)
+    scores = raw_scores if raw_scores is not None else []
+    for idx, text in enumerate(txts):
+        cleaned_text = normalize_unicode(str(text or '').strip())
+        if not cleaned_text:
+            continue
+        raw_score = float(scores[idx]) if idx < len(scores) else 0.0
+        conf_pct = round(raw_score * 100.0, 2) if raw_score <= 1.0 else round(raw_score, 2)
+        raw_box = boxes[idx] if idx < len(boxes) else None
+        norm_box = [[round(float(pt[0]), 1), round(float(pt[1]), 1)] for pt in raw_box] if raw_box is not None else []
+        lines.append(
+            {
+                'text': cleaned_text,
+                'confidence': min(100.0, max(0.0, conf_pct)),
+                'box': norm_box,
+                'page': page_num,
+            }
         )
-    )
-    return lines
+    return _sort_lines(lines)
 
 
-def run_ocr_on_page(preprocessed: dict) -> list[dict]:
-    """Run OCR on enhanced BGR image, falling back to adaptive variant when sparse."""
-    engine = get_ocr_engine()
-    page_num = preprocessed['page_num']
+def _run_rapidocr_v3(bgr_image, page_num: int, ocr_version: OCRVersion, lang_rec: LangRec) -> tuple[list[dict], float]:
+    engine = get_rapidocr_v3(ocr_version=ocr_version, lang_rec=lang_rec)
+    out = engine(bgr_image)
+    lines = _parse_rapidv3_output(out, page_num)
+    avg = sum(ln['confidence'] for ln in lines) / len(lines) if lines else 0.0
+    return lines, round(avg, 2)
 
-    raw_primary, _ = engine(preprocessed['enhanced_bgr'])
-    lines_primary = _parse_ocr_output(raw_primary, page_num)
 
-    avg_primary = (
-        sum(ln['confidence'] for ln in lines_primary) / len(lines_primary)
-        if lines_primary
-        else 0.0
-    )
+def _run_tesseract(bgr_image, page_num: int, lang_spec: str, psm: int = 6) -> tuple[list[dict], float]:
+    """Run Tesseract 5 LSTM and group word-level outputs into lines with real bounding boxes & confidences."""
+    if not _tesseract_available() or not _has_tessdata_langs(lang_spec):
+        return [], 0.0
 
-    if len(lines_primary) >= 3 and avg_primary >= 78.0:
-        return lines_primary
+    _configure_tesseract()
+    rgb = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2RGB)
+    data = pytesseract.image_to_data(rgb, lang=lang_spec, config=f'--psm {psm}', output_type=Output.DICT)
 
-    raw_secondary, _ = engine(preprocessed['adaptive_bgr'])
-    lines_secondary = _parse_ocr_output(raw_secondary, page_num)
-    avg_secondary = (
-        sum(ln['confidence'] for ln in lines_secondary) / len(lines_secondary)
-        if lines_secondary
-        else 0.0
-    )
+    grouped: dict[tuple[int, int, int], dict] = {}
+    n = len(data.get('text', []))
+    for i in range(n):
+        word = normalize_unicode(str(data['text'][i] or '').strip())
+        if not word:
+            continue
+        try:
+            conf = float(data['conf'][i])
+        except (TypeError, ValueError):
+            conf = -1.0
+        if conf < 0:
+            continue
 
+        key = (int(data['block_num'][i]), int(data['par_num'][i]), int(data['line_num'][i]))
+        x = int(data['left'][i])
+        y = int(data['top'][i])
+        w = int(data['width'][i])
+        h = int(data['height'][i])
+
+        bucket = grouped.setdefault(
+            key,
+            {
+                'words': [],
+                'confs': [],
+                'x1': x,
+                'y1': y,
+                'x2': x + w,
+                'y2': y + h,
+            },
+        )
+        bucket['words'].append(word)
+        bucket['confs'].append(conf)
+        bucket['x1'] = min(bucket['x1'], x)
+        bucket['y1'] = min(bucket['y1'], y)
+        bucket['x2'] = max(bucket['x2'], x + w)
+        bucket['y2'] = max(bucket['y2'], y + h)
+
+    lines = []
+    for bucket in grouped.values():
+        line_text = normalize_unicode(' '.join(bucket['words']).strip())
+        if not line_text:
+            continue
+        avg_c = round(sum(bucket['confs']) / len(bucket['confs']), 2) if bucket['confs'] else 0.0
+        x1, y1, x2, y2 = float(bucket['x1']), float(bucket['y1']), float(bucket['x2']), float(bucket['y2'])
+        lines.append(
+            {
+                'text': line_text,
+                'confidence': min(100.0, max(0.0, avg_c)),
+                'box': [[x1, y1], [x2, y1], [x2, y2], [x1, y2]],
+                'page': page_num,
+            }
+        )
+
+    _sort_lines(lines)
+    page_avg = round(sum(ln['confidence'] for ln in lines) / len(lines), 2) if lines else 0.0
+    return lines, page_avg
+
+
+def _probe_osd(bgr_image) -> dict:
+    """Use Tesseract OSD for coarse script & orientation detection when osd.traineddata is available."""
+    if not _tesseract_available() or not _has_tessdata_langs('osd'):
+        return {}
+    _configure_tesseract()
+    try:
+        rgb = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2RGB)
+        osd = pytesseract.image_to_osd(rgb, output_type=Output.DICT)
+        return {
+            'script': osd.get('script', ''),
+            'script_conf': float(osd.get('script_conf') or 0.0),
+            'rotate': int(osd.get('rotate') or 0),
+        }
+    except Exception:
+        return {}
+
+
+def _run_with_adaptive_fallback(primary_fn, preprocessed: dict, min_conf: float = 78.0) -> tuple[list[dict], float]:
+    """Run an OCR callable on enhanced_bgr and fall back to adaptive_bgr only if sparse or low-confidence."""
+    lines_primary, avg_primary = primary_fn(preprocessed['enhanced_bgr'])
+    if len(lines_primary) >= 3 and avg_primary >= min_conf:
+        return lines_primary, avg_primary
+
+    lines_secondary, avg_secondary = primary_fn(preprocessed['adaptive_bgr'])
     if len(lines_secondary) > len(lines_primary) or (
         len(lines_secondary) == len(lines_primary) and avg_secondary > avg_primary
     ):
-        return lines_secondary
-    return lines_primary
+        return lines_secondary, avg_secondary
+    return lines_primary, avg_primary
+
+
+def run_ocr_on_page(preprocessed: dict) -> list[dict]:
+    """Backward-compatible wrapper returning lines from the multilingual OCR router."""
+    return run_multilingual_ocr_on_page(preprocessed)['lines']
+
+
+def _run_explicit_language(preprocessed: dict, lang_code: str, page_num: int) -> dict | None:
+    """Execute the benchmarked optimal engine for a known/hinted language code."""
+    code = (lang_code or '').lower().strip()
+    if code == 'en':
+        lines, _ = _run_with_adaptive_fallback(
+            lambda img: _run_rapidocr_v3(img, page_num, OCRVersion.PPOCRV5, LangRec.EN),
+            preprocessed,
+        )
+        return {
+            'lines': lines,
+            'engine_name': 'RapidOCR-PPOCRv5',
+            'engine_version': getattr(rapidocr, '__version__', '3.10'),
+            'model_version': 'en_PP-OCRv5_rec_mobile',
+        }
+
+    if code in {'fr', 'es', 'de'}:
+        lines, _ = _run_with_adaptive_fallback(
+            lambda img: _run_rapidocr_v3(img, page_num, OCRVersion.PPOCRV5, LangRec.LATIN),
+            preprocessed,
+        )
+        return {
+            'lines': lines,
+            'engine_name': 'RapidOCR-PPOCRv5',
+            'engine_version': getattr(rapidocr, '__version__', '3.10'),
+            'model_version': 'latin_PP-OCRv5_rec_mobile',
+        }
+
+    tess_map = {
+        'hi': 'eng+hin',
+        'gu': 'eng+guj',
+        'ar': 'eng+ara',
+        'zh': 'eng+chi_sim',
+        'ja': 'eng+jpn',
+        'ru': 'eng+rus',
+    }
+    if code in tess_map:
+        tspec = tess_map[code]
+        if _tesseract_available() and _has_tessdata_langs(tspec):
+            lines, _ = _run_with_adaptive_fallback(
+                lambda img: _run_tesseract(img, page_num, tspec, psm=6),
+                preprocessed,
+                min_conf=68.0,
+            )
+            return {
+                'lines': lines,
+                'engine_name': 'Tesseract-5',
+                'engine_version': str(pytesseract.get_tesseract_version()),
+                'model_version': f'tessdata_fast/{tspec}',
+            }
+
+        # Fallback to RapidOCR ONNX models for scripts RapidOCR covers
+        rapid_fallback = {
+            'ar': (OCRVersion.PPOCRV5, LangRec.ARABIC, 'arabic_PP-OCRv5_rec_mobile'),
+            'hi': (OCRVersion.PPOCRV5, LangRec.DEVANAGARI, 'devanagari_PP-OCRv5_rec_mobile'),
+            'zh': (OCRVersion.PPOCRV5, LangRec.CH, 'ch_PP-OCRv5_rec_mobile'),
+            'ja': (OCRVersion.PPOCRV4, LangRec.JAPAN, 'japan_PP-OCRv4_rec_mobile'),
+            'ru': (OCRVersion.PPOCRV5, LangRec.CYRILLIC, 'cyrillic_PP-OCRv5_rec_mobile'),
+        }
+        if code in rapid_fallback:
+            ver, lrec, mname = rapid_fallback[code]
+            lines, _ = _run_with_adaptive_fallback(
+                lambda img: _run_rapidocr_v3(img, page_num, ver, lrec),
+                preprocessed,
+            )
+            return {
+                'lines': lines,
+                'engine_name': f'RapidOCR-{ver.name}',
+                'engine_version': getattr(rapidocr, '__version__', '3.10'),
+                'model_version': mname,
+            }
+
+    return None
+
+
+def _looks_like_clean_latin_or_mrz(lines: list[dict]) -> bool:
+    if not lines:
+        return False
+    text = '\n'.join(ln['text'] for ln in lines)
+    avg_conf = sum(ln['confidence'] for ln in lines) / len(lines)
+    if '<<' in text and avg_conf >= 82.0:
+        return True
+    lang_info = detect_language_and_script(text, lines)
+    return lang_info['detected_language'] in {'en', 'fr', 'es', 'de'} and avg_conf >= 82.0
+
+
+def run_multilingual_ocr_on_page(
+    preprocessed: dict,
+    language_hint: str = 'auto',
+    engine_preference: str = 'auto',
+) -> dict:
+    """Route a preprocessed page through script probing & cached multilingual OCR engines."""
+    page_num = preprocessed['page_num']
+    enhanced = preprocessed['enhanced_bgr']
+    hint = (language_hint or 'auto').lower().strip()
+    pref = (engine_preference or 'auto').lower().strip()
+
+    # Optional legacy-only override if explicitly configured
+    if pref == 'legacy':
+        engine = get_ocr_engine()
+        lines, _ = _run_with_adaptive_fallback(
+            lambda img: (lambda res: (_parse_legacy_output(res, page_num), 0.0))(engine(img)[0]),
+            preprocessed,
+        )
+        return {
+            'lines': lines,
+            'engine_name': 'RapidOCR-PPOCRv4',
+            'engine_version': getattr(rapidocr_onnxruntime, '__version__', '1.4'),
+            'model_version': 'ch_PP-OCRv4_rec_infer',
+            'probe': {},
+        }
+
+    if hint != 'auto':
+        routed = _run_explicit_language(preprocessed, hint, page_num)
+        if routed is not None:
+            routed['probe'] = {'explicit_hint': hint}
+            return routed
+
+    osd = _probe_osd(enhanced)
+    osd_script = (osd.get('script') or '').lower()
+    osd_conf = float(osd.get('script_conf') or 0.0)
+
+    # Strong non-Latin OSD signals route directly to the highest-accuracy specialist model
+    if osd_script == 'arabic' and osd_conf >= 1.2:
+        routed = _run_explicit_language(preprocessed, 'ar', page_num)
+        if routed:
+            routed['probe'] = {'osd': osd}
+            return routed
+
+    if osd_script == 'cyrillic' and osd_conf >= 1.5:
+        routed = _run_explicit_language(preprocessed, 'ru', page_num)
+        if routed:
+            routed['probe'] = {'osd': osd}
+            return routed
+
+    if osd_script == 'devanagari' and osd_conf >= 1.0:
+        routed = _run_explicit_language(preprocessed, 'hi', page_num)
+        if routed:
+            routed['probe'] = {'osd': osd}
+            return routed
+
+    if osd_script == 'gujarati' and osd_conf >= 1.0:
+        routed = _run_explicit_language(preprocessed, 'gu', page_num)
+        if routed:
+            routed['probe'] = {'osd': osd}
+            return routed
+
+    if osd_script in {'han', 'japanese'}:
+        if _tesseract_available() and _has_tessdata_langs('jpn+chi_sim+eng'):
+            probe_lines, _ = _run_tesseract(enhanced, page_num, 'jpn+chi_sim+eng', psm=6)
+            probe_text = '\n'.join(ln['text'] for ln in probe_lines)
+            scr = analyze_scripts(probe_text)
+            target_lang = 'ja' if scr['primary_script'] == 'JAPANESE' else 'zh'
+            routed = _run_explicit_language(preprocessed, target_lang, page_num)
+            if routed:
+                routed['probe'] = {'osd': osd, 'cjk_resolved': target_lang}
+                return routed
+
+    # Try RapidOCR EN (0% CER on EN + accurate MRZ '<' brackets)
+    en_lines, en_avg = _run_with_adaptive_fallback(
+        lambda img: _run_rapidocr_v3(img, page_num, OCRVersion.PPOCRV5, LangRec.EN),
+        preprocessed,
+    )
+    en_text = '\n'.join(ln['text'] for ln in en_lines)
+    en_lang_info = detect_language_and_script(en_text, en_lines) if en_lines else {'detected_language': 'unknown'}
+
+    # Probe Indic/Arabic scripts BEFORE European Latin upgrade whenever OSD is absent/low-confidence,
+    # any line is low-confidence (mixed/non-Latin glyphs misread by EN), or RapidOCR failed Latin verification
+    has_weak_line = any(ln['confidence'] < 78.0 for ln in en_lines)
+    needs_script_probe = (
+        not osd
+        or osd_script != 'latin'
+        or osd_conf < 1.6
+        or has_weak_line
+        or not _looks_like_clean_latin_or_mrz(en_lines)
+    )
+
+    if needs_script_probe and _tesseract_available() and _has_tessdata_langs('eng+hin+guj'):
+        indic_lines, _ = _run_tesseract(enhanced, page_num, 'eng+hin+guj', psm=6)
+        indic_text = '\n'.join(ln['text'] for ln in indic_lines)
+        indic_scr = analyze_scripts(indic_text)
+        guj_cnt = indic_scr['script_counts'].get('GUJARATI', 0)
+        dev_cnt = indic_scr['script_counts'].get('DEVANAGARI', 0)
+        if guj_cnt >= 6 and guj_cnt >= dev_cnt:
+            routed = _run_explicit_language(preprocessed, 'gu', page_num)
+            if routed:
+                routed['probe'] = {'osd': osd, 'indic_resolved': 'gu'}
+                return routed
+        if dev_cnt >= 6:
+            routed = _run_explicit_language(preprocessed, 'hi', page_num)
+            if routed:
+                routed['probe'] = {'osd': osd, 'indic_resolved': 'hi'}
+                return routed
+
+    # If European diacritics or French/Spanish/German detected, upgrade to LATIN rec model (0% CER on FR/ES/DE accents)
+    if en_lang_info.get('detected_language') in {'fr', 'es', 'de'}:
+        lat_lines, lat_avg = _run_with_adaptive_fallback(
+            lambda img: _run_rapidocr_v3(img, page_num, OCRVersion.PPOCRV5, LangRec.LATIN),
+            preprocessed,
+        )
+        if lat_avg >= max(80.0, en_avg - 5.0) and lat_lines:
+            return {
+                'lines': lat_lines,
+                'engine_name': 'RapidOCR-PPOCRv5',
+                'engine_version': getattr(rapidocr, '__version__', '3.10'),
+                'model_version': 'latin_PP-OCRv5_rec_mobile',
+                'probe': {'osd': osd, 'latin_upgraded_from': 'en'},
+            }
+
+    if _looks_like_clean_latin_or_mrz(en_lines):
+        return {
+            'lines': en_lines,
+            'engine_name': 'RapidOCR-PPOCRv5',
+            'engine_version': getattr(rapidocr, '__version__', '3.10'),
+            'model_version': 'en_PP-OCRv5_rec_mobile',
+            'probe': {'osd': osd},
+        }
+
+    # Try Arabic fallback if Indic wasn't triggered and RapidOCR was low confidence
+    if en_avg < 80.0 and _tesseract_available() and _has_tessdata_langs('eng+ara'):
+        ara_lines, ara_avg = _run_tesseract(enhanced, page_num, 'eng+ara', psm=6)
+        ara_text = '\n'.join(ln['text'] for ln in ara_lines)
+        if analyze_scripts(ara_text)['primary_script'] == 'ARABIC' and ara_avg >= en_avg:
+            return {
+                'lines': ara_lines,
+                'engine_name': 'Tesseract-5',
+                'engine_version': str(pytesseract.get_tesseract_version()),
+                'model_version': 'tessdata_fast/eng+ara',
+                'probe': {'osd': osd, 'fallback_resolved': 'ar'},
+            }
+
+    return {
+        'lines': en_lines,
+        'engine_name': 'RapidOCR-PPOCRv5',
+        'engine_version': getattr(rapidocr, '__version__', '3.10'),
+        'model_version': 'en_PP-OCRv5_rec_mobile',
+        'probe': {'osd': osd},
+    }

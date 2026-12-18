@@ -37,6 +37,10 @@ def _get_owned_job(job_id, user) -> OCRJob:
     return job
 
 
+ALLOWED_OCR_LANGUAGES = {'auto', 'en', 'hi', 'gu', 'ar', 'fr', 'es', 'de', 'zh', 'ja', 'ru'}
+ALLOWED_OCR_ENGINES = {'auto', 'legacy'}
+
+
 class DocumentOCRProcessView(APIView):
     """Run real OCR extraction on an owned private document."""
 
@@ -44,7 +48,23 @@ class DocumentOCRProcessView(APIView):
 
     def post(self, request, document_id):
         document = _get_owned_document(document_id, request.user)
-        job = process_document_ocr(document=document, user=request.user, request=request)
+        raw_lang = (request.data.get('language') or request.query_params.get('language') or 'auto').strip().lower()
+        language_hint = raw_lang if raw_lang in ALLOWED_OCR_LANGUAGES else 'auto'
+
+        raw_eng = (request.data.get('engine') or request.query_params.get('engine') or 'auto').strip().lower()
+        engine_pref = raw_eng if raw_eng in ALLOWED_OCR_ENGINES else 'auto'
+
+        raw_tr = request.data.get('translate', request.query_params.get('translate', False))
+        translate_req = str(raw_tr).lower() in {'1', 'true', 'yes'} if not isinstance(raw_tr, bool) else raw_tr
+
+        job = process_document_ocr(
+            document=document,
+            user=request.user,
+            request=request,
+            language_hint=language_hint,
+            engine_preference=engine_pref,
+            translate=translate_req,
+        )
 
         if job.status == OCRJobStatus.FAILED:
             return error_response(
