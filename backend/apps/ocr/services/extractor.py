@@ -6,7 +6,7 @@ from django.conf import settings
 
 from apps.documents.models import DocumentType
 from apps.ocr.models import FieldExtractionStatus
-from apps.ocr.services.mrz import _looks_like_mrz_line
+from apps.ocr.services.mrz import MRZ_COUNTRY_NATIONALITY_MAP, _looks_like_mrz_line
 
 FIELD_SCHEMAS = {
     DocumentType.PASSPORT: [
@@ -76,11 +76,34 @@ LABEL_PATTERNS = {
         r'\bdocument\s*(?:no\.?|number)\b',
         r'\bpermit\s*(?:no\.?|number)\b',
     ],
-    'nationality': [r'\bnationality\b', r'\bcitizenship\b'],
-    'date_of_birth': [r'\bdate\s*of\s*birth\b', r'\bbirth\s*date\b', r'\bdob\b'],
-    'sex': [r'\bsex\b', r'\bgender\b'],
-    'issue_date': [r'\bdate\s*of\s*issue\b', r'\bissue\s*date\b', r'\bissued\s*on\b'],
-    'expiry_date': [r'\bdate\s*of\s*expiry\b', r'\bexpiry\s*date\b', r'\bvalid\s*until\b', r'\bexpires?\b'],
+    'nationality': [
+        r'\bnationalit[yée]\b',
+        r'\bcitizenship\b',
+    ],
+    'date_of_birth': [
+        r'\bdate\s*of\s*birth\b',
+        r'\bdateof\s*birth\b',
+        r'\bbirth\s*date\b',
+        r'\bdob\b',
+    ],
+    'sex': [
+        r'\bsex(?:e)?\b',
+        r'\bgender\b',
+    ],
+    'issue_date': [
+        r'\bdate\s*of\s*[il1]ss(?:ue)?\b',
+        r'\bdateof\s*[il1]ss(?:ue)?\b',
+        r'\b[il1]ssue\s*date\b',
+        r'\bdate\s*[il1]ssued\b',
+        r'\b[il1]ssued\s*on\b',
+    ],
+    'expiry_date': [
+        r'\bdate\s*of\s*exp(?:iry|iration)?\b',
+        r'\bdateof\s*exp(?:iry|iration)?\b',
+        r'\bexpir(?:y|ation)\s*date\b',
+        r'\bvalid\s*until\b',
+        r'\bexpires?\b',
+    ],
     'issuing_country': [r'\bissuing\s*country\b', r'\bcountry\s*(?:of\s*issue|code)\b'],
     'issuing_authority': [r'\bissuing\s*authority\b', r'\bauthority\b', r'\bissued\s*by\b'],
     'visa_category': [r'\bvisa\s*(?:type|category|class)\b', r'\bcategory\b'],
@@ -89,15 +112,151 @@ LABEL_PATTERNS = {
     'vehicle_categories': [r'\bvehicle\s*(?:categories|class(?:es)?)\b', r'\bcategories\b'],
 }
 
+KNOWN_LABEL_ONLY_WORDS = {
+    'sex', 'sexe', 'gender', 'surname', 'given name', 'given names', 'name', 'full name',
+    'nationality', 'nationalite', 'citizenship', 'date of birth', 'dateof birth', 'dob',
+    'date of issue', 'dateof issue', 'date of iss', 'issue date', 'date issued',
+    'date of expiry', 'dateof expiry', 'expiry date', 'passport no', 'passport number',
+    'country code', 'type', 'place of birth', 'place of issue', 'signature',
+}
 
-def _extract_value_from_line(text: str, pattern: str) -> str | None:
+KNOWN_NATIONALITY_DEMONYMS = set(MRZ_COUNTRY_NATIONALITY_MAP.values())
+
+DATE_VALUE_REGEX = re.compile(
+    r'(\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}[./-]\d{1,2}[./-]\d{1,2}|\d{1,2}\s+[A-Z]{2,9}\s+\d{2,4}|[A-Z]{3,9}\s+\d{1,2}\s+\d{2,4})',
+    re.IGNORECASE,
+)
+
+
+def _is_label_only(text: str) -> bool:
+    cleaned = re.sub(r'[^a-z0-9\s]', ' ', str(text or '').lower())
+    cleaned = re.sub(r'\s+', ' ', cleaned).strip()
+    if not cleaned:
+        return True
+    if cleaned in KNOWN_LABEL_ONLY_WORDS:
+        return True
+    for patterns in LABEL_PATTERNS.values():
+        for pat in patterns:
+            m = re.search(pat, text, flags=re.IGNORECASE)
+            if m and not re.sub(r'^[\s:.\-/]+', '', text[m.end():]).strip():
+                return True
+    return False
+
+
+def _strip_secondary_bilingual_label(tail: str, field_key: str) -> str:
+    """Strip slash-repeated bilingual sub-labels like '/Sex', '/Nationalite', '/Date de delivrance'."""
+    stripped = re.sub(r'^[\s:.\-]+', '', tail).strip()
+    if not stripped.startswith('/'):
+        return stripped
+
+    after_slash = stripped[1:].strip()
+    # Check if after_slash is a repeated label (e.g. 'Sex' in 'Sex/Sex', or 'Sex M' -> keep 'M')
+    for pat in LABEL_PATTERNS.get(field_key, []):
+        m = re.match(pat, after_slash, flags=re.IGNORECASE)
+        if m:
+            remainder = re.sub(r'^[\s:.\-/]+', '', after_slash[m.end():]).strip()
+            return remainder
+
+    # Bilingual French/secondary label before space or end
+    tokens = after_slash.split()
+    if tokens and tokens[0].lower() in {'sexe', 'nom', 'prenoms', 'nationalite', 'date', 'lieu', 'type'}:
+        if len(tokens) == 1:
+            return ''
+    return after_slash
+
+
+def _extract_value_from_line(text: str, pattern: str, field_key: str) -> str | None:
     match = re.search(pattern, text, flags=re.IGNORECASE)
     if not match:
         return None
     tail = text[match.end():].strip()
-    # Strip common OCR separator punctuation (:, ., -, /)
-    tail = re.sub(r'^[\s:.\-/]+', '', tail).strip()
+    tail = _strip_secondary_bilingual_label(tail, field_key)
+    tail = re.sub(r'^[\s:.\-]+', '', tail).strip()
+    if tail and _is_label_only(tail):
+        return ''
     return tail
+
+
+def _normalize_sex_value(raw: str) -> str:
+    cleaned = re.sub(r'[^A-Z]', '', str(raw or '').upper())
+    if cleaned in {'M', 'MALE'}:
+        return 'Male'
+    if cleaned in {'F', 'FEMALE'}:
+        return 'Female'
+    if cleaned in {'X', 'OTHER', 'NONBINARY', 'UNSPECIFIED'}:
+        return 'X'
+    return ''
+
+
+def _box_metrics(box) -> tuple[float, float, float, float] | None:
+    if not box or len(box) < 4:
+        return None
+    xs = [pt[0] for pt in box]
+    ys = [pt[1] for pt in box]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _find_associated_line(label_idx: int, label_line: dict, visual_lines: list[dict], field_key: str) -> dict | None:
+    """Find the value line associated with a label using spatial box alignment or sequential fallback."""
+    page = label_line.get('page', 1)
+    label_box = _box_metrics(label_line.get('box'))
+
+    if label_box is not None:
+        lx1, ly1, lx2, ly2 = label_box
+        l_height = max(12.0, ly2 - ly1)
+        candidates = []
+        for idx, cand in enumerate(visual_lines):
+            if idx == label_idx or cand.get('page', 1) != page:
+                continue
+            cand_text = cand.get('text', '').strip()
+            if not cand_text or _is_label_only(cand_text):
+                continue
+            cbox = _box_metrics(cand.get('box'))
+            if cbox is None:
+                continue
+            cx1, cy1, cx2, cy2 = cbox
+
+            # Same horizontal band to the right of label
+            same_row = abs(cy1 - ly1) <= l_height * 0.9 and cx1 >= lx2 - 10
+            # Below the label within column proximity
+            below_col = (
+                cy1 >= ly2 - 6
+                and (cy1 - ly2) <= max(90.0, l_height * 4.0)
+                and (min(cx2, lx2 + 120) - max(cx1, lx1 - 40)) > 0
+            )
+            if same_row or below_col:
+                dist = (cy1 - ly1) + abs(cx1 - lx1) * 0.4
+                if field_key in {'issue_date', 'expiry_date', 'date_of_birth'} and DATE_VALUE_REGEX.search(cand_text):
+                    dist -= 25.0
+                if field_key == 'sex' and _normalize_sex_value(cand_text):
+                    dist -= 25.0
+                candidates.append((dist, cand))
+
+        if candidates:
+            candidates.sort(key=lambda pair: pair[0])
+            return candidates[0][1]
+
+    # Sequential fallback when bounding boxes are unavailable
+    for offset in (1, 2):
+        if label_idx + offset < len(visual_lines):
+            nxt = visual_lines[label_idx + offset]
+            if nxt.get('page', 1) != page:
+                break
+            nxt_text = nxt.get('text', '').strip()
+            if nxt_text and ':' not in nxt_text and not _is_label_only(nxt_text):
+                return nxt
+    return None
+
+
+def _clean_extracted_value(field_key: str, raw_val: str) -> str:
+    cleaned = re.sub(r'\s+', ' ', str(raw_val or '')).strip()
+    if field_key == 'sex':
+        return _normalize_sex_value(cleaned)
+    if field_key in {'issue_date', 'expiry_date', 'date_of_birth'}:
+        m = DATE_VALUE_REGEX.search(cleaned)
+        if m:
+            return m.group(1).strip()
+    return cleaned
 
 
 def extract_structured_fields(document_type: str, lines: list[dict], mrz_data: dict) -> list[dict]:
@@ -117,7 +276,7 @@ def extract_structured_fields(document_type: str, lines: list[dict], mrz_data: d
             if field_key in extracted_map:
                 continue
             for pat in patterns:
-                val = _extract_value_from_line(text, pat)
+                val = _extract_value_from_line(text, pat, field_key)
                 if val is None:
                     continue
 
@@ -125,19 +284,15 @@ def extract_structured_fields(document_type: str, lines: list[dict], mrz_data: d
                 page = ln.get('page', 1)
                 box = ln.get('box')
 
-                if not val and idx + 1 < len(visual_lines):
-                    nxt = visual_lines[idx + 1]
-                    if nxt.get('page', 1) == page:
-                        nxt_text = nxt.get('text', '').strip()
-                        # Only take next line if it doesn't look like another field label
-                        if nxt_text and ':' not in nxt_text:
-                            val = nxt_text
-                            conf = nxt.get('confidence', conf)
-                            box = nxt.get('box', box)
+                if not val:
+                    assoc = _find_associated_line(idx, ln, visual_lines, field_key)
+                    if assoc is not None:
+                        val = assoc.get('text', '').strip()
+                        conf = assoc.get('confidence', conf)
+                        box = assoc.get('box', box)
 
-                if val:
-                    # Clean minor OCR space artifacts inside short codes/dates if needed
-                    cleaned_val = re.sub(r'\s+', ' ', val).strip()
+                cleaned_val = _clean_extracted_value(field_key, val) if val else ''
+                if cleaned_val and not _is_label_only(cleaned_val):
                     extracted_map[field_key] = {
                         'value': cleaned_val,
                         'confidence': conf,
@@ -145,6 +300,24 @@ def extract_structured_fields(document_type: str, lines: list[dict], mrz_data: d
                         'bounding_box': box,
                     }
                     break
+
+    # Standalone nationality demonym fallback ONLY from actual visual OCR lines (never inferred from issuing country)
+    if 'nationality' not in extracted_map:
+        for ln in visual_lines:
+            token_upper = re.sub(r'[^A-Z\s]', ' ', ln.get('text', '').upper()).strip()
+            if re.search(r'\b(REPUBLIC|GOVERNMENT|KINGDOM|COMMONWEALTH|FEDERATION)\s+OF\b', token_upper):
+                continue
+            for demonym in KNOWN_NATIONALITY_DEMONYMS:
+                if re.search(rf'\b{re.escape(demonym)}\b', token_upper):
+                    extracted_map['nationality'] = {
+                        'value': demonym,
+                        'confidence': ln.get('confidence'),
+                        'source_page': ln.get('page', 1),
+                        'bounding_box': ln.get('bbox') or ln.get('box'),
+                    }
+                    break
+            if 'nationality' in extracted_map:
+                break
 
     # Compose full_name from given_names + surname if full_name was not directly labeled
     if 'full_name' not in extracted_map and ('surname' in extracted_map or 'given_names' in extracted_map):

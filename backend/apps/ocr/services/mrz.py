@@ -9,6 +9,55 @@ from datetime import date
 
 MRZ_WEIGHTS = (7, 3, 1)
 
+MRZ_COUNTRY_NATIONALITY_MAP = {
+    'IND': 'INDIAN',
+    'USA': 'AMERICAN',
+    'GBR': 'BRITISH',
+    'CAN': 'CANADIAN',
+    'AUS': 'AUSTRALIAN',
+    'MYS': 'MALAYSIAN',
+    'SGP': 'SINGAPOREAN',
+    'ARE': 'EMIRATI',
+    'DEU': 'GERMAN',
+    'D': 'GERMAN',
+    'FRA': 'FRENCH',
+    'JPN': 'JAPANESE',
+    'CHN': 'CHINESE',
+    'KOR': 'SOUTH KOREAN',
+    'PAK': 'PAKISTANI',
+    'BGD': 'BANGLADESHI',
+    'LKA': 'SRI LANKAN',
+    'NPL': 'NEPALESE',
+    'IDN': 'INDONESIAN',
+    'THA': 'THAI',
+    'PHL': 'FILIPINO',
+    'NGA': 'NIGERIAN',
+    'ZAF': 'SOUTH AFRICAN',
+    'ITA': 'ITALIAN',
+    'ESP': 'SPANISH',
+    'NLD': 'DUTCH',
+    'CHE': 'SWISS',
+    'NZL': 'NEW ZEALANDER',
+    'UTO': 'UTOPIAN',
+}
+
+
+def nationality_matches_mrz_code(visual_nationality: str, mrz_code: str) -> bool:
+    """Compare a visual nationality string (e.g. 'INDIAN' or 'IND') against a 3-letter MRZ code."""
+    vis = re.sub(r'[^A-Z]', '', str(visual_nationality or '').upper())
+    code = re.sub(r'[^A-Z]', '', str(mrz_code or '').upper())
+    if not vis or not code:
+        return False
+    if vis == code:
+        return True
+    mapped = MRZ_COUNTRY_NATIONALITY_MAP.get(code)
+    if mapped and re.sub(r'[^A-Z]', '', mapped) == vis:
+        return True
+    # Support prefix match (e.g. INDIA vs IND) only when >= 3 chars and same ISO root
+    if len(code) == 3 and vis.startswith(code) and len(vis) <= 8:
+        return True
+    return False
+
 
 def _char_value(ch: str) -> int:
     if ch == '<':
@@ -21,18 +70,19 @@ def _char_value(ch: str) -> int:
 
 
 def compute_mrz_check_digit(field: str) -> str:
-    """Compute ICAO 9303 mod-10 check digit for an MRZ string."""
+    """Compute ICAO 9303 mod-10 check digit for an MRZ string using weights 7, 3, 1."""
     total = sum(_char_value(ch) * MRZ_WEIGHTS[idx % 3] for idx, ch in enumerate(field))
     return str(total % 10)
 
 
 def _normalize_mrz_line(text: str) -> str:
-    cleaned = re.sub(r'[^A-Z0-9<]', '', str(text or '').upper())
-    return cleaned
+    return re.sub(r'[^A-Z0-9<]', '', str(text or '').upper())
 
 
 def _looks_like_mrz_line(text: str) -> bool:
     cleaned = _normalize_mrz_line(text)
+    if re.match(r'^[PV][A-Z<][A-Z0-9<]{3}[A-Z0-9<]*<<', cleaned) and len(cleaned) >= 18:
+        return True
     if len(cleaned) < 26:
         return False
     has_fillers = '<<' in cleaned or cleaned.count('<') >= 3
@@ -71,6 +121,16 @@ def _split_names(name_block: str) -> tuple[str, str, str]:
     return surname, given_names, full_name
 
 
+def _make_check_entry(field_name: str, expected: str, actual: str) -> dict:
+    passed = expected == actual
+    return {
+        'field': field_name,
+        'expected': expected,
+        'actual': actual,
+        'status': 'PASS' if passed else 'FAIL',
+    }
+
+
 def parse_mrz(lines: list[dict]) -> dict:
     """Detect and parse TD3, TD2, or TD1 MRZ lines from OCR output."""
     candidates = []
@@ -88,36 +148,97 @@ def parse_mrz(lines: list[dict]) -> dict:
             )
 
     if len(candidates) < 2:
-        return {'detected': False, 'format': None, 'raw_lines': [c['raw'] for c in candidates]}
+        return {
+            'detected': False,
+            'format': None,
+            'valid': False,
+            'checks': [],
+            'raw_lines': [c['raw'] for c in candidates],
+        }
 
-    # Prefer 2-line TD3 (Passports, ~44 chars) or TD2/Visa (~36/44 chars)
+    # Prefer 2-line TD3 (Passports, 44 chars) or Visa MRV-A/B
     for i in range(len(candidates) - 1):
         l1 = candidates[i]['normalized']
         l2 = candidates[i + 1]['normalized']
 
-        # TD3 Passport (starts with P and line2 has date pattern)
-        if l1.startswith('P') and len(l1) >= 30 and len(l2) >= 32:
+        # TD3 Passport (starts with P; line 1 trailing < fillers may be clipped by OCR, line 2 must be 44 chars)
+        if l1.startswith('P') and (len(l1) >= 28 or ('<<' in l1 and len(l1) >= 18)) and len(l2) >= 28:
             p1 = l1.ljust(44, '<')[:44]
-            p2 = l2.ljust(44, '<')[:44]
-            return _parse_td3(p1, p2, candidates[i], candidates[i + 1])
+            if len(l2) != 44:
+                return {
+                    'detected': True,
+                    'format': 'TD3',
+                    'malformed': True,
+                    'valid': False,
+                    'checks': [
+                        {
+                            'field': 'line_length',
+                            'expected': '44',
+                            'actual': str(len(l2)),
+                            'status': 'FAIL',
+                        }
+                    ],
+                    'raw_lines': [l1, l2],
+                    'check_digits': {'all_valid': False},
+                }
+            return _parse_td3(p1, l2, candidates[i], candidates[i + 1])
 
         # Visa MRV-A (44) / MRV-B (36)
-        if l1.startswith('V') and len(l1) >= 30 and len(l2) >= 30:
+        if l1.startswith('V') and (len(l1) >= 28 or ('<<' in l1 and len(l1) >= 18)) and len(l2) >= 28:
             target_len = 44 if max(len(l1), len(l2)) > 38 else 36
             p1 = l1.ljust(target_len, '<')[:target_len]
-            p2 = l2.ljust(target_len, '<')[:target_len]
-            return _parse_td2_or_visa(p1, p2, f'MRV-{"A" if target_len == 44 else "B"}', candidates[i], candidates[i + 1])
+            if len(l2) != target_len:
+                return {
+                    'detected': True,
+                    'format': f'MRV-{"A" if target_len == 44 else "B"}',
+                    'malformed': True,
+                    'valid': False,
+                    'checks': [
+                        {
+                            'field': 'line_length',
+                            'expected': str(target_len),
+                            'actual': str(len(l2)),
+                            'status': 'FAIL',
+                        }
+                    ],
+                    'raw_lines': [l1, l2],
+                    'check_digits': {'all_valid': False},
+                }
+            return _parse_td2_or_visa(
+                p1,
+                l2,
+                f'MRV-{"A" if target_len == 44 else "B"}',
+                candidates[i],
+                candidates[i + 1],
+            )
 
-    # TD1 3-line ID cards (~30 chars each)
+    # TD1 3-line ID cards (30 chars each)
     if len(candidates) >= 3:
         for i in range(len(candidates) - 2):
             l1 = candidates[i]['normalized']
             l2 = candidates[i + 1]['normalized']
             l3 = candidates[i + 2]['normalized']
-            if 26 <= len(l1) <= 34 and 26 <= len(l2) <= 34 and 26 <= len(l3) <= 34:
+            if 28 <= len(l1) <= 32 and 28 <= len(l2) <= 32 and 26 <= len(l3) <= 32:
+                if len(l1) != 30 or len(l2) != 30:
+                    return {
+                        'detected': True,
+                        'format': 'TD1',
+                        'malformed': True,
+                        'valid': False,
+                        'checks': [
+                            {
+                                'field': 'line_length',
+                                'expected': '30',
+                                'actual': f'{len(l1)}/{len(l2)}',
+                                'status': 'FAIL',
+                            }
+                        ],
+                        'raw_lines': [l1, l2, l3],
+                        'check_digits': {'all_valid': False},
+                    }
                 return _parse_td1(
-                    l1.ljust(30, '<')[:30],
-                    l2.ljust(30, '<')[:30],
+                    l1,
+                    l2,
                     l3.ljust(30, '<')[:30],
                     candidates[i],
                     candidates[i + 1],
@@ -128,6 +249,15 @@ def parse_mrz(lines: list[dict]) -> dict:
         'detected': True,
         'format': 'MALFORMED',
         'malformed': True,
+        'valid': False,
+        'checks': [
+            {
+                'field': 'mrz_structure',
+                'expected': 'Valid ICAO TD1/TD2/TD3 lines',
+                'actual': 'Malformed MRZ lines',
+                'status': 'FAIL',
+            }
+        ],
         'raw_lines': [c['raw'] for c in candidates],
         'check_digits': {'all_valid': False},
     }
@@ -150,18 +280,42 @@ def _parse_td3(l1: str, l2: str, m1: dict, m2: dict) -> dict:
     personal_cd = l2[42]
     composite_cd = l2[43]
 
-    doc_num_valid = doc_num_cd == compute_mrz_check_digit(doc_num_raw)
-    dob_valid = dob_cd == compute_mrz_check_digit(dob_raw)
-    exp_valid = exp_cd == compute_mrz_check_digit(exp_raw)
+    doc_num_expected = compute_mrz_check_digit(doc_num_raw)
+    dob_expected = compute_mrz_check_digit(dob_raw)
+    exp_expected = compute_mrz_check_digit(exp_raw)
     composite_input = l2[0:10] + l2[13:20] + l2[21:43]
-    composite_valid = composite_cd == compute_mrz_check_digit(composite_input)
+    composite_expected = compute_mrz_check_digit(composite_input)
+
+    checks = [
+        _make_check_entry('document_number', doc_num_expected, doc_num_cd),
+        _make_check_entry('date_of_birth', dob_expected, dob_cd),
+        _make_check_entry('expiry_date', exp_expected, exp_cd),
+    ]
+
+    personal_has_data = bool(personal_num.replace('<', ''))
+    if personal_has_data or personal_cd != '<':
+        personal_expected = compute_mrz_check_digit(personal_num)
+        checks.append(_make_check_entry('optional_data', personal_expected, personal_cd))
+        personal_valid = personal_expected == personal_cd
+    else:
+        personal_valid = True
+
+    checks.append(_make_check_entry('composite', composite_expected, composite_cd))
+
+    doc_num_valid = doc_num_expected == doc_num_cd
+    dob_valid = dob_expected == dob_cd
+    exp_valid = exp_expected == exp_cd
+    composite_valid = composite_expected == composite_cd
 
     malformed = not (re.match(r'^\d{6}$', dob_raw) and re.match(r'^\d{6}$', exp_raw))
+    all_valid = bool(not malformed and all(c['status'] == 'PASS' for c in checks))
 
     return {
         'detected': True,
         'format': 'TD3',
         'malformed': malformed,
+        'valid': all_valid,
+        'checks': checks,
         'raw_lines': [l1, l2],
         'document_code': doc_code,
         'issuing_country': issuing_country,
@@ -170,6 +324,7 @@ def _parse_td3(l1: str, l2: str, m1: dict, m2: dict) -> dict:
         'full_name': full_name,
         'document_number': doc_num_raw.replace('<', ''),
         'nationality': nationality,
+        'nationality_name': MRZ_COUNTRY_NATIONALITY_MAP.get(nationality, ''),
         'date_of_birth': _parse_mrz_date(dob_raw, is_expiry=False),
         'date_of_birth_raw': dob_raw,
         'sex': '' if sex == '<' else sex,
@@ -182,8 +337,8 @@ def _parse_td3(l1: str, l2: str, m1: dict, m2: dict) -> dict:
             'dob_valid': dob_valid,
             'expiry_valid': exp_valid,
             'composite_valid': composite_valid,
-            'personal_number_valid': personal_cd == '<' or personal_cd == compute_mrz_check_digit(personal_num),
-            'all_valid': bool(not malformed and doc_num_valid and dob_valid and exp_valid and composite_valid),
+            'personal_number_valid': personal_valid,
+            'all_valid': all_valid,
         },
     }
 
@@ -202,15 +357,24 @@ def _parse_td2_or_visa(l1: str, l2: str, fmt: str, m1: dict, m2: dict) -> dict:
     exp_raw = l2[21:27]
     exp_cd = l2[27]
 
-    doc_num_valid = doc_num_cd == compute_mrz_check_digit(doc_num_raw)
-    dob_valid = dob_cd == compute_mrz_check_digit(dob_raw)
-    exp_valid = exp_cd == compute_mrz_check_digit(exp_raw)
+    doc_num_expected = compute_mrz_check_digit(doc_num_raw)
+    dob_expected = compute_mrz_check_digit(dob_raw)
+    exp_expected = compute_mrz_check_digit(exp_raw)
+
+    checks = [
+        _make_check_entry('document_number', doc_num_expected, doc_num_cd),
+        _make_check_entry('date_of_birth', dob_expected, dob_cd),
+        _make_check_entry('expiry_date', exp_expected, exp_cd),
+    ]
     malformed = not (re.match(r'^\d{6}$', dob_raw) and re.match(r'^\d{6}$', exp_raw))
+    all_valid = bool(not malformed and all(c['status'] == 'PASS' for c in checks))
 
     return {
         'detected': True,
         'format': fmt,
         'malformed': malformed,
+        'valid': all_valid,
+        'checks': checks,
         'raw_lines': [l1, l2],
         'document_code': doc_code,
         'issuing_country': issuing_country,
@@ -219,6 +383,7 @@ def _parse_td2_or_visa(l1: str, l2: str, fmt: str, m1: dict, m2: dict) -> dict:
         'full_name': full_name,
         'document_number': doc_num_raw.replace('<', ''),
         'nationality': nationality,
+        'nationality_name': MRZ_COUNTRY_NATIONALITY_MAP.get(nationality, ''),
         'date_of_birth': _parse_mrz_date(dob_raw, is_expiry=False),
         'date_of_birth_raw': dob_raw,
         'sex': '' if sex == '<' else sex,
@@ -227,10 +392,10 @@ def _parse_td2_or_visa(l1: str, l2: str, fmt: str, m1: dict, m2: dict) -> dict:
         'confidence': round((m1['confidence'] + m2['confidence']) / 2.0, 2),
         'page': m1['page'],
         'check_digits': {
-            'document_number_valid': doc_num_valid,
-            'dob_valid': dob_valid,
-            'expiry_valid': exp_valid,
-            'all_valid': bool(not malformed and doc_num_valid and dob_valid and exp_valid),
+            'document_number_valid': doc_num_expected == doc_num_cd,
+            'dob_valid': dob_expected == dob_cd,
+            'expiry_valid': exp_expected == exp_cd,
+            'all_valid': all_valid,
         },
     }
 
@@ -251,17 +416,27 @@ def _parse_td1(l1: str, l2: str, l3: str, m1: dict, m2: dict, m3: dict) -> dict:
 
     surname, given_names, full_name = _split_names(l3)
 
-    doc_num_valid = doc_num_cd == compute_mrz_check_digit(doc_num_raw)
-    dob_valid = dob_cd == compute_mrz_check_digit(dob_raw)
-    exp_valid = exp_cd == compute_mrz_check_digit(exp_raw)
+    doc_num_expected = compute_mrz_check_digit(doc_num_raw)
+    dob_expected = compute_mrz_check_digit(dob_raw)
+    exp_expected = compute_mrz_check_digit(exp_raw)
     composite_input = l1[5:30] + l2[0:7] + l2[8:15] + l2[18:29]
-    composite_valid = composite_cd == compute_mrz_check_digit(composite_input)
+    composite_expected = compute_mrz_check_digit(composite_input)
+
+    checks = [
+        _make_check_entry('document_number', doc_num_expected, doc_num_cd),
+        _make_check_entry('date_of_birth', dob_expected, dob_cd),
+        _make_check_entry('expiry_date', exp_expected, exp_cd),
+        _make_check_entry('composite', composite_expected, composite_cd),
+    ]
     malformed = not (re.match(r'^\d{6}$', dob_raw) and re.match(r'^\d{6}$', exp_raw))
+    all_valid = bool(not malformed and all(c['status'] == 'PASS' for c in checks))
 
     return {
         'detected': True,
         'format': 'TD1',
         'malformed': malformed,
+        'valid': all_valid,
+        'checks': checks,
         'raw_lines': [l1, l2, l3],
         'document_code': doc_code,
         'issuing_country': issuing_country,
@@ -270,6 +445,7 @@ def _parse_td1(l1: str, l2: str, l3: str, m1: dict, m2: dict, m3: dict) -> dict:
         'full_name': full_name,
         'document_number': doc_num_raw.replace('<', ''),
         'nationality': nationality,
+        'nationality_name': MRZ_COUNTRY_NATIONALITY_MAP.get(nationality, ''),
         'date_of_birth': _parse_mrz_date(dob_raw, is_expiry=False),
         'date_of_birth_raw': dob_raw,
         'sex': '' if sex == '<' else sex,
@@ -278,10 +454,10 @@ def _parse_td1(l1: str, l2: str, l3: str, m1: dict, m2: dict, m3: dict) -> dict:
         'confidence': round((m1['confidence'] + m2['confidence'] + m3['confidence']) / 3.0, 2),
         'page': m1['page'],
         'check_digits': {
-            'document_number_valid': doc_num_valid,
-            'dob_valid': dob_valid,
-            'expiry_valid': exp_valid,
-            'composite_valid': composite_valid,
-            'all_valid': bool(not malformed and doc_num_valid and dob_valid and exp_valid and composite_valid),
+            'document_number_valid': doc_num_expected == doc_num_cd,
+            'dob_valid': dob_expected == dob_cd,
+            'expiry_valid': exp_expected == exp_cd,
+            'composite_valid': composite_expected == composite_cd,
+            'all_valid': all_valid,
         },
     }
