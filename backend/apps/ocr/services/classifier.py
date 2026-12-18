@@ -17,6 +17,7 @@ CATEGORY_KEYWORDS = {
     DocumentType.AADHAAR: (
         'AADHAAR', 'AADHAR', 'UNIQUE IDENTIFICATION AUTHORITY', 'UIDAI', 'MERA AADHAAR',
         'MERI PEHCHAN', 'आधार', 'मेरा आधार', 'अपनी पहचान', 'मेरी पहचान', 'भारतीय विशिष्ट पहचान प्राधिकरण',
+        'आम आदमी का अधिकार', 'AAM AADMI KA ADHIKAR',
     ),
     DocumentType.NATIONAL_ID: (
         'NATIONAL ID', 'IDENTITY CARD', 'CARTE NATIONALE', 'DOCUMENTO NACIONAL', 'PERSONALAUSWEIS',
@@ -85,17 +86,20 @@ def classify_document_with_profile(
         text_no_vid = _VID_LINE_PATTERN.sub('', text)
         has_12_digit = bool(_AADHAAR_NUMBER_PATTERN.search(text_no_vid))
         has_india_header = ('GOVERNMENT OF INDIA' in upper_text) or ('भारत सरकार' in text)
-        has_dob_gender = bool(re.search(r'\b(?:DOB|D0B|YEAR OF BIRTH)\b|जन्म\s*तिथि', text, re.IGNORECASE)) and bool(
+        has_dob_gender = bool(re.search(r'\b(?:DOB|D0B|YEAR OF BIRTH)\b|जन्म\s*तिथि|तारीख', text, re.IGNORECASE)) and bool(
             re.search(r'\b(?:MALE|FEMALE|TRANSGENDER)\b|पुरुष|महिला', text, re.IGNORECASE)
         )
 
-        aadhaar_score = min(0.75, aadhaar_hits * 0.35)
+        # Unambiguous Aadhaar token ('AADHAAR', 'UIDAI', 'आधार', etc.) with no exclusion gives strong baseline
+        aadhaar_score = (0.65 + min(0.25, (aadhaar_hits - 1) * 0.15)) if aadhaar_hits >= 1 else 0.0
         if has_vid:
-            aadhaar_score += 0.30
-        if has_12_digit and (has_india_header or aadhaar_hits > 0 or has_dob_gender):
-            aadhaar_score += 0.30
-        if has_india_header and has_dob_gender and has_12_digit:
             aadhaar_score += 0.25
+        if has_12_digit and (has_india_header or aadhaar_hits > 0 or has_dob_gender):
+            aadhaar_score += 0.25
+        if has_india_header and has_dob_gender:
+            aadhaar_score += 0.15
+        if has_dob_gender and aadhaar_hits > 0:
+            aadhaar_score += 0.15
         scores[DocumentType.AADHAAR] = min(1.0, aadhaar_score)
 
     best_cat, best_score = max(scores.items(), key=lambda kv: kv[1])

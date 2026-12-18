@@ -16,6 +16,7 @@ from rest_framework.test import APITestCase
 from apps.documents.models import Document, DocumentType
 from apps.ocr.models import ClassificationStatus, ExtractedField, OCRJob, OCRResult
 from apps.ocr.services.classifier import classify_document_with_profile
+from apps.ocr.services.extractor import extract_structured_fields
 
 User = get_user_model()
 
@@ -213,3 +214,76 @@ class AadhaarRegressionTests(APITestCase):
         )
         self.assertNotEqual(amb_type, DocumentType.AADHAAR)
         self.assertEqual(amb_status, ClassificationStatus.NEEDS_REVIEW)
+
+    def test_screenshot_sparse_aadhaar_and_tricolor_number_recovery(self):
+        # 1) Exact sparse 6-line raw OCR text observed in screenshot must still classify as AADHAAR & extract Name/DOB/Gender
+        sparse_raw = '\n'.join([
+            'sf TN',
+            'AADHAAR',
+            'सुनील राजेंद्र यादव',
+            'Sunil Rajendra Yadav',
+            '~ oH तारीख / DOB: 21/06/1999',
+            'पुरुष / Male',
+        ])
+        det_type, subtype, conf, cls_status = classify_document_with_profile(sparse_raw, {}, DocumentType.PASSPORT)
+        self.assertEqual(det_type, DocumentType.AADHAAR)
+        self.assertEqual(subtype, 'AADHAAR')
+        self.assertEqual(cls_status, ClassificationStatus.CLASSIFIED)
+        self.assertGreaterEqual(conf, 75.0)
+
+        sparse_lines = [
+            {'text': ln, 'confidence': 76.9, 'page': 1}
+            for ln in sparse_raw.splitlines()
+        ]
+        flds = {f['field_name']: f for f in extract_structured_fields('AADHAAR', sparse_lines, {}, 'hi')}
+        self.assertEqual(flds['full_name']['extracted_value'], 'सुनील राजेंद्र यादव')
+        self.assertEqual(flds['full_name']['normalized_value'], 'Sunil Rajendra Yadav')
+        self.assertEqual(flds['date_of_birth']['extracted_value'], '21/06/1999')
+        self.assertEqual(flds['gender']['extracted_value'], 'पुरुष / Male')
+        self.assertEqual(flds['gender']['normalized_value'], 'Male')
+
+        # 2) Tricolor + red footer Aadhaar image where Tesseract skips the large bottom number -> DBNet hybrid recovers 6310 2407 7955 & masks it
+        doc = pymupdf.open()
+        p = doc.new_page(width=900, height=560)
+        p.draw_rect(pymupdf.Rect(20, 20, 880, 540), fill=(0.93, 0.90, 0.86))
+        p.draw_rect(pymupdf.Rect(160, 30, 740, 58), fill=(0.92, 0.62, 0.38))
+        p.draw_rect(pymupdf.Rect(160, 58, 740, 88), fill=(0.45, 0.68, 0.45))
+        p.draw_rect(pymupdf.Rect(50, 120, 210, 320), fill=(0.7, 0.75, 0.8))
+        p.draw_rect(pymupdf.Rect(680, 170, 840, 330), fill=(0.25, 0.25, 0.25))
+        p.insert_htmlbox(
+            pymupdf.Rect(40, 28, 860, 530),
+            '<div style="font-family: Arial, Nirmala UI; color:#111;">'
+            '<div style="text-align:center;font-size:20px;font-weight:bold;">भारत सरकार<br>Government of India</div>'
+            '<div style="margin-left:200px;margin-top:20px;font-size:20px;line-height:1.55;">'
+            'सुनील राजेंद्र यादव<br>Sunil Rajendra Yadav<br>'
+            'जन्म तारीख / DOB: 21/06/1999<br>पुरुष / Male</div>'
+            '<div style="text-align:center;font-size:32px;font-weight:bold;margin-top:45px;">6310 2407 7955</div>'
+            '<div style="text-align:center;font-size:26px;font-weight:bold;color:#b91c1c;margin-top:12px;">'
+            'आधार - आम आदमी का अधिकार</div></div>',
+        )
+        pix = p.get_pixmap(dpi=150)
+        raw = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+        bgr = cv2.cvtColor(raw, cv2.COLOR_RGBA2BGR if pix.n == 4 else cv2.COLOR_RGB2BGR)
+        ok, enc = cv2.imencode('.jpg', bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 88])
+        self.assertTrue(ok)
+        doc.close()
+
+        f = SimpleUploadedFile('tricolor_aadhaar.jpg', enc.tobytes(), content_type='image/jpeg')
+        up = self.client.post('/api/documents/upload/', {'document': f, 'document_type': 'PASSPORT'}, format='multipart')
+        self.assertEqual(up.status_code, status.HTTP_201_CREATED)
+        doc_id = up.data['data']['document']['id']
+        self.client.post('/api/screenings/', {'document_id': doc_id}, format='json')
+
+        ocr_res = self.client.post(f'/api/ocr/documents/{doc_id}/process/')
+        self.assertEqual(ocr_res.status_code, status.HTTP_201_CREATED)
+        res = ocr_res.data['data']['result']
+        self.assertEqual(res['detected_document_type'], DocumentType.AADHAAR)
+        self.assertEqual(res['classification_status'], ClassificationStatus.CLASSIFIED)
+        res_fields = {rf['field_name']: rf for rf in res['fields']}
+        self.assertIn('सुनील', res_fields['full_name']['extracted_value'])
+        self.assertEqual(res_fields['date_of_birth']['extracted_value'], '21/06/1999')
+        self.assertEqual(res_fields['gender']['normalized_value'], 'Male')
+        self.assertEqual(res_fields['document_number']['extracted_value'], 'XXXX XXXX 7955')
+        self.assertNotIn('6310 2407', res['raw_text'])
+        # Document synced from PASSPORT default -> AADHAAR cleanly
+        self.assertEqual(Document.objects.get(pk=doc_id).document_type, DocumentType.AADHAAR)

@@ -226,15 +226,22 @@ def process_document_ocr(
                 ]
             )
 
-            # Populate document_number if cleanly extracted and not yet recorded
-            if not document.document_number:
+            # Populate masked document_number and sync classified AADHAAR document type
+            doc_updates = []
+            if extraction_type == 'AADHAAR' and cls_status == 'CLASSIFIED' and document.document_type != 'AADHAAR':
+                document.document_type = 'AADHAAR'
+                doc_updates.append('document_type')
+            if not document.document_number or extraction_type == 'AADHAAR':
                 doc_num_hit = next(
                     (f for f in fields if f['field_name'] == 'document_number' and f['extracted_value']),
                     None,
                 )
-                if doc_num_hit:
+                if doc_num_hit and document.document_number != doc_num_hit['extracted_value'][:100]:
                     document.document_number = doc_num_hit['extracted_value'][:100]
-                    document.save(update_fields=['document_number', 'updated_at'])
+                    doc_updates.append('document_number')
+            if doc_updates:
+                doc_updates.append('updated_at')
+                document.save(update_fields=doc_updates)
 
             job.status = OCRJobStatus.COMPLETED
             job.engine_name = '+'.join(used_engines)[:64] if used_engines else job.engine_name

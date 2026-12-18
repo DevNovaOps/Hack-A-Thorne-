@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 import threading
 from pathlib import Path
 
@@ -272,6 +273,88 @@ def run_ocr_on_page(preprocessed: dict) -> list[dict]:
     return run_multilingual_ocr_on_page(preprocessed)['lines']
 
 
+def _line_y_band(box) -> tuple[float, float, float, float] | None:
+    if not box or len(box) < 4:
+        return None
+    xs = [pt[0] for pt in box]
+    ys = [pt[1] for pt in box]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _overlaps_existing_line(box, existing_lines: list[dict]) -> bool:
+    metrics = _line_y_band(box)
+    if metrics is None:
+        return True
+    x1, y1, x2, y2 = metrics
+    cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+    for ln in existing_lines:
+        eb = _line_y_band(ln.get('box'))
+        if eb is None:
+            continue
+        ex1, ey1, ex2, ey2 = eb
+        # Vertical overlap > 40% of smaller height AND horizontal proximity
+        inter_y = min(y2, ey2) - max(y1, ey1)
+        min_h = max(1.0, min(y2 - y1, ey2 - ey1))
+        inter_x = min(x2 + 25.0, ex2 + 25.0) - max(x1 - 25.0, ex1 - 25.0)
+        if inter_y / min_h >= 0.35 and inter_x > 0:
+            return True
+        if ey1 - 6 <= cy <= ey2 + 6 and ex1 - 20 <= cx <= ex2 + 20:
+            return True
+    return False
+
+
+def _merge_uncovered_dbnet_regions(
+    tess_lines: list[dict],
+    dbnet_lines: list[dict],
+    bgr_image,
+    lang_spec: str,
+    page_num: int,
+) -> list[dict]:
+    """Recover headers, footers, or isolated numbers (like 12-digit Aadhaar IDs) detected by DBNet when Tesseract PSM missed them."""
+    if not dbnet_lines or bgr_image is None:
+        return tess_lines
+    h_img, w_img = bgr_image.shape[:2]
+    merged = list(tess_lines)
+    cropped_probes = 0
+
+    for dln in dbnet_lines:
+        box = dln.get('box')
+        txt = (dln.get('text') or '').strip()
+        conf = float(dln.get('confidence') or 0.0)
+        if not txt or _overlaps_existing_line(box, merged):
+            continue
+
+        # Clean high-confidence English/numeric box (e.g. '6310 2407 7955', 'Government of India', 'AADHAAR')
+        is_clean_ascii = txt.isascii() and len(txt.strip()) >= 4 and not re.search(r'^[^A-Za-z0-9]+$', txt)
+        if is_clean_ascii and conf >= 88.0:
+            merged.append(dln)
+            continue
+
+        # Otherwise crop uncovered colored/noisy band and run single-line Tesseract PSM 7
+        if cropped_probes < 3 and _tesseract_available() and _has_tessdata_langs(lang_spec):
+            mb = _line_y_band(box)
+            if mb is not None:
+                x1, y1, x2, y2 = int(max(0, mb[0] - 10)), int(max(0, mb[1] - 8)), int(min(w_img, mb[2] + 10)), int(min(h_img, mb[3] + 8))
+                if x2 > x1 + 12 and y2 > y1 + 10:
+                    crop_lines, _ = _run_tesseract(bgr_image[y1:y2, x1:x2], page_num, lang_spec, psm=7)
+                    cropped_probes += 1
+                    best_crop = max(crop_lines, key=lambda c: c.get('confidence', 0.0), default=None)
+                    if best_crop and best_crop.get('text') and float(best_crop.get('confidence', 0.0)) >= 45.0:
+                        merged.append(
+                            {
+                                'text': best_crop['text'],
+                                'confidence': best_crop['confidence'],
+                                'box': box,
+                                'page': page_num,
+                            }
+                        )
+                        continue
+        if conf >= 75.0 and len(txt) >= 4:
+            merged.append(dln)
+
+    return _sort_lines(merged)
+
+
 def _run_explicit_language(preprocessed: dict, lang_code: str, page_num: int) -> dict | None:
     """Execute the benchmarked optimal engine for a known/hinted language code."""
     code = (lang_code or '').lower().strip()
@@ -412,7 +495,13 @@ def run_multilingual_ocr_on_page(
     if osd_script == 'devanagari' and osd_conf >= 1.0:
         routed = _run_explicit_language(preprocessed, 'hi', page_num)
         if routed:
-            routed['probe'] = {'osd': osd}
+            probe_img = preprocessed.get('deskewed_bgr') if preprocessed.get('deskewed_bgr') is not None else enhanced
+            if not any(re.search(r'(?<!\d)\d{4}[\s\-]?\d{4}[\s\-]?\d{4}(?!\d)', ln.get('text', '')) for ln in routed['lines']):
+                en_probe, _ = _run_rapidocr_v3(probe_img, page_num, OCRVersion.PPOCRV5, LangRec.EN)
+                routed['lines'] = _merge_uncovered_dbnet_regions(
+                    routed['lines'], en_probe, probe_img, 'eng+hin', page_num
+                )
+            routed['probe'] = {'osd': osd, 'dbnet_merged': True}
             return routed
 
     if osd_script == 'gujarati' and osd_conf >= 1.0:
@@ -468,12 +557,20 @@ def run_multilingual_ocr_on_page(
         if guj_cnt >= 4 and guj_cnt >= dev_cnt:
             routed = _run_explicit_language(preprocessed, 'gu', page_num)
             if routed:
-                routed['probe'] = {'osd': osd, 'indic_resolved': 'gu'}
+                probe_img = preprocessed.get('deskewed_bgr') if preprocessed.get('deskewed_bgr') is not None else enhanced
+                routed['lines'] = _merge_uncovered_dbnet_regions(
+                    routed['lines'], en_lines, probe_img, 'eng+guj', page_num
+                )
+                routed['probe'] = {'osd': osd, 'indic_resolved': 'gu', 'dbnet_merged': True}
                 return routed
         if dev_cnt >= 4:
             routed = _run_explicit_language(preprocessed, 'hi', page_num)
             if routed:
-                routed['probe'] = {'osd': osd, 'indic_resolved': 'hi'}
+                probe_img = preprocessed.get('deskewed_bgr') if preprocessed.get('deskewed_bgr') is not None else enhanced
+                routed['lines'] = _merge_uncovered_dbnet_regions(
+                    routed['lines'], en_lines, probe_img, 'eng+hin', page_num
+                )
+                routed['probe'] = {'osd': osd, 'indic_resolved': 'hi', 'dbnet_merged': True}
                 return routed
 
     # If European diacritics or French/Spanish/German detected, upgrade to LATIN rec model (0% CER on FR/ES/DE accents)
