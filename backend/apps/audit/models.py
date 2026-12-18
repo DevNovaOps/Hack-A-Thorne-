@@ -18,6 +18,10 @@ class AuditEventType(models.TextChoices):
     PASSWORD_CHANGED = 'PASSWORD_CHANGED', 'Password Changed'
     PASSWORD_RESET_REQUESTED = 'PASSWORD_RESET_REQUESTED', 'Password Reset Requested'
     PASSWORD_RESET_COMPLETED = 'PASSWORD_RESET_COMPLETED', 'Password Reset Completed'
+    DOCUMENT_UPLOADED = 'DOCUMENT_UPLOADED', 'Document Uploaded'
+    DOCUMENT_DELETED = 'DOCUMENT_DELETED', 'Document Deleted'
+    SCREENING_CREATED = 'SCREENING_CREATED', 'Screening Created'
+    SCREENING_STATUS_UPDATED = 'SCREENING_STATUS_UPDATED', 'Screening Status Updated'
 
 
 class AuditLog(models.Model):
