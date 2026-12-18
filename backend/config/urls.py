@@ -10,6 +10,9 @@ urlpatterns = [
     path('api/core/', include('apps.core.urls')),
     path('api/auth/', include('apps.accounts.urls')),
     path('api/audit/', include('apps.audit.urls')),
+    path('api/documents/', include('apps.documents.urls')),
+    path('api/screenings/', include('apps.screenings.urls')),
+    path('api/cases/', include('apps.screenings.case_urls')),
 ]
 
 if settings.DEBUG:
