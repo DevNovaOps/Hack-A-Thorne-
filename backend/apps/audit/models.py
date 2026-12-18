@@ -22,6 +22,10 @@ class AuditEventType(models.TextChoices):
     DOCUMENT_DELETED = 'DOCUMENT_DELETED', 'Document Deleted'
     SCREENING_CREATED = 'SCREENING_CREATED', 'Screening Created'
     SCREENING_STATUS_UPDATED = 'SCREENING_STATUS_UPDATED', 'Screening Status Updated'
+    OCR_STARTED = 'OCR_STARTED', 'OCR Started'
+    OCR_COMPLETED = 'OCR_COMPLETED', 'OCR Completed'
+    OCR_FAILED = 'OCR_FAILED', 'OCR Failed'
+    DOCUMENT_VALIDATED = 'DOCUMENT_VALIDATED', 'Document Validated'
 
 
 class AuditLog(models.Model):
