@@ -4,6 +4,7 @@ import re
 
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.cache import cache
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -14,6 +15,7 @@ User = get_user_model()
 
 class AuthenticationAPITests(APITestCase):
     def setUp(self):
+        cache.clear()
         self.register_url = '/api/auth/register/'
         self.login_url = '/api/auth/login/'
         self.logout_url = '/api/auth/logout/'
