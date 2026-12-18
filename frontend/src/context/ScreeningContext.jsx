@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { fetchScreeningCases } from '../services/caseService';
 import {
@@ -175,6 +175,8 @@ export function ScreeningProvider({ children }) {
   const [casesError, setCasesError] = useState('');
   const [notifications, setNotifications] = useState([]);
   const [toasts, setToasts] = useState([]);
+  const inFlightOcrRef = useRef(new Map());
+  const inFlightValidationRef = useRef(new Map());
 
   const addToast = useCallback(({ title, message, type = 'info' }) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -287,25 +289,40 @@ export function ScreeningProvider({ children }) {
 
   const runOcrForDocument = useCallback(async (documentId, { force = false, language = 'auto', translate = false } = {}) => {
     if (!documentId) return null;
-    let payload = null;
-    if (!force) {
-      const existing = await fetchDocumentOcrResults(documentId);
-      if (existing?.result) {
-        payload = existing;
+    if (!force && inFlightOcrRef.current.has(documentId)) {
+      return inFlightOcrRef.current.get(documentId);
+    }
+
+    const jobPromise = (async () => {
+      let payload = null;
+      if (!force) {
+        const existing = await fetchDocumentOcrResults(documentId);
+        if (existing?.result) {
+          payload = existing;
+        }
+      }
+      if (!payload) {
+        payload = await processDocumentOcr(documentId, { language, translate });
+      }
+      const mapped = mapOcrResultToWorkflow(payload);
+      if (mapped) {
+        setWorkflowData((prev) => ({
+          ...prev,
+          ...mapped,
+          pages: mapped.ocrMeta?.pageCount || prev.pages,
+        }));
+      }
+      return payload;
+    })();
+
+    inFlightOcrRef.current.set(documentId, jobPromise);
+    try {
+      return await jobPromise;
+    } finally {
+      if (inFlightOcrRef.current.get(documentId) === jobPromise) {
+        inFlightOcrRef.current.delete(documentId);
       }
     }
-    if (!payload) {
-      payload = await processDocumentOcr(documentId, { language, translate });
-    }
-    const mapped = mapOcrResultToWorkflow(payload);
-    if (mapped) {
-      setWorkflowData((prev) => ({
-        ...prev,
-        ...mapped,
-        pages: mapped.ocrMeta?.pageCount || prev.pages,
-      }));
-    }
-    return payload;
   }, []);
 
   const updateOcrField = useCallback((fieldKey, newValue) => {
@@ -333,23 +350,38 @@ export function ScreeningProvider({ children }) {
 
   const runValidationForDocument = useCallback(async (documentId, { force = false } = {}) => {
     if (!documentId) return null;
-    let payload = null;
-    if (!force) {
-      const existing = await fetchDocumentValidationResults(documentId);
-      if (existing?.results?.length > 0) {
-        payload = existing;
+    if (!force && inFlightValidationRef.current.has(documentId)) {
+      return inFlightValidationRef.current.get(documentId);
+    }
+
+    const valPromise = (async () => {
+      let payload = null;
+      if (!force) {
+        const existing = await fetchDocumentValidationResults(documentId);
+        if (existing?.results?.length > 0) {
+          payload = existing;
+        }
+      }
+      if (!payload) {
+        payload = await runDocumentValidation(documentId);
+      }
+      const mapped = mapValidationResultsToWorkflow(payload);
+      setWorkflowData((prev) => ({
+        ...prev,
+        ...mapped,
+      }));
+      await refreshCases();
+      return payload;
+    })();
+
+    inFlightValidationRef.current.set(documentId, valPromise);
+    try {
+      return await valPromise;
+    } finally {
+      if (inFlightValidationRef.current.get(documentId) === valPromise) {
+        inFlightValidationRef.current.delete(documentId);
       }
     }
-    if (!payload) {
-      payload = await runDocumentValidation(documentId);
-    }
-    const mapped = mapValidationResultsToWorkflow(payload);
-    setWorkflowData((prev) => ({
-      ...prev,
-      ...mapped,
-    }));
-    await refreshCases();
-    return payload;
   }, [refreshCases]);
 
   const updateLiveCapture = useCallback((url) => {

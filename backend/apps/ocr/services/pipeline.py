@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from apps.audit.models import AuditEventType
 from apps.audit.services import record_audit_event
+from apps.documents.models import Document
 from apps.ocr.models import ExtractedField, OCRJob, OCRJobStatus, OCRResult
 from apps.screenings.models import Screening, ScreeningStatus
 
@@ -30,29 +31,31 @@ def process_document_ocr(
     translate: bool = False,
 ) -> OCRJob:
     """Execute the full OCR pipeline on a private document and persist versioned results."""
-    last_version = (
-        OCRJob.objects.filter(document=document).aggregate(max_v=Max('version')).get('max_v') or 0
-    )
-    next_version = last_version + 1
+    with transaction.atomic():
+        Document.objects.select_for_update().get(pk=document.pk)
+        last_version = (
+            OCRJob.objects.filter(document=document).aggregate(max_v=Max('version')).get('max_v') or 0
+        )
+        next_version = last_version + 1
 
-    if screening is None:
-        screening = Screening.objects.filter(document=document, user=user).order_by('-created_at').first()
+        if screening is None:
+            screening = Screening.objects.filter(document=document, user=user).order_by('-created_at').first()
 
-    job = OCRJob.objects.create(
-        document=document,
-        screening=screening,
-        user=user,
-        version=next_version,
-        status=OCRJobStatus.PROCESSING,
-        engine_name=getattr(settings, 'OCR_ENGINE_NAME', 'Hybrid-RapidOCR-Tesseract'),
-        engine_version=get_engine_version(),
-        selected_backend=engine_preference or 'auto',
-        started_at=timezone.now(),
-    )
+        job = OCRJob.objects.create(
+            document=document,
+            screening=screening,
+            user=user,
+            version=next_version,
+            status=OCRJobStatus.PROCESSING,
+            engine_name=getattr(settings, 'OCR_ENGINE_NAME', 'Hybrid-RapidOCR-Tesseract'),
+            engine_version=get_engine_version(),
+            selected_backend=engine_preference or 'auto',
+            started_at=timezone.now(),
+        )
 
-    if screening is not None:
-        screening.screening_status = ScreeningStatus.PROCESSING
-        screening.save(update_fields=['screening_status', 'updated_at'])
+        if screening is not None:
+            screening.screening_status = ScreeningStatus.PROCESSING
+            screening.save(update_fields=['screening_status', 'updated_at'])
 
     record_audit_event(
         AuditEventType.OCR_STARTED,

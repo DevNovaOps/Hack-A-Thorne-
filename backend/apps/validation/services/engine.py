@@ -8,7 +8,7 @@ from django.db.models import Max
 
 from apps.audit.models import AuditEventType
 from apps.audit.services import record_audit_event
-from apps.documents.models import DocumentType
+from apps.documents.models import Document, DocumentType
 from apps.ocr.models import ClassificationStatus, ExtractedField, FieldExtractionStatus, FieldValidationStatus, OCRResult
 from apps.ocr.services.mrz import nationality_matches_mrz_code
 from apps.screenings.models import Screening, ScreeningStatus
@@ -502,6 +502,11 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
 
 def _persist_findings(document, ocr_result, screening, user, version, findings, request=None, fields_by_name=None):
     with transaction.atomic():
+        Document.objects.select_for_update().get(pk=document.pk)
+        actual_last = (
+            DocumentValidationResult.objects.filter(document=document).aggregate(max_v=Max('version')).get('max_v') or 0
+        )
+        version = actual_last + 1
         created = DocumentValidationResult.objects.bulk_create(
             [
                 DocumentValidationResult(
