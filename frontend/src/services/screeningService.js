@@ -1,16 +1,7 @@
-import api, { USE_MOCK_DOCS_SCREENINGS, USE_MOCK_DATA } from './api';
-import { INITIAL_WORKFLOW_SUBJECTS } from '../data/mockScreenings';
+import api from './api';
 import { mapBackendScreeningToCase } from './caseService';
 
 export async function startDocumentScreening(payload) {
-  if (USE_MOCK_DOCS_SCREENINGS || !payload?.documentId) {
-    const preset =
-      payload?.presetKey === 'rahman'
-        ? INITIAL_WORKFLOW_SUBJECTS.rahman
-        : INITIAL_WORKFLOW_SUBJECTS.emily;
-    return { ...preset, isSimulated: true };
-  }
-
   const body = {
     document_id: payload.documentId,
     screening_type: payload.screeningType || 'Identity & Document Screening',
@@ -26,9 +17,6 @@ export async function startDocumentScreening(payload) {
 }
 
 export async function fetchScreenings(statusFilter = '') {
-  if (USE_MOCK_DOCS_SCREENINGS) {
-    return [];
-  }
   const params = statusFilter ? { status: statusFilter } : undefined;
   const res = await api.get('/screenings/', { params });
   const list = res?.data?.screenings || [];
@@ -36,9 +24,6 @@ export async function fetchScreenings(statusFilter = '') {
 }
 
 export async function updateScreeningStatus(screeningId, { screeningStatus, remarks }) {
-  if (USE_MOCK_DOCS_SCREENINGS) {
-    return { screeningId, screeningStatus, remarks, isSimulated: true };
-  }
   const body = {};
   if (screeningStatus) body.screening_status = screeningStatus;
   if (remarks !== undefined) body.remarks = remarks;
@@ -47,8 +32,5 @@ export async function updateScreeningStatus(screeningId, { screeningStatus, rema
 }
 
 export async function submitOfficerDecision(caseId, payload) {
-  if (USE_MOCK_DATA) {
-    return { caseId, ...payload, decidedAt: new Date().toISOString(), isSimulated: true };
-  }
-  return api.post(`/screenings/${caseId}/decision/`, payload);
+  return api.post(`/screenings/${encodeURIComponent(caseId)}/decision/`, payload);
 }

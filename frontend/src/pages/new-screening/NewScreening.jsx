@@ -17,13 +17,12 @@ import {
 import DashboardLayout from '../../common/layouts/DashboardLayout';
 import ScreeningStepper from '../../common/components/ScreeningStepper/ScreeningStepper';
 import Button from '../../common/components/Button/Button';
-import { DOCUMENT_CATEGORIES, INITIAL_WORKFLOW_SUBJECTS } from '../../data/mockScreenings';
 import { validateScreeningFile } from '../../common/scripts/validation';
 import { formatFileSize } from '../../common/scripts/common';
 import { useScreening } from '../../hooks/useScreening';
 import { uploadDocumentFile } from '../../services/documentService';
 import { startDocumentScreening } from '../../services/screeningService';
-import { SCREENING_TYPES, UPLOAD_GUIDELINES } from './NewScreening.js';
+import { DOCUMENT_CATEGORIES, SCREENING_TYPES, UPLOAD_GUIDELINES } from './NewScreening.js';
 import './NewScreening.css';
 
 const CATEGORY_ICONS = {
@@ -55,10 +54,8 @@ export default function NewScreening() {
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
   const {
-    activeSubjectKey,
     uploadedFile,
     setUploadedFile,
-    selectWorkflowPreset,
     startCustomScreening,
     updateScreeningMetadata,
     registerBackendCase,
@@ -68,6 +65,7 @@ export default function NewScreening() {
   const [dragActive, setDragActive] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(uploadedFile ? 100 : 0);
   const [fileError, setFileError] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState(uploadedFile?.category || 'Passport');
   const [screeningType, setScreeningType] = useState(
     uploadedFile?.screeningType || SCREENING_TYPES[0]
   );
@@ -75,15 +73,6 @@ export default function NewScreening() {
   const [userEditedCaseRef, setUserEditedCaseRef] = useState(false);
   const [remarks, setRemarks] = useState(uploadedFile?.remarks || '');
   const [continuing, setContinuing] = useState(false);
-
-  const handleSelectPreset = (presetKey) => {
-    setFileError('');
-    setUploadProgress(100);
-    selectWorkflowPreset(presetKey, null);
-    setCaseRef(INITIAL_WORKFLOW_SUBJECTS[presetKey]?.caseId || '');
-    setUserEditedCaseRef(false);
-    setRemarks('');
-  };
 
   const processSelectedFile = async (file) => {
     setFileError('');
@@ -104,7 +93,6 @@ export default function NewScreening() {
       : { resolution: 'PDF Vector / Embedded Scan', qualityScore: 94 };
 
     try {
-      const selectedCategory = uploadedFile?.category || 'Passport';
       const uploadedDoc = await uploadDocumentFile(file, {
         documentType: selectedCategory,
       });
@@ -151,10 +139,15 @@ export default function NewScreening() {
   };
 
   const handleCategoryChange = (category) => {
-    setUploadedFile((prev) => ({
-      ...(prev || {}),
-      category,
-    }));
+    setSelectedCategory(category);
+    setUploadedFile((prev) =>
+      prev
+        ? {
+            ...prev,
+            category,
+          }
+        : prev
+    );
   };
 
   const handleDrop = (event) => {
@@ -176,19 +169,19 @@ export default function NewScreening() {
   };
 
   const handleContinue = async () => {
-    if (!uploadedFile) {
-      setFileError('Please select a document or choose a demo sample before continuing.');
+    if (!uploadedFile?.documentId) {
+      setFileError('Please upload a valid identity document before continuing.');
       return;
     }
 
     try {
       setContinuing(true);
       let nextCaseRef = caseRef;
-      if (uploadedFile?.documentId && !uploadedFile?.screeningId) {
+      if (!uploadedFile?.screeningId) {
         const createdCase = await startDocumentScreening({
           documentId: uploadedFile.documentId,
           fileName: uploadedFile.name,
-          category: uploadedFile.category,
+          category: uploadedFile.category || selectedCategory,
           caseRef: userEditedCaseRef ? caseRef : '',
           screeningType,
           remarks,
@@ -201,15 +194,6 @@ export default function NewScreening() {
             prev ? { ...prev, screeningId: createdCase.backendId, caseRef: createdCase.id } : prev
           );
         }
-      } else {
-        await startDocumentScreening({
-          presetKey: activeSubjectKey === 'custom' ? null : activeSubjectKey,
-          fileName: uploadedFile.name,
-          category: uploadedFile.category,
-          caseRef,
-          screeningType,
-          remarks,
-        });
       }
       updateScreeningMetadata({ caseRef: nextCaseRef, screeningType, remarks });
       navigate('/screening/preview');
@@ -241,23 +225,6 @@ export default function NewScreening() {
               <FileText size={18} aria-hidden="true" />
               <h2>Document upload</h2>
             </div>
-
-            <div className="vs-chip-group" aria-label="Load demo identity sample">
-              <button
-                type="button"
-                className={`vs-chip ${activeSubjectKey === 'emily' ? 'is-active' : ''}`}
-                onClick={() => handleSelectPreset('emily')}
-              >
-                Sample: Emily Carter (Low Risk)
-              </button>
-              <button
-                type="button"
-                className={`vs-chip ${activeSubjectKey === 'rahman' ? 'is-active' : ''}`}
-                onClick={() => handleSelectPreset('rahman')}
-              >
-                Sample: Rahman Idris (Flagged)
-              </button>
-            </div>
           </div>
 
           <div className="vs-doc-categories">
@@ -265,7 +232,7 @@ export default function NewScreening() {
             <div className="vs-doc-categories__row">
               {DOCUMENT_CATEGORIES.map((cat) => {
                 const Icon = CATEGORY_ICONS[cat.icon] || BookOpen;
-                const active = (uploadedFile?.category || 'Passport') === cat.id;
+                const active = (uploadedFile?.category || selectedCategory) === cat.id;
                 return (
                   <button
                     key={cat.id}
