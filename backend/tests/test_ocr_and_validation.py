@@ -15,6 +15,7 @@ from rest_framework.test import APITestCase
 from apps.audit.models import AuditEventType, AuditLog
 from apps.documents.models import Document, DocumentType
 from apps.ocr.models import ClassificationStatus, ExtractedField, FieldExtractionStatus, OCRJob, OCRJobStatus, OCRResult
+from apps.ocr.services.extractor import extract_structured_fields
 from apps.ocr.services.mrz import compute_mrz_check_digit, parse_mrz
 from apps.validation.models import DocumentValidationResult, ValidationStatus
 
@@ -322,3 +323,178 @@ class Phase3OCRAndValidationTests(APITestCase):
         self.client.force_authenticate(user=None)
         self.assertEqual(self.client.post(f'/api/ocr/documents/{doc_id}/process/').status_code, status.HTTP_401_UNAUTHORIZED)
         self.assertEqual(self.client.get('/api/analytics/dashboard/').status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_regression_date_of_issue_nationality_and_sex_extraction(self):
+        # Sample reproducing real-world OCR layout issues:
+        # "Dateof Issue" / "01/01/2015", standalone "INDIAN", "Sex/Sex" / "M"
+        sample_lines = [
+            {'text': 'REPUBLIC OF INDIA', 'confidence': 94.2, 'page': 1, 'bbox': [[40, 20], [320, 20], [320, 44], [40, 44]]},
+            {'text': 'PASSPORT', 'confidence': 97.5, 'page': 1, 'bbox': [[40, 50], [180, 50], [180, 74], [40, 74]]},
+            {'text': 'Passport No', 'confidence': 92.0, 'page': 1, 'bbox': [[40, 90], [180, 90], [180, 110], [40, 110]]},
+            {'text': 'Z4189231', 'confidence': 96.4, 'page': 1, 'bbox': [[40, 115], [180, 115], [180, 138], [40, 138]]},
+            {'text': 'Surname', 'confidence': 93.0, 'page': 1, 'bbox': [[40, 150], [150, 150], [150, 170], [40, 170]]},
+            {'text': 'SHARMA', 'confidence': 96.1, 'page': 1, 'bbox': [[40, 175], [150, 175], [150, 198], [40, 198]]},
+            {'text': 'Given Name(s)', 'confidence': 91.5, 'page': 1, 'bbox': [[40, 205], [190, 205], [190, 225], [40, 225]]},
+            {'text': 'AARAV', 'confidence': 95.8, 'page': 1, 'bbox': [[40, 230], [140, 230], [140, 252], [40, 252]]},
+            {'text': 'INDIAN', 'confidence': 95.0, 'page': 1, 'bbox': [[40, 270], [140, 270], [140, 294], [40, 294]]},
+            {'text': 'Sex/Sex', 'confidence': 90.4, 'page': 1, 'bbox': [[260, 250], [340, 250], [340, 270], [260, 270]]},
+            {'text': 'M', 'confidence': 93.7, 'page': 1, 'bbox': [[260, 274], [290, 274], [290, 296], [260, 296]]},
+            {'text': 'Date of Birth', 'confidence': 92.5, 'page': 1, 'bbox': [[40, 310], [180, 310], [180, 330], [40, 330]]},
+            {'text': '15/08/1992', 'confidence': 94.6, 'page': 1, 'bbox': [[40, 335], [160, 335], [160, 358], [40, 358]]},
+            {'text': 'Dateof Issue', 'confidence': 89.2, 'page': 1, 'bbox': [[40, 370], [180, 370], [180, 390], [40, 390]]},
+            {'text': '01/01/2015', 'confidence': 93.8, 'page': 1, 'bbox': [[40, 395], [160, 395], [160, 418], [40, 418]]},
+            {'text': 'Date of Expiry', 'confidence': 92.1, 'page': 1, 'bbox': [[260, 370], [400, 370], [400, 390], [260, 390]]},
+            {'text': '31/12/2029', 'confidence': 94.9, 'page': 1, 'bbox': [[260, 395], [380, 395], [380, 418], [260, 418]]},
+        ]
+        extracted = extract_structured_fields(DocumentType.PASSPORT, sample_lines, {})
+        by_name = {f['field_name']: f for f in extracted}
+
+        self.assertEqual(by_name['issue_date']['extracted_value'], '01/01/2015')
+        self.assertEqual(by_name['issue_date']['extraction_status'], FieldExtractionStatus.EXTRACTED)
+        # Confidence reflects exact line OCR confidence (93.8), never inflated
+        self.assertAlmostEqual(by_name['issue_date']['confidence'], 93.8, places=1)
+
+        self.assertEqual(by_name['nationality']['extracted_value'], 'INDIAN')
+        self.assertEqual(by_name['nationality']['extraction_status'], FieldExtractionStatus.EXTRACTED)
+
+        self.assertEqual(by_name['sex']['extracted_value'], 'Male')
+        self.assertNotEqual(by_name['sex']['extracted_value'].lower(), 'sex')
+        self.assertAlmostEqual(by_name['sex']['confidence'], 93.7, places=1)
+
+        # Label variants for Date of Issue + Female Sex extraction
+        for label in ('Date of Iss', 'Issue Date', 'Date Issued'):
+            variant = extract_structured_fields(
+                DocumentType.PASSPORT,
+                [
+                    {'text': label, 'confidence': 90.0, 'page': 1, 'bbox': [[10, 10], [120, 10], [120, 30], [10, 30]]},
+                    {'text': '02/03/2020', 'confidence': 91.0, 'page': 1, 'bbox': [[10, 34], [120, 34], [120, 54], [10, 54]]},
+                    {'text': 'Sex/Sexe: F', 'confidence': 92.0, 'page': 1, 'bbox': [[10, 70], [120, 70], [120, 90], [10, 90]]},
+                ],
+                {},
+            )
+            vmap = {f['field_name']: f for f in variant}
+            self.assertEqual(vmap['issue_date']['extracted_value'], '02/03/2020')
+            self.assertEqual(vmap['sex']['extracted_value'], 'Female')
+
+        # Must NOT infer nationality solely from issuing country
+        no_nat = extract_structured_fields(
+            DocumentType.PASSPORT,
+            [
+                {'text': 'REPUBLIC OF INDIA', 'confidence': 95.0, 'page': 1},
+                {'text': 'PASSPORT', 'confidence': 95.0, 'page': 1},
+            ],
+            {},
+        )
+        no_nat_map = {f['field_name']: f for f in no_nat}
+        self.assertEqual(no_nat_map['nationality']['extraction_status'], FieldExtractionStatus.NOT_DETECTED)
+
+    def test_regression_td3_mrz_checks_and_visual_cross_validation(self):
+        doc_raw = 'Z4189231<'
+        doc_cd = compute_mrz_check_digit(doc_raw)
+        dob_raw = '920815'
+        dob_cd = compute_mrz_check_digit(dob_raw)
+        exp_raw = '291231'
+        exp_cd = compute_mrz_check_digit(exp_raw)
+        opt_raw = '<<<<<<<<<<<<<<'
+        opt_cd = '<'
+        comp_cd = compute_mrz_check_digit(f'{doc_raw}{doc_cd}{dob_raw}{dob_cd}{exp_raw}{exp_cd}{opt_raw}{opt_cd}')
+
+        l1 = 'P<INDSHARMA<<AARAV<<<<<<<<<<<<<<<<<<<<<<<<<<'
+        l2 = f'{doc_raw}{doc_cd}IND{dob_raw}{dob_cd}M{exp_raw}{exp_cd}{opt_raw}{opt_cd}{comp_cd}'
+        self.assertEqual(len(l1), 44)
+        self.assertEqual(len(l2), 44)
+
+        parsed_valid = parse_mrz([{'text': l1, 'confidence': 95.0, 'page': 1}, {'text': l2, 'confidence': 95.0, 'page': 1}])
+        self.assertTrue(parsed_valid['detected'])
+        self.assertFalse(parsed_valid['malformed'])
+        self.assertTrue(parsed_valid['valid'])
+        checks_by_field = {c['field']: c for c in parsed_valid['checks']}
+        self.assertEqual(checks_by_field['document_number']['status'], 'PASS')
+        self.assertEqual(checks_by_field['date_of_birth']['status'], 'PASS')
+        self.assertEqual(checks_by_field['expiry_date']['status'], 'PASS')
+        self.assertEqual(checks_by_field['composite']['status'], 'PASS')
+
+        # Tamper expiry check digit (position 27 in TD3 line 2)
+        wrong_exp_cd = str((int(exp_cd) + 1) % 10)
+        bad_exp_l2 = l2[:27] + wrong_exp_cd + l2[28:]
+        parsed_bad_exp = parse_mrz([{'text': l1, 'confidence': 95.0, 'page': 1}, {'text': bad_exp_l2, 'confidence': 95.0, 'page': 1}])
+        self.assertFalse(parsed_bad_exp['valid'])
+        bad_checks = {c['field']: c for c in parsed_bad_exp['checks']}
+        self.assertEqual(bad_checks['expiry_date']['status'], 'FAIL')
+        self.assertEqual(bad_checks['expiry_date']['expected'], exp_cd)
+        self.assertEqual(bad_checks['expiry_date']['actual'], wrong_exp_cd)
+        self.assertEqual(bad_checks['composite']['status'], 'FAIL')
+
+        # Truncated TD3 line 2 (<44 chars) must be flagged malformed
+        parsed_short = parse_mrz([{'text': l1, 'confidence': 95.0, 'page': 1}, {'text': l2[:38], 'confidence': 95.0, 'page': 1}])
+        self.assertTrue(parsed_short['malformed'])
+        self.assertFalse(parsed_short['valid'])
+
+        # Full end-to-end API pipeline with mismatches across all 6 visual vs MRZ fields
+        mismatch_img = _render_text_image(
+            [
+                'PASSPORT REPUBLIC OF INDIA',
+                'Passport No: X9999999',
+                'Surname: PATEL',
+                'Given Names: ROHAN',
+                'Nationality: CANADIAN',
+                'Sex/Sex: F',
+                'Date of Birth: 01/01/1980',
+                'Dateof Issue: 01/01/2015',
+                'Date of Expiry: 10/10/2031',
+                l1,
+                l2,
+            ],
+            fmt='PNG',
+        )
+        doc_id = self._upload_and_screen('indian_mismatch.png', mismatch_img, 'image/png', 'PASSPORT')
+        ocr_res = self.client.post(f'/api/ocr/documents/{doc_id}/process/')
+        self.assertEqual(ocr_res.status_code, status.HTTP_201_CREATED)
+
+        val_res = self.client.post(f'/api/validation/documents/{doc_id}/validate/')
+        self.assertEqual(val_res.status_code, status.HTTP_201_CREATED)
+        rules = {r['rule_id']: r for r in val_res.data['data']['results']}
+
+        for cross_rule in (
+            'CROSS_FIELD_MRZ_DOC_NUMBER',
+            'CROSS_FIELD_MRZ_NAME',
+            'CROSS_FIELD_MRZ_DOB',
+            'CROSS_FIELD_MRZ_NATIONALITY',
+            'CROSS_FIELD_MRZ_SEX',
+            'CROSS_FIELD_MRZ_EXPIRY',
+        ):
+            self.assertIn(cross_rule, rules)
+            self.assertEqual(rules[cross_rule]['validation_status'], ValidationStatus.FAIL, msg=f'{cross_rule} should report mismatch')
+            self.assertNotIn('confirmed fraud', rules[cross_rule]['explanation'].lower())
+
+        # Verify matching INDIAN <-> IND and Male <-> M cross-validation passes on another upload
+        matching_img = _render_text_image(
+            [
+                'PASSPORT REPUBLIC OF INDIA',
+                'Passport No: Z4189231',
+                'Surname: SHARMA',
+                'Given Names: AARAV',
+                'Nationality: INDIAN',
+                'Sex/Sex: M',
+                'Date of Birth: 15/08/1992',
+                'Dateof Issue: 01/01/2015',
+                'Date of Expiry: 31/12/2029',
+                l1,
+                l2,
+            ],
+            fmt='PNG',
+        )
+        match_doc_id = self._upload_and_screen('indian_match.png', matching_img, 'image/png', 'PASSPORT')
+        match_ocr = self.client.post(f'/api/ocr/documents/{match_doc_id}/process/')
+        self.assertEqual(match_ocr.status_code, status.HTTP_201_CREATED)
+        match_fields = {f['field_name']: f for f in match_ocr.data['data']['result']['fields']}
+        self.assertEqual(match_fields['issue_date']['extracted_value'], '01/01/2015')
+        self.assertEqual(match_fields['nationality']['extracted_value'], 'INDIAN')
+        self.assertEqual(match_fields['sex']['extracted_value'], 'Male')
+
+        match_val = self.client.post(f'/api/validation/documents/{match_doc_id}/validate/')
+        self.assertEqual(match_val.status_code, status.HTTP_201_CREATED)
+        match_rules = {r['rule_id']: r for r in match_val.data['data']['results']}
+        self.assertEqual(match_rules['MRZ_STRUCTURE_CHECK']['validation_status'], ValidationStatus.PASS)
+        self.assertEqual(match_rules['CROSS_FIELD_MRZ_NATIONALITY']['validation_status'], ValidationStatus.PASS)
+        self.assertEqual(match_rules['CROSS_FIELD_MRZ_SEX']['validation_status'], ValidationStatus.PASS)
