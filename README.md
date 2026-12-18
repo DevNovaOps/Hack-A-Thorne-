@@ -6,17 +6,29 @@ VeriShield AI is an intelligent document screening platform designed to identify
 
 ---
 
-## Phase 1 Scope (Implemented)
+## Implemented Scope
 
-- **Modular Django 5.2 + DRF Backend** (`backend/`) configured for **MySQL**.
-- **Single-User-Type Custom User Model** (`apps.accounts.User`) with UUID primary keys and email-based authentication (no RBAC / multi-role complexity).
-- **JWT Authentication** via `djangorestframework-simplejwt` with token rotation and refresh token blacklisting on logout.
-- **Profile & Password Management** (`GET/PATCH /api/auth/me/`, change password, forgot password, time-limited password reset).
-- **Standardized JSON API Responses & Centralized Error Handling** (`{ success, message, data }` / `{ success, message, errors }`).
-- **Extensible Audit Logging Foundation** (`apps.audit.AuditLog`) with automatic redaction of sensitive keys.
-- **React 19 + Vite Frontend Integration** (`frontend/`) preserving the existing UI, Vanilla CSS, and screening/dashboard mock workflows while switching authentication to the live Django API.
+### Phase 1 — Backend Foundation & Authentication
+- Modular **Django 5.2 + DRF** backend (`backend/`) configured for **MySQL**.
+- Single-role custom `User` model (`apps.accounts.User`, UUID primary key, email login).
+- **Simple JWT** authentication with access/refresh tokens, rotation, and logout blacklisting.
+- Officer profile (`GET/PATCH /api/auth/me/`), password complexity validation, change password, and Gmail SMTP forgot/reset password flow.
+- Standardized JSON response envelopes (`{ success, message, data | errors }`) and centralized exception handling.
 
-> Note: AI screening modules (OCR, tampering detection, face verification, risk scoring) are scheduled for subsequent phases.
+### Phase 2 — Document Management & Secure Screening Foundation
+- **Private Document Management (`apps.documents`)**:
+  - `Document` model (`documents` table) supporting `PASSPORT`, `VISA`, `NATIONAL_ID`, `DRIVING_LICENSE`, `PERMIT`, `TRAVEL_AUTHORIZATION`, and `OTHER`.
+  - Multi-layer upload security: configurable max upload size (`10 MB` default), extension whitelist (`.pdf`, `.jpg`, `.jpeg`, `.png`), magic-byte signature validation, Pillow structural image verification, randomized UUID filenames, and path-traversal protection.
+  - Private local storage (`PRIVATE_MEDIA_ROOT`, outside public `/media/`) streamed strictly via authenticated, ownership-verified `GET /api/documents/{id}/content/` with `X-Content-Type-Options: nosniff`.
+- **Screening & Case Management (`apps.screenings`)**:
+  - `Screening` model (`screenings` table) linking an authenticated user and an owned `Document`, with status tracking (`PENDING`, `QUEUED`, `PROCESSING`, `COMPLETED`, `FAILED`) and nullable `risk_score`.
+  - REST APIs for creating, listing, updating screenings and retrieving cases (`/api/screenings/`, `/api/cases/`).
+- **Audit Logging (`apps.audit`)**:
+  - Tracks `DOCUMENT_UPLOADED`, `DOCUMENT_DELETED`, `SCREENING_CREATED`, `SCREENING_STATUS_UPDATED`, and auth events with recursive secret redaction.
+- **React 19 + Vite Integration (`frontend/`)**:
+  - Connected `NewScreening`, `DocumentPreview`, `ScreeningHistory`, `CaseDetails`, and `Dashboard` to live Django APIs (`VITE_USE_MOCK_DOCS_SCREENINGS=false`) while keeping Phase 3+ analytics and AI modules on mock data (`VITE_USE_MOCK_DATA=true`).
+
+> Note: Actual OCR extraction, tampering detection, face verification, and AI risk scoring are scheduled for Phase 3+.
 
 ---
 
@@ -27,18 +39,21 @@ HackAThrone/
 ├── backend/                  # Django 5.2 + DRF + Simple JWT + MySQL API
 │   ├── config/               # Split settings (base, development, production) & URLs
 │   ├── apps/
-│   │   ├── accounts/         # Custom User model, JWT auth, profile, password flows
+│   │   ├── accounts/         # Custom User model, JWT auth, profile, password flows, email templates
 │   │   ├── audit/            # Extensible AuditLog model & sanitized logger
-│   │   └── core/             # Health check endpoint
+│   │   ├── core/             # Health check endpoint
+│   │   ├── documents/        # Document model, private storage, multi-layer validators, upload/stream APIs
+│   │   └── screenings/       # Screening model, screening & case management APIs
 │   ├── common/               # Standardized responses, exception handler, throttling, utils
-│   ├── tests/                # Automated API, CORS, DB, and audit tests
+│   ├── private_media/        # Private document storage root (gitignored)
+│   ├── tests/                # Automated API, security, CORS, DB, and audit tests
 │   ├── docs/API.md           # REST API contract documentation
 │   ├── .env.example          # Environment variable template
 │   └── requirements.txt
 └── frontend/                 # React 19 + Vite + Vanilla CSS application
     ├── src/
     │   ├── context/          # AuthContext, ScreeningContext, ThemeContext
-    │   ├── services/         # Axios instance, authService, and mock-data Phase 2+ services
+    │   ├── services/         # Axios instance, authService, documentService, screeningService, caseService
     │   ├── pages/            # Public, Auth, Dashboard, Screening, Analytics, Profile
     │   └── routes/           # AppRoutes & ProtectedRoute
     └── .env.example
@@ -49,8 +64,6 @@ HackAThrone/
 ## Quick Start (Windows PowerShell)
 
 ### 1. MySQL Database Setup
-
-Open MySQL CLI or MySQL Workbench and create the database:
 
 ```sql
 CREATE DATABASE verishield_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -66,7 +79,7 @@ pip install -r requirements.txt
 copy .env.example .env
 ```
 
-Edit `backend\.env` with your `SECRET_KEY` and MySQL credentials (`DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`).
+Edit `backend\.env` with your `SECRET_KEY`, MySQL credentials (`DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`), and optional SMTP settings.
 
 Run migrations, seed the optional demo officer, and start the server:
 
@@ -95,7 +108,7 @@ Open `http://localhost:5173`.
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe manage.py test tests
+.\.venv\Scripts\python.exe manage.py test tests -v 2
 ```
 
 ### Frontend Lint & Build
@@ -105,11 +118,3 @@ cd frontend
 npm run lint
 npm run build
 ```
-
----
-
-## Browser Token Storage & Security Trade-Offs
-
-- The React client currently stores the JWT `access` and `refresh` tokens in `sessionStorage` (and additionally `localStorage` when "Remember me" is checked) and sends `Authorization: Bearer <access>` headers via Axios.
-- **Trade-off:** Web storage keeps the integration stateless and compatible with cross-origin local development (`5173` → `8000`), but tokens stored in JS-accessible storage are readable if an XSS vulnerability exists.
-- **Mitigations applied:** Short-lived access tokens (30 min), refresh token rotation with server-side blacklisting (`BLACKLIST_AFTER_ROTATION = True`), logout token revocation, strict CORS allowlisting, and password/token redaction in audit logs. In production hardening, moving refresh tokens to `HttpOnly; Secure; SameSite=Lax` cookies is recommended.
