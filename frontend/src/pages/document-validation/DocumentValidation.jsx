@@ -83,7 +83,7 @@ export default function DocumentValidation() {
         </>
       }
     >
-      <ScreeningStepper currentStep={3} showSubTabs />
+      <ScreeningStepper currentStep={4} />
 
       {/* Top 3 Summary Cards */}
       <div className="vs-val__summary-strip">

@@ -64,7 +64,7 @@ export default function RiskAssessment() {
         </>
       }
     >
-      <ScreeningStepper currentStep={3} showSubTabs />
+      <ScreeningStepper currentStep={7} />
 
       <div className="vs-risk__grid">
         {/* Overall Risk Gauge */}

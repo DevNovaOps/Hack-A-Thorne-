@@ -79,7 +79,7 @@ export default function HowItWorks() {
               size="lg"
               onClick={() => handleOpenStep('/screening/new')}
             >
-              <span>Try the 7-Step Screening Flow</span>
+              <span>Try the 8-Step Screening Flow</span>
               <ArrowRight size={17} aria-hidden="true" />
             </Button>
           </div>

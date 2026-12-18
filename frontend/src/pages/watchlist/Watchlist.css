@@ -1,0 +1,82 @@
+.vs-watchlist__controls {
+  padding: 14px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.vs-watchlist__search {
+  flex: 1;
+  min-width: 240px;
+}
+
+.vs-watchlist__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+}
+
+.vs-watchlist-card {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vs-watchlist-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vs-watchlist-card__id {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.96rem;
+}
+
+.vs-watchlist-card__id svg {
+  color: var(--danger);
+}
+
+.vs-watchlist-card__doc {
+  font-size: 0.82rem;
+  color: var(--secondary-text);
+}
+
+.vs-watchlist-card__reason {
+  font-size: 0.85rem;
+  line-height: 1.5;
+  flex: 1;
+}
+
+.vs-watchlist-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.74rem;
+  color: var(--muted-text);
+}
+
+.vs-watchlist__empty {
+  grid-column: 1 / -1;
+  padding: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted-text);
+}
+
+.vs-watchlist__form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}

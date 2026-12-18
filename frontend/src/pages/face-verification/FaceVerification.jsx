@@ -135,7 +135,7 @@ export default function FaceVerification() {
         </Button>
       }
     >
-      <ScreeningStepper currentStep={3} showSubTabs />
+      <ScreeningStepper currentStep={6} />
 
       <div className="vs-face__grid">
         {/* Left Side-by-side Portrait Comparison */}

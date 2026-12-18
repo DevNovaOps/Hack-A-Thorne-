@@ -51,7 +51,7 @@ export default function TamperingDetection() {
         </Button>
       }
     >
-      <ScreeningStepper currentStep={3} showSubTabs />
+      <ScreeningStepper currentStep={5} />
 
       <div className="vs-tamper__grid">
         {/* Left Side-by-Side Comparison + Heatmap */}

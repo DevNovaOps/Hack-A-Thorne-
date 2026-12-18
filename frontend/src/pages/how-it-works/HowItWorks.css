@@ -8,10 +8,9 @@
 }
 
 .vs-hiw__pipeline {
-  display: flex;
-  align-items: stretch;
-  justify-content: center;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px 14px;
 }
 
 .vs-hiw__step-card {
@@ -88,9 +87,7 @@
 }
 
 .vs-hiw__chevron {
-  align-self: center;
-  color: var(--cyan);
-  flex-shrink: 0;
+  display: none;
 }
 
 .vs-hiw__cta-wrap {

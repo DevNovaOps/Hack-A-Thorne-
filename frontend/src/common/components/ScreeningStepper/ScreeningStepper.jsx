@@ -1,33 +1,19 @@
-import { Link, useLocation } from 'react-router-dom';
-import {
-  AlertTriangle,
-  Check,
-  Layers,
-  ScanText,
-  ShieldCheck,
-  UserCheck,
-} from 'lucide-react';
-import { SCREENING_SUB_TABS } from '../../scripts/navigation';
+import { Link } from 'react-router-dom';
+import { Check } from 'lucide-react';
 import './ScreeningStepper.css';
-
-const SUB_ICONS = {
-  ScanText,
-  ShieldCheck,
-  Layers,
-  UserCheck,
-  AlertTriangle,
-};
 
 const STEPS = [
   { num: 1, label: 'Upload', path: '/screening/new' },
   { num: 2, label: 'Preview', path: '/screening/preview' },
-  { num: 3, label: 'Analysis', path: '/screening/ocr' },
-  { num: 4, label: 'Officer review', path: '/screening/report' },
+  { num: 3, label: 'OCR Results', path: '/screening/ocr' },
+  { num: 4, label: 'Validation', path: '/screening/validation' },
+  { num: 5, label: 'Tampering', path: '/screening/tampering' },
+  { num: 6, label: 'Face Match', path: '/screening/face-verification' },
+  { num: 7, label: 'Risk Score', path: '/screening/risk-assessment' },
+  { num: 8, label: 'Report', path: '/screening/report' },
 ];
 
-export default function ScreeningStepper({ currentStep = 1, showSubTabs = false }) {
-  const { pathname } = useLocation();
-
+export default function ScreeningStepper({ currentStep = 1 }) {
   return (
     <div className="vs-stepper-wrap">
       <ol className="vs-stepper" aria-label="Screening progress">
@@ -39,9 +25,10 @@ export default function ScreeningStepper({ currentStep = 1, showSubTabs = false 
               <Link
                 to={step.path}
                 className={`vs-stepper__pill ${isCompleted ? 'is-completed' : ''} ${isActive ? 'is-active' : ''}`}
+                aria-current={isActive ? 'step' : undefined}
               >
                 <span className="vs-stepper__circle">
-                  {isCompleted ? <Check size={14} aria-hidden="true" /> : step.num}
+                  {isCompleted ? <Check size={13} aria-hidden="true" /> : step.num}
                 </span>
                 <span className="vs-stepper__label">
                   {step.num}. {step.label}
@@ -57,26 +44,6 @@ export default function ScreeningStepper({ currentStep = 1, showSubTabs = false 
           );
         })}
       </ol>
-
-      {showSubTabs && (
-        <nav className="vs-subtabs" aria-label="Analysis modules">
-          {SCREENING_SUB_TABS.map((tab) => {
-            const Icon = SUB_ICONS[tab.icon] || ScanText;
-            const active = pathname === tab.path;
-            return (
-              <Link
-                key={tab.id}
-                to={tab.path}
-                className={`vs-subtabs__link ${active ? 'is-active' : ''}`}
-                aria-current={active ? 'page' : undefined}
-              >
-                <Icon size={15} aria-hidden="true" />
-                <span>{tab.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-      )}
     </div>
   );
 }

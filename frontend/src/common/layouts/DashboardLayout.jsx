@@ -5,17 +5,14 @@ import {
   ChevronDown,
   Home,
   Menu,
-  ShieldAlert,
   User,
 } from 'lucide-react';
 import Sidebar from '../components/Sidebar/Sidebar';
 import SearchBar from '../components/SearchBar/SearchBar';
 import ThemeToggle from '../components/ThemeToggle/ThemeToggle';
-import Modal from '../components/Modal/Modal';
 import RiskBadge from '../components/RiskBadge/RiskBadge';
 import { useAuth } from '../../hooks/useAuth';
 import { useScreening } from '../../hooks/useScreening';
-import { WATCHLIST_ENTRIES } from '../../data/mockDocuments';
 import './DashboardLayout.css';
 
 export default function DashboardLayout({
@@ -36,7 +33,6 @@ export default function DashboardLayout({
   const [searchTerm, setSearchTerm] = useState('');
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [watchlistOpen, setWatchlistOpen] = useState(false);
 
   const searchInputRef = useRef(null);
   const searchWrapRef = useRef(null);
@@ -93,7 +89,6 @@ export default function DashboardLayout({
         onToggleCollapse={() => setCollapsed((p) => !p)}
         mobileOpen={mobileOpen}
         onCloseMobile={() => setMobileOpen(false)}
-        onOpenWatchlist={() => setWatchlistOpen(true)}
       />
 
       <div className="vs-dash-shell__main">
@@ -302,33 +297,6 @@ export default function DashboardLayout({
           {children}
         </main>
       </div>
-
-      {/* Functional Watchlist Modal */}
-      <Modal
-        isOpen={watchlistOpen}
-        onClose={() => setWatchlistOpen(false)}
-        title="Border Security Watchlist"
-        subtitle="Active identity alerts cross-checked automatically during document screening"
-        maxWidth="620px"
-      >
-        <div className="vs-watchlist-list">
-          {WATCHLIST_ENTRIES.map((entry) => (
-            <div key={entry.id} className="vs-watchlist-item">
-              <div className="vs-watchlist-item__head">
-                <span className="vs-watchlist-item__id">
-                  <ShieldAlert size={15} aria-hidden="true" />
-                  <strong>{entry.name}</strong> ({entry.documentNumber})
-                </span>
-                <RiskBadge level={entry.severity} />
-              </div>
-              <p>{entry.reason}</p>
-              <span className="vs-watchlist-item__meta">
-                Watchlist ID: {entry.id} • Flagged: {entry.flaggedAt}
-              </span>
-            </div>
-          ))}
-        </div>
-      </Modal>
     </div>
   );
 }

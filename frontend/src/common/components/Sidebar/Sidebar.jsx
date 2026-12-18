@@ -1,19 +1,26 @@
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
+  AlertTriangle,
   BarChart3,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
+  FileSearch,
   FolderSearch,
   History,
   Home,
+  Layers,
   LogOut,
   ScanLine,
+  ScanText,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   User,
+  UserCheck,
 } from 'lucide-react';
 import BrandLogo from '../BrandLogo/BrandLogo';
-import { SIDEBAR_NAV_ITEMS } from '../../scripts/navigation';
+import { SIDEBAR_SCREENING_MODULES, SIDEBAR_WORKSPACE_ITEMS } from '../../scripts/navigation';
 import { useAuth } from '../../../hooks/useAuth';
 import { useScreening } from '../../../hooks/useScreening';
 import './Sidebar.css';
@@ -21,6 +28,13 @@ import './Sidebar.css';
 const ICON_MAP = {
   Home,
   ScanLine,
+  FileSearch,
+  ScanText,
+  ShieldCheck,
+  Layers,
+  UserCheck,
+  AlertTriangle,
+  ClipboardCheck,
   History,
   FolderSearch,
   BarChart3,
@@ -28,7 +42,7 @@ const ICON_MAP = {
   Settings,
 };
 
-export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile, onOpenWatchlist }) {
+export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onCloseMobile }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { logout } = useAuth();
@@ -86,32 +100,11 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
         </div>
 
         <nav className="vs-sidebar__nav">
+          <div className="vs-sidebar__section-title">Workspace</div>
           <ul>
-            {SIDEBAR_NAV_ITEMS.map((item) => {
+            {SIDEBAR_WORKSPACE_ITEMS.map((item) => {
               const Icon = ICON_MAP[item.icon] || Home;
-
-              if (item.action === 'watchlist') {
-                return (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      className="vs-sidebar__item"
-                      onClick={() => {
-                        onOpenWatchlist?.();
-                        onCloseMobile?.();
-                      }}
-                    >
-                      <Icon size={18} className="vs-sidebar__icon" aria-hidden="true" />
-                      <span className="vs-sidebar__label">{item.label}</span>
-                    </button>
-                  </li>
-                );
-              }
-
-              const isScreeningChild =
-                item.id === 'new-screening' && pathname.startsWith('/screening');
-              const isCaseChild =
-                item.matchPrefix && pathname.startsWith(item.matchPrefix);
+              const isCaseChild = item.matchPrefix && pathname.startsWith(item.matchPrefix);
 
               return (
                 <li key={item.id}>
@@ -119,10 +112,32 @@ export default function Sidebar({ collapsed, onToggleCollapse, mobileOpen, onClo
                     to={item.path}
                     onClick={onCloseMobile}
                     className={({ isActive }) =>
-                      `vs-sidebar__item ${isActive || isScreeningChild || isCaseChild ? 'is-active' : ''}`
+                      `vs-sidebar__item ${isActive || isCaseChild ? 'is-active' : ''}`
                     }
                   >
                     <Icon size={18} className="vs-sidebar__icon" aria-hidden="true" />
+                    <span className="vs-sidebar__label">{item.label}</span>
+                  </NavLink>
+                </li>
+              );
+            })}
+          </ul>
+
+          <div className="vs-sidebar__section-title">Screening Modules</div>
+          <ul>
+            {SIDEBAR_SCREENING_MODULES.map((item) => {
+              const Icon = ICON_MAP[item.icon] || ScanLine;
+              return (
+                <li key={item.id}>
+                  <NavLink
+                    to={item.path}
+                    end
+                    onClick={onCloseMobile}
+                    className={({ isActive }) =>
+                      `vs-sidebar__item ${isActive ? 'is-active' : ''}`
+                    }
+                  >
+                    <Icon size={17} className="vs-sidebar__icon" aria-hidden="true" />
                     <span className="vs-sidebar__label">{item.label}</span>
                   </NavLink>
                 </li>

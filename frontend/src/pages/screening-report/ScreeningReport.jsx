@@ -173,7 +173,7 @@ export default function ScreeningReport() {
         </>
       }
     >
-      <ScreeningStepper currentStep={4} />
+      <ScreeningStepper currentStep={8} />
 
       <div className="vs-report__grid">
         {/* Left Screening Summary & Detailed Results */}

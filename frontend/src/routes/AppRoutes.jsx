@@ -22,6 +22,7 @@ const ScreeningReport = lazy(() => import('../pages/screening-report/ScreeningRe
 const ScreeningHistory = lazy(() => import('../pages/screening-history/ScreeningHistory.jsx'));
 const CaseDetails = lazy(() => import('../pages/case-details/CaseDetails.jsx'));
 const Analytics = lazy(() => import('../pages/analytics/Analytics.jsx'));
+const Watchlist = lazy(() => import('../pages/watchlist/Watchlist.jsx'));
 const Profile = lazy(() => import('../pages/profile/Profile.jsx'));
 
 export default function AppRoutes() {
@@ -39,7 +40,8 @@ export default function AppRoutes() {
         <Route path="/features" element={<Features />} />
         <Route path="/how-it-works" element={<HowItWorks />} />
         <Route path="/modules" element={<Modules />} />
-        <Route path="/login" element={<Login />} />
+        <Route path="/login" element={<Login key="signin" initialMode="signin" />} />
+        <Route path="/signup" element={<Login key="signup" initialMode="signup" />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
 
@@ -56,6 +58,7 @@ export default function AppRoutes() {
         <Route path="/history" element={<ProtectedRoute><ScreeningHistory /></ProtectedRoute>} />
         <Route path="/cases/:id" element={<ProtectedRoute><CaseDetails /></ProtectedRoute>} />
         <Route path="/analytics" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
+        <Route path="/watchlist" element={<ProtectedRoute><Watchlist /></ProtectedRoute>} />
         <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
 
         {/* Catch-all fallback */}

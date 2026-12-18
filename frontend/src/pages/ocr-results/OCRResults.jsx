@@ -71,7 +71,7 @@ export default function OCRResults() {
         </>
       }
     >
-      <ScreeningStepper currentStep={3} showSubTabs />
+      <ScreeningStepper currentStep={3} />
 
       <div className="vs-ocr__grid">
         {/* Left Document Regions + Raw Extracted Text */}

@@ -11,13 +11,13 @@ import { isValidEmail, validateStrongPassword } from '../../common/scripts/valid
 import { DEMO_LOGIN_HINT } from './Login.js';
 import './Login.css';
 
-export default function Login() {
+export default function Login({ initialMode = 'signin' }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { login, register, sessionExpired } = useAuth();
   const { addToast } = useScreening();
 
-  const [mode, setMode] = useState('signin'); // 'signin' | 'signup'
+  const [mode, setMode] = useState(initialMode); // 'signin' | 'signup'
   const [email, setEmail] = useState(DEMO_LOGIN_HINT.email);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);

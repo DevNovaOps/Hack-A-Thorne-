@@ -1,29 +1,27 @@
 .vs-stepper-wrap {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .vs-stepper {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 18px;
+  gap: 8px 6px;
+  padding: 12px 14px;
   border-radius: var(--radius-lg);
   background: var(--card-surface-gradient), var(--card-background);
   border: 1px solid var(--border-color);
   backdrop-filter: blur(20px) saturate(165%);
   -webkit-backdrop-filter: blur(20px) saturate(165%);
   box-shadow: var(--specular-edge), var(--card-shadow);
-  overflow-x: auto;
 }
 
 .vs-stepper__item {
   display: flex;
   align-items: center;
-  flex: 1;
-  min-width: fit-content;
+  flex: 1 0 auto;
 }
 
 .vs-stepper__item:last-child {
@@ -33,13 +31,13 @@
 .vs-stepper__pill {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 14px 6px 8px;
+  gap: 7px;
+  padding: 6px 11px 6px 7px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-color);
   background: var(--card-surface-alt);
   color: var(--secondary-text);
-  font-size: 0.84rem;
+  font-size: 0.78rem;
   font-weight: 600;
   white-space: nowrap;
   transition: all var(--duration-fast) var(--ease-standard);
@@ -52,12 +50,12 @@
 }
 
 .vs-stepper__circle {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 0.76rem;
+  font-size: 0.72rem;
   font-weight: 700;
   background: rgba(148, 163, 184, 0.16);
 }
@@ -92,65 +90,12 @@
 .vs-stepper__line {
   flex: 1;
   height: 2px;
-  min-width: 20px;
-  margin-inline: 10px;
+  min-width: 10px;
+  margin-inline: 5px;
   background: var(--border-color);
   border-radius: 999px;
 }
 
 .vs-stepper__line.is-completed {
   background: var(--success);
-}
-
-.vs-subtabs {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: var(--radius-md);
-  background: var(--card-surface-gradient), var(--card-background);
-  border: 1px solid var(--border-color);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  box-shadow: var(--specular-edge), var(--card-shadow);
-}
-
-.vs-subtabs__link {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 8px 14px;
-  border-radius: 9px;
-  font-size: 0.83rem;
-  font-weight: 600;
-  color: var(--secondary-text);
-  transition: all var(--duration-fast) var(--ease-standard);
-}
-
-.vs-subtabs__link:hover {
-  color: var(--primary-text);
-  background: var(--hover-overlay);
-}
-
-.vs-subtabs__link.is-active {
-  color: var(--cyan);
-  background: rgba(0, 217, 255, 0.1);
-}
-
-[data-theme='light'] .vs-subtabs__link.is-active {
-  color: var(--primary-blue);
-  background: rgba(7, 91, 238, 0.08);
-}
-
-.vs-subtabs__link.is-active::after {
-  content: '';
-  position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 2px;
-  height: 2px;
-  border-radius: 999px;
-  background: currentColor;
 }

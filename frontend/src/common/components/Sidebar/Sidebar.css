@@ -25,7 +25,8 @@
 }
 
 .vs-sidebar.is-collapsed .vs-brand__text,
-.vs-sidebar.is-collapsed .vs-sidebar__label {
+.vs-sidebar.is-collapsed .vs-sidebar__label,
+.vs-sidebar.is-collapsed .vs-sidebar__section-title {
   display: none;
 }
 
@@ -77,7 +78,20 @@
 .vs-sidebar__nav ul {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+}
+
+.vs-sidebar__section-title {
+  margin: 14px 10px 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted-text);
+}
+
+.vs-sidebar__section-title:first-child {
+  margin-top: 0;
 }
 
 .vs-sidebar__item {
