@@ -26,9 +26,7 @@ export async function uploadDocumentFile(file, { documentType = 'Passport', docu
   if (documentNumber) {
     formData.append('document_number', documentNumber);
   }
-  const res = await api.post('/documents/upload/', formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
+  const res = await api.post('/documents/upload/', formData);
   const doc = res?.data?.document || res?.document || res?.data || res;
   return normalizeBackendDocument(doc);
 }
