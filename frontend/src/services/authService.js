@@ -24,6 +24,31 @@ export async function loginOfficer({ email, password }) {
   return api.post('/auth/login/', { email, password });
 }
 
+export async function registerOfficer({ fullName, email, badgeNumber, password }) {
+  if (USE_MOCK_DATA) {
+    if (!fullName?.trim() || !email?.trim() || !password || password.length < 4) {
+      throw new Error('Please complete all required registration fields.');
+    }
+    return {
+      user: {
+        ...DEMO_OFFICER_PROFILE,
+        id: `OFF-${Date.now().toString().slice(-6)}`,
+        name: fullName.trim(),
+        email: email.trim(),
+        badgeNumber: badgeNumber?.trim() || DEMO_OFFICER_PROFILE.badgeNumber,
+      },
+      accessToken: 'demo-jwt-session-token',
+      isSimulated: true,
+    };
+  }
+  return api.post('/auth/register/', {
+    name: fullName.trim(),
+    email: email.trim(),
+    badge_number: badgeNumber?.trim() || '',
+    password,
+  });
+}
+
 export async function requestPasswordReset(email) {
   if (USE_MOCK_DATA) {
     return { ok: true, email, isSimulated: true };

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useEffect, useMemo, useState } from 'react';
-import { loginOfficer } from '../services/authService';
+import { loginOfficer, registerOfficer } from '../services/authService';
 
 export const AuthContext = createContext(null);
 
@@ -18,8 +18,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(loadSavedOfficer);
   const [sessionExpired, setSessionExpired] = useState(false);
 
-  const login = useCallback(async ({ email, password, remember = true }) => {
-    const response = await loginOfficer({ email, password });
+  const persistSession = useCallback((response, remember = true) => {
     setUser(response.user);
     setSessionExpired(false);
     try {
@@ -32,6 +31,22 @@ export function AuthProvider({ children }) {
     }
     return response.user;
   }, []);
+
+  const login = useCallback(
+    async ({ email, password, remember = true }) => {
+      const response = await loginOfficer({ email, password });
+      return persistSession(response, remember);
+    },
+    [persistSession]
+  );
+
+  const register = useCallback(
+    async ({ fullName, email, badgeNumber, password, remember = true }) => {
+      const response = await registerOfficer({ fullName, email, badgeNumber, password });
+      return persistSession(response, remember);
+    },
+    [persistSession]
+  );
 
   const logout = useCallback(() => {
     setUser(null);
@@ -72,10 +87,11 @@ export function AuthProvider({ children }) {
       isAuthenticated: Boolean(user),
       sessionExpired,
       login,
+      register,
       logout,
       updateOfficerProfile,
     }),
-    [user, sessionExpired, login, logout, updateOfficerProfile]
+    [user, sessionExpired, login, register, logout, updateOfficerProfile]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
