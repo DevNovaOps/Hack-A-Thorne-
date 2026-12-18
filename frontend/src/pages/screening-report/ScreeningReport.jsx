@@ -16,6 +16,7 @@ import PassportGraphic from '../../common/components/PassportGraphic/PassportGra
 import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import Button from '../../common/components/Button/Button';
 import Modal from '../../common/components/Modal/Modal';
+import { useAuth } from '../../hooks/useAuth';
 import { useScreening } from '../../hooks/useScreening';
 import { downloadJson, triggerPrintPdf } from '../../common/scripts/common';
 import { submitOfficerDecision } from '../../services/screeningService';
@@ -24,19 +25,31 @@ import './ScreeningReport.css';
 
 export default function ScreeningReport() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const {
     workflowData,
     uploadedFile,
     officerDecision,
+    saveDecisionDraft,
     recordOfficerDecision,
     addToast,
   } = useScreening();
 
+  const [trackedCaseId, setTrackedCaseId] = useState(workflowData.caseId);
   const [decision, setDecision] = useState(officerDecision.decision);
   const [notes, setNotes] = useState(officerDecision.notes);
   const [evidenceReviewed, setEvidenceReviewed] = useState(true);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [evidenceModalOpen, setEvidenceModalOpen] = useState(false);
+
+  if (workflowData.caseId !== trackedCaseId) {
+    setTrackedCaseId(workflowData.caseId);
+    setDecision(officerDecision.decision);
+    setNotes(officerDecision.notes);
+  }
+
+  const activeOfficerName = officerDecision.decidedBy || user?.name || 'Officer Tan';
 
   const getField = (key) =>
     workflowData.ocrFields.find((f) => f.key === key)?.value || '—';
@@ -72,6 +85,7 @@ export default function ScreeningReport() {
   ];
 
   const handleSaveDraft = () => {
+    saveDecisionDraft({ decision, notes });
     addToast({
       type: 'info',
       title: 'Draft Saved',
@@ -80,21 +94,32 @@ export default function ScreeningReport() {
   };
 
   const handleConfirmDecision = async () => {
-    await submitOfficerDecision(workflowData.caseId, { decision, notes });
-    recordOfficerDecision({ decision, notes });
-    setConfirmOpen(false);
-    addToast({
-      type: 'success',
-      title: 'Officer Decision Recorded',
-      message: `${workflowData.caseId} marked as "${decision}".`,
-    });
+    try {
+      setSubmitting(true);
+      await submitOfficerDecision(workflowData.caseId, { decision, notes });
+      recordOfficerDecision({ decision, notes });
+      setConfirmOpen(false);
+      addToast({
+        type: 'success',
+        title: 'Officer Decision Recorded',
+        message: `${workflowData.caseId} marked as "${decision}".`,
+      });
+    } catch (err) {
+      addToast({
+        type: 'error',
+        title: 'Submission Error',
+        message: err.message || 'Unable to record officer decision.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleDownloadJson = () => {
     const exportPayload = {
       caseId: workflowData.caseId,
       generatedAt: new Date().toISOString(),
-      simulatedDemoReport: true,
+      simulatedDemoReport: !workflowData.isCustomUpload,
       subject: {
         fullName: getField('fullName'),
         documentType: uploadedFile?.category || workflowData.documentType,
@@ -108,6 +133,7 @@ export default function ScreeningReport() {
       officerDecision: {
         decision,
         notes,
+        decidedBy: activeOfficerName,
         confirmed: officerDecision.confirmed,
       },
       moduleSummary: moduleRows,
@@ -289,7 +315,7 @@ export default function ScreeningReport() {
             </div>
             <div>
               <span>Decided By</span>
-              <strong>Officer Tan</strong>
+              <strong>{activeOfficerName}</strong>
             </div>
           </div>
 
@@ -336,8 +362,8 @@ export default function ScreeningReport() {
             <Button variant="secondary" onClick={() => setConfirmOpen(false)}>
               Cancel
             </Button>
-            <Button variant="primary" onClick={handleConfirmDecision}>
-              Confirm &amp; Record Decision
+            <Button variant="primary" onClick={handleConfirmDecision} disabled={submitting}>
+              {submitting ? 'Recording...' : 'Confirm & Record Decision'}
             </Button>
           </div>
         </div>
@@ -348,10 +374,35 @@ export default function ScreeningReport() {
         isOpen={evidenceModalOpen}
         onClose={() => setEvidenceModalOpen(false)}
         title={`Evidence Inspection — ${workflowData.caseId}`}
-        subtitle="Document scan and biometric comparison artifacts"
-        maxWidth="660px"
+        subtitle="Document scan, biometric portraits, and forensic checks"
+        maxWidth="700px"
       >
-        <PassportGraphic subject={workflowData} uploadedFile={uploadedFile} showOcrBoxes />
+        <div className="vs-evidence-modal">
+          <PassportGraphic subject={workflowData} uploadedFile={uploadedFile} showOcrBoxes />
+          <div className="vs-evidence-modal__summary">
+            <div className="vs-evidence-modal__portraits">
+              <div>
+                <span>Document Portrait</span>
+                <img src={workflowData.portraitUrl} alt="Document portrait" />
+              </div>
+              <div>
+                <span>Presented Portrait</span>
+                <img
+                  src={workflowData.liveCaptureUrl || workflowData.portraitUrl}
+                  alt="Presented portrait"
+                />
+              </div>
+            </div>
+            <div className="vs-evidence-modal__findings">
+              {workflowData.tamperingModules.map((mod) => (
+                <div key={mod.id} className="vs-evidence-modal__row">
+                  <span>{mod.label}</span>
+                  <RiskBadge level={mod.result} />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       </Modal>
     </DashboardLayout>
   );

@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -5,6 +6,7 @@ import {
   CheckCircle2,
   Crop,
   FileSearch,
+  FileText,
   Layers,
   Maximize2,
   RotateCcw,
@@ -19,18 +21,39 @@ import PassportGraphic from '../../common/components/PassportGraphic/PassportGra
 import Button from '../../common/components/Button/Button';
 import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import { useScreening } from '../../hooks/useScreening';
+import { formatFileSize } from '../../common/scripts/common';
+import { validateScreeningFile } from '../../common/scripts/validation';
 import { IMAGE_QUALITY_CHECKS } from './DocumentPreview.js';
 import './DocumentPreview.css';
 
 export default function DocumentPreview() {
   const navigate = useNavigate();
+  const pageInputRef = useRef(null);
   const {
     workflowData,
     uploadedFile,
     previewTransform,
     setPreviewTransform,
+    addDocumentPage,
     addToast,
   } = useScreening();
+
+  const [selectedPageIdx, setSelectedPageIdx] = useState(0);
+
+  const allPages = [
+    {
+      name: uploadedFile?.name || workflowData.fileName,
+      sizeLabel: uploadedFile?.sizeLabel || workflowData.fileSize,
+      previewUrl: uploadedFile?.previewUrl || null,
+      isImage: Boolean(uploadedFile?.isImage),
+      isPdf: Boolean(uploadedFile?.isPdf),
+    },
+    ...(uploadedFile?.extraPages || []),
+  ];
+
+  const currentPage = allPages[selectedPageIdx] || allPages[0];
+  const qualityScore = workflowData.qualityScore || 92;
+  const strokeOffset = Math.round(201 * (1 - qualityScore / 100));
 
   const adjustZoom = (delta) => {
     setPreviewTransform((prev) => ({
@@ -64,6 +87,36 @@ export default function DocumentPreview() {
     setPreviewTransform({ zoom: 100, rotation: 0, cropped: false });
   };
 
+  const handleAddPageFile = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const check = validateScreeningFile(file);
+    if (!check.valid) {
+      addToast({ type: 'error', title: 'Invalid Page File', message: check.error });
+      return;
+    }
+
+    const isImage = file.type.startsWith('image/');
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const previewUrl = URL.createObjectURL(file);
+
+    addDocumentPage({
+      name: file.name,
+      sizeLabel: formatFileSize(file.size),
+      type: file.type,
+      previewUrl,
+      isImage,
+      isPdf,
+    });
+    setSelectedPageIdx(allPages.length);
+    addToast({
+      type: 'success',
+      title: 'Page Added',
+      message: `${file.name} attached as Page ${allPages.length + 1}.`,
+    });
+    event.target.value = '';
+  };
+
   return (
     <DashboardLayout
       title="Document"
@@ -88,8 +141,10 @@ export default function DocumentPreview() {
             </div>
 
             <div className="vs-doc-preview__file-meta">
-              <span className="vs-file-pill">{uploadedFile?.name || workflowData.fileName}</span>
-              <span className="vs-page-pill">Page 1 of {workflowData.pages}</span>
+              <span className="vs-file-pill">{currentPage.name}</span>
+              <span className="vs-page-pill">
+                Page {selectedPageIdx + 1} of {allPages.length}
+              </span>
             </div>
           </div>
 
@@ -165,6 +220,7 @@ export default function DocumentPreview() {
             <PassportGraphic
               subject={workflowData}
               uploadedFile={uploadedFile}
+              activePage={selectedPageIdx > 0 ? currentPage : null}
               zoom={previewTransform.zoom}
               rotation={previewTransform.rotation}
               showCropHandles={previewTransform.cropped}
@@ -172,14 +228,35 @@ export default function DocumentPreview() {
           </div>
 
           <div className="vs-preview-thumbs">
-            <div className="vs-preview-thumb is-active">
-              <img src={workflowData.portraitUrl} alt="Page 1 preview" />
-              <span>Page 1</span>
-            </div>
+            {allPages.map((pg, idx) => (
+              <button
+                key={`${pg.name}-${idx}`}
+                type="button"
+                className={`vs-preview-thumb ${selectedPageIdx === idx ? 'is-active' : ''}`}
+                onClick={() => setSelectedPageIdx(idx)}
+              >
+                {pg.isImage && pg.previewUrl ? (
+                  <img src={pg.previewUrl} alt={`Page ${idx + 1} preview`} />
+                ) : pg.isPdf ? (
+                  <FileText size={24} aria-hidden="true" />
+                ) : (
+                  <img src={workflowData.portraitUrl} alt={`Page ${idx + 1} preview`} />
+                )}
+                <span>Page {idx + 1}</span>
+              </button>
+            ))}
+
+            <input
+              ref={pageInputRef}
+              type="file"
+              accept=".jpg,.jpeg,.png,.pdf"
+              className="sr-only"
+              onChange={handleAddPageFile}
+            />
             <button
               type="button"
               className="vs-preview-thumb vs-preview-thumb--add"
-              onClick={() => navigate('/screening/new')}
+              onClick={() => pageInputRef.current?.click()}
             >
               <span>+ Add Page</span>
             </button>
@@ -200,8 +277,12 @@ export default function DocumentPreview() {
 
             <dl className="vs-kv-list">
               <div>
+                <dt>Case Reference</dt>
+                <dd>{workflowData.caseId}</dd>
+              </div>
+              <div>
                 <dt>File name</dt>
-                <dd>{uploadedFile?.name || workflowData.fileName}</dd>
+                <dd>{currentPage.name}</dd>
               </div>
               <div>
                 <dt>Document type</dt>
@@ -210,8 +291,12 @@ export default function DocumentPreview() {
                 </dd>
               </div>
               <div>
+                <dt>Screening type</dt>
+                <dd>{workflowData.screeningType || 'Identity & Document Screening'}</dd>
+              </div>
+              <div>
                 <dt>Size</dt>
-                <dd>{uploadedFile?.sizeLabel || workflowData.fileSize}</dd>
+                <dd>{currentPage.sizeLabel}</dd>
               </div>
               <div>
                 <dt>Resolution</dt>
@@ -219,8 +304,14 @@ export default function DocumentPreview() {
               </div>
               <div>
                 <dt>Pages</dt>
-                <dd>{workflowData.pages}</dd>
+                <dd>{allPages.length}</dd>
               </div>
+              {workflowData.remarks && (
+                <div>
+                  <dt>Remarks</dt>
+                  <dd>{workflowData.remarks}</dd>
+                </div>
+              )}
             </dl>
           </section>
 
@@ -231,7 +322,7 @@ export default function DocumentPreview() {
             </div>
 
             <div className="vs-quality-row">
-              <div className="vs-quality-ring" aria-label="92 percent image quality">
+              <div className="vs-quality-ring" aria-label={`${qualityScore} percent image quality`}>
                 <svg viewBox="0 0 80 80">
                   <circle cx="40" cy="40" r="32" className="track" />
                   <circle
@@ -240,10 +331,10 @@ export default function DocumentPreview() {
                     r="32"
                     className="fill"
                     strokeDasharray="201"
-                    strokeDashoffset={201 * 0.08}
+                    strokeDashoffset={strokeOffset}
                   />
                 </svg>
-                <span>92%</span>
+                <span>{qualityScore}%</span>
               </div>
 
               <ul className="vs-quality-checks">

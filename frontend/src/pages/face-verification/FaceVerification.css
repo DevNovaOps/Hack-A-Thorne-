@@ -205,3 +205,18 @@
     transform: rotate(90deg);
   }
 }
+
+.vs-face__cam-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.vs-face__cam-video {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--border-color);
+  background: #000000;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}

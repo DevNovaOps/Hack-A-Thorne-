@@ -24,10 +24,16 @@ export function downloadJson(data, filename = 'verishield-report.json') {
 }
 
 export function exportCsv(rows, filename = 'verishield-export.csv') {
-  if (!Array.isArray(rows) || rows.length === 0) return;
+  if (!Array.isArray(rows) || rows.length === 0) return false;
   const headers = Object.keys(rows[0]);
+  const serializeCell = (val) => {
+    if (val == null) return '';
+    if (Array.isArray(val)) return `${val.length} item(s)`;
+    if (typeof val === 'object') return JSON.stringify(val);
+    return String(val);
+  };
   const escape = (val) => {
-    const str = String(val ?? '').replace(/"/g, '""');
+    const str = serializeCell(val).replace(/"/g, '""');
     return /[",\n]/.test(str) ? `"${str}"` : str;
   };
   const csv = [
@@ -43,6 +49,7 @@ export function exportCsv(rows, filename = 'verishield-export.csv') {
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
+  return true;
 }
 
 export function triggerPrintPdf() {

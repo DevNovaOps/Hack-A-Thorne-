@@ -24,13 +24,13 @@ export default function Login() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Officer sign up fields
-  const [reqName, setReqName] = useState('');
-  const [reqEmail, setReqEmail] = useState('');
-  const [reqBadgeId, setReqBadgeId] = useState('');
-  const [reqPassword, setReqPassword] = useState('');
-  const [reqConfirmPassword, setReqConfirmPassword] = useState('');
-  const [showReqPassword, setShowReqPassword] = useState(false);
+  // Officer sign-up fields
+  const [signUpName, setSignUpName] = useState('');
+  const [signUpEmail, setSignUpEmail] = useState('');
+  const [signUpBadgeId, setSignUpBadgeId] = useState('');
+  const [signUpPassword, setSignUpPassword] = useState('');
+  const [signUpConfirmPassword, setSignUpConfirmPassword] = useState('');
+  const [showSignUpPassword, setShowSignUpPassword] = useState(false);
 
   const nextRoute = searchParams.get('next') || '/dashboard';
 
@@ -42,7 +42,7 @@ export default function Login() {
       return;
     }
     if (!password || password.length < 4) {
-      setError('Please enter your password (minimum 4 characters for demo mode).');
+      setError('Please enter your password (minimum 4 characters).');
       return;
     }
 
@@ -65,23 +65,23 @@ export default function Login() {
   const handleSignUpSubmit = async (event) => {
     event.preventDefault();
     setError('');
-    if (!reqName.trim()) {
+    if (!signUpName.trim()) {
       setError('Please enter your full official name.');
       return;
     }
-    if (!isValidEmail(reqEmail)) {
+    if (!isValidEmail(signUpEmail)) {
       setError('Please enter your official agency email address.');
       return;
     }
-    if (!reqBadgeId.trim()) {
-      setError('Please enter your agency badge or supervisor reference ID.');
+    if (!signUpBadgeId.trim()) {
+      setError('Please enter your agency badge or reference ID.');
       return;
     }
-    if (!reqPassword || reqPassword.length < 4) {
-      setError('Please create a password (minimum 4 characters for demo mode).');
+    if (!signUpPassword || signUpPassword.length < 4) {
+      setError('Please create a password (minimum 4 characters).');
       return;
     }
-    if (reqPassword !== reqConfirmPassword) {
+    if (signUpPassword !== signUpConfirmPassword) {
       setError('Passwords do not match.');
       return;
     }
@@ -89,16 +89,16 @@ export default function Login() {
     try {
       setSubmitting(true);
       await register({
-        fullName: reqName,
-        email: reqEmail,
-        badgeNumber: reqBadgeId,
-        password: reqPassword,
+        fullName: signUpName,
+        email: signUpEmail,
+        badgeNumber: signUpBadgeId,
+        password: signUpPassword,
         remember: true,
       });
       addToast({
         type: 'success',
         title: 'Account Created',
-        message: 'Welcome to VeriShield AI Officer Workspace.',
+        message: 'Your officer account is ready. Welcome to VeriShield AI.',
       });
       navigate(nextRoute, { replace: true });
     } catch (err) {
@@ -211,15 +211,15 @@ export default function Login() {
           </Button>
 
           <p className="vs-auth-footnote">
-            Already have an account? Sign in above, or switch to Sign Up to create one.
+            Demo officer: <strong>{DEMO_LOGIN_HINT.email}</strong> (any 4+ char password) or create a new account in Sign Up.
           </p>
         </form>
       ) : (
         <form onSubmit={handleSignUpSubmit} className="vs-auth-form" noValidate>
           <Input
             label="Officer Full Name"
-            value={reqName}
-            onChange={(e) => setReqName(e.target.value)}
+            value={signUpName}
+            onChange={(e) => setSignUpName(e.target.value)}
             placeholder="e.g., Inspector Kavita Nair"
             autoComplete="name"
             required
@@ -228,17 +228,17 @@ export default function Login() {
           <Input
             label="Official Agency Email"
             type="email"
-            value={reqEmail}
-            onChange={(e) => setReqEmail(e.target.value)}
+            value={signUpEmail}
+            onChange={(e) => setSignUpEmail(e.target.value)}
             placeholder="name@border-agency.gov"
             autoComplete="email"
             required
           />
 
           <Input
-            label="Badge / Supervisor Reference ID"
-            value={reqBadgeId}
-            onChange={(e) => setReqBadgeId(e.target.value)}
+            label="Badge / Officer ID"
+            value={signUpBadgeId}
+            onChange={(e) => setSignUpBadgeId(e.target.value)}
             placeholder="e.g., VS-SUP-9042"
             required
           />
@@ -246,9 +246,9 @@ export default function Login() {
           <div className="vs-password-field">
             <Input
               label="Password"
-              type={showReqPassword ? 'text' : 'password'}
-              value={reqPassword}
-              onChange={(e) => setReqPassword(e.target.value)}
+              type={showSignUpPassword ? 'text' : 'password'}
+              value={signUpPassword}
+              onChange={(e) => setSignUpPassword(e.target.value)}
               placeholder="Create password (min 4 characters)"
               autoComplete="new-password"
               required
@@ -256,18 +256,18 @@ export default function Login() {
             <button
               type="button"
               className="vs-password-toggle"
-              onClick={() => setShowReqPassword((p) => !p)}
-              aria-label={showReqPassword ? 'Hide password' : 'Show password'}
+              onClick={() => setShowSignUpPassword((p) => !p)}
+              aria-label={showSignUpPassword ? 'Hide password' : 'Show password'}
             >
-              {showReqPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              {showSignUpPassword ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </div>
 
           <Input
             label="Confirm Password"
-            type={showReqPassword ? 'text' : 'password'}
-            value={reqConfirmPassword}
-            onChange={(e) => setReqConfirmPassword(e.target.value)}
+            type={showSignUpPassword ? 'text' : 'password'}
+            value={signUpConfirmPassword}
+            onChange={(e) => setSignUpConfirmPassword(e.target.value)}
             placeholder="Re-enter password"
             autoComplete="new-password"
             required
@@ -279,7 +279,7 @@ export default function Login() {
           </Button>
 
           <p className="vs-auth-footnote">
-            Create an officer account to access the VeriShield AI screening workspace.
+            Create an officer account to sign in immediately and save your credentials.
           </p>
         </form>
       )}

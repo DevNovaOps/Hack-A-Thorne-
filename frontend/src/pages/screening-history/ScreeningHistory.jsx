@@ -26,6 +26,12 @@ import {
 } from './ScreeningHistory.js';
 import './ScreeningHistory.css';
 
+function getCaseTimestampMs(record) {
+  if (typeof record.createdTimestamp === 'number') return record.createdTimestamp;
+  const parsed = Date.parse(String(record.screenedAt || '').replace(',', ''));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 export default function ScreeningHistory() {
   const navigate = useNavigate();
   const { cases, addToast } = useScreening();
@@ -34,11 +40,16 @@ export default function ScreeningHistory() {
   const [statusFilter, setStatusFilter] = useState('All');
   const [riskFilter, setRiskFilter] = useState('All');
   const [docFilter, setDocFilter] = useState('All');
-  const [dateFilter, setDateFilter] = useState('30d');
+  const [dateFilter, setDateFilter] = useState('all');
   const [sortKey, setSortKey] = useState('screenedAt');
   const [sortDir, setSortDir] = useState('desc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(5);
+
+  const latestCaseTimeMs = useMemo(() => {
+    if (!cases.length) return 0;
+    return Math.max(...cases.map(getCaseTimestampMs));
+  }, [cases]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -51,14 +62,25 @@ export default function ScreeningHistory() {
         c.id.toLowerCase().includes(q) ||
         c.subjectName.toLowerCase().includes(q) ||
         c.documentNumber.toLowerCase().includes(q);
-      return okStatus && okRisk && okDoc && okQ;
+
+      let okDate = true;
+      if (dateFilter !== 'all' && latestCaseTimeMs > 0) {
+        const ts = getCaseTimestampMs(c);
+        const maxDays = dateFilter === '7d' ? 7 : 30;
+        okDate = latestCaseTimeMs - ts <= maxDays * 24 * 60 * 60 * 1000;
+      }
+
+      return okStatus && okRisk && okDoc && okQ && okDate;
     });
 
     return [...list].sort((a, b) => {
       const factor = sortDir === 'asc' ? 1 : -1;
+      if (sortKey === 'screenedAt') {
+        return (getCaseTimestampMs(a) - getCaseTimestampMs(b)) * factor;
+      }
       return String(a[sortKey] || '').localeCompare(String(b[sortKey] || '')) * factor;
     });
-  }, [cases, query, statusFilter, riskFilter, docFilter, sortKey, sortDir]);
+  }, [cases, query, statusFilter, riskFilter, docFilter, dateFilter, latestCaseTimeMs, sortKey, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -78,9 +100,30 @@ export default function ScreeningHistory() {
     setStatusFilter('All');
     setRiskFilter('All');
     setDocFilter('All');
-    setDateFilter('30d');
+    setDateFilter('all');
     setPage(1);
     addToast({ type: 'info', title: 'Filters Reset', message: 'Showing all screening records.' });
+  };
+
+  const handleExportCsv = () => {
+    if (filtered.length === 0) {
+      addToast({ type: 'info', title: 'Nothing to Export', message: 'No rows match the active filter.' });
+      return;
+    }
+    const flatRows = filtered.map((c) => ({
+      caseId: c.id,
+      subjectName: c.subjectName,
+      documentNumber: c.documentNumber,
+      documentType: c.documentType,
+      nationality: c.nationality,
+      screenedAt: c.screenedAt,
+      riskScore: c.riskScore,
+      riskLevel: c.riskLevel,
+      status: c.status,
+      decision: c.decision,
+      officer: c.officer,
+    }));
+    exportCsv(flatRows, 'verishield-screening-history.csv');
   };
 
   const columns = [
@@ -162,7 +205,7 @@ export default function ScreeningHistory() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => exportCsv(filtered, 'verishield-screening-history.csv')}
+            onClick={handleExportCsv}
           >
             <FileSpreadsheet size={14} aria-hidden="true" />
             <span>Export CSV</span>
@@ -177,7 +220,7 @@ export default function ScreeningHistory() {
           </Button>
           <Button variant="secondary" size="sm" onClick={handleResetFilters}>
             <RefreshCw size={14} aria-hidden="true" />
-            <span>Refresh</span>
+            <span>Reset Filters</span>
           </Button>
         </>
       }
@@ -189,11 +232,14 @@ export default function ScreeningHistory() {
           <select
             className="vs-select"
             value={dateFilter}
-            onChange={(e) => setDateFilter(e.target.value)}
+            onChange={(e) => {
+              setDateFilter(e.target.value);
+              setPage(1);
+            }}
           >
+            <option value="all">All Time</option>
             <option value="30d">Last 30 Days</option>
             <option value="7d">Last 7 Days</option>
-            <option value="all">All Time</option>
           </select>
         </label>
 

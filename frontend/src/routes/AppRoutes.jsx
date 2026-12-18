@@ -34,7 +34,7 @@ export default function AppRoutes() {
       }
     >
       <Routes>
-        {/* Public & Auth Routes (No public registration) */}
+        {/* Public & Auth Routes */}
         <Route path="/" element={<LandingPage />} />
         <Route path="/features" element={<Features />} />
         <Route path="/how-it-works" element={<HowItWorks />} />

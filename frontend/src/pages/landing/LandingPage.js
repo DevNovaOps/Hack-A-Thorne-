@@ -39,7 +39,7 @@ export const LANDING_WORKFLOW_STEPS = [
 
 export const LANDING_PLATFORM_MODULES = [
   { title: 'Officer Command Dashboard', route: '/dashboard', desc: 'Real-time KPI metrics, screening activity trends, and active case queue.' },
-  { title: '8-Step AI Screening Pipeline', route: '/screening/new', desc: 'Seamless state-preserved workflow from upload to final screening report.' },
+  { title: '7-Step AI Screening Pipeline', route: '/screening/new', desc: 'Seamless state-preserved workflow from upload to final screening report.' },
   { title: 'Screening History & Case Files', route: '/history', desc: 'Filterable audit logs, evidence gallery, officer notes, and case timeline.' },
   { title: 'Reports & Risk Analytics', route: '/analytics', desc: 'Interactive Recharts breakdowns of risk signals and document anomalies.' },
 ];

@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   ClipboardCheck,
@@ -33,9 +33,19 @@ const FEATURE_ICONS = {
 
 export default function LandingPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { isAuthenticated } = useAuth();
   const videoRef = useRef(null);
   const [videoPaused, setVideoPaused] = useState(false);
+
+  useEffect(() => {
+    if (location.hash) {
+      const target = document.getElementById(location.hash.slice(1));
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }
+  }, [location.hash]);
 
   const videoSrc = '/assets/videos/homepage-background.mp4';
   const posterSrc = '/assets/images/homepage-video-poster.jpg';
@@ -235,7 +245,7 @@ export default function LandingPage() {
                   key={mod.title}
                   type="button"
                   className="vs-card vs-landing__module-card"
-                  onClick={() => navigate(isAuthenticated ? mod.route : `/login?next=${mod.route}`)}
+                  onClick={() => navigate(isAuthenticated ? mod.route : `/login?next=${encodeURIComponent(mod.route)}`)}
                 >
                   <div>
                     <h3>{mod.title}</h3>

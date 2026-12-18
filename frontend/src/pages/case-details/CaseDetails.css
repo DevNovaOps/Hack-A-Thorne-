@@ -228,6 +228,21 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  transition: border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+}
+
+.vs-case__evidence-card:hover {
+  border-color: var(--primary-blue);
+  transform: translateY(-2px);
+}
+
+.vs-case__evidence-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .vs-case__evidence-thumb {

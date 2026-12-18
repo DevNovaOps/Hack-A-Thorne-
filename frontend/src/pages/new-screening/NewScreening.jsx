@@ -17,11 +17,12 @@ import {
 import DashboardLayout from '../../common/layouts/DashboardLayout';
 import ScreeningStepper from '../../common/components/ScreeningStepper/ScreeningStepper';
 import Button from '../../common/components/Button/Button';
-import { DOCUMENT_CATEGORIES } from '../../data/mockScreenings';
+import { DOCUMENT_CATEGORIES, INITIAL_WORKFLOW_SUBJECTS } from '../../data/mockScreenings';
 import { validateScreeningFile } from '../../common/scripts/validation';
 import { formatFileSize } from '../../common/scripts/common';
 import { useScreening } from '../../hooks/useScreening';
 import { uploadDocumentFile } from '../../services/documentService';
+import { startDocumentScreening } from '../../services/screeningService';
 import { SCREENING_TYPES, UPLOAD_GUIDELINES } from './NewScreening.js';
 import './NewScreening.css';
 
@@ -33,6 +34,23 @@ const CATEGORY_ICONS = {
   FileCheck2,
 };
 
+function readImageResolution(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth || 0;
+      const h = img.naturalHeight || 0;
+      const quality = w >= 1200 ? 96 : w >= 720 ? 90 : 82;
+      resolve({
+        resolution: w && h ? `${w} x ${h} px` : 'Standard Capture',
+        qualityScore: quality,
+      });
+    };
+    img.onerror = () => resolve({ resolution: 'Standard Capture', qualityScore: 90 });
+    img.src = url;
+  });
+}
+
 export default function NewScreening() {
   const navigate = useNavigate();
   const fileInputRef = useRef(null);
@@ -41,15 +59,30 @@ export default function NewScreening() {
     uploadedFile,
     setUploadedFile,
     selectWorkflowPreset,
+    startCustomScreening,
+    updateScreeningMetadata,
     addToast,
   } = useScreening();
 
   const [dragActive, setDragActive] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(100);
+  const [uploadProgress, setUploadProgress] = useState(uploadedFile ? 100 : 0);
   const [fileError, setFileError] = useState('');
-  const [screeningType, setScreeningType] = useState(SCREENING_TYPES[0]);
+  const [screeningType, setScreeningType] = useState(
+    uploadedFile?.screeningType || SCREENING_TYPES[0]
+  );
   const [caseRef, setCaseRef] = useState(uploadedFile?.caseRef || '');
+  const [userEditedCaseRef, setUserEditedCaseRef] = useState(false);
   const [remarks, setRemarks] = useState(uploadedFile?.remarks || '');
+  const [continuing, setContinuing] = useState(false);
+
+  const handleSelectPreset = (presetKey) => {
+    setFileError('');
+    setUploadProgress(100);
+    selectWorkflowPreset(presetKey, null);
+    setCaseRef(INITIAL_WORKFLOW_SUBJECTS[presetKey]?.caseId || '');
+    setUserEditedCaseRef(false);
+    setRemarks('');
+  };
 
   const processSelectedFile = async (file) => {
     setFileError('');
@@ -62,27 +95,52 @@ export default function NewScreening() {
 
     setUploadProgress(25);
     const isImage = file.type.startsWith('image/');
-    const previewUrl = isImage ? URL.createObjectURL(file) : null;
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const previewUrl = URL.createObjectURL(file);
 
-    await uploadDocumentFile(file);
-    setUploadProgress(100);
+    const imageMeta = isImage
+      ? await readImageResolution(previewUrl)
+      : { resolution: 'PDF Vector / Embedded Scan', qualityScore: 94 };
 
-    setUploadedFile({
-      name: file.name,
-      sizeLabel: formatFileSize(file.size),
-      type: file.type,
-      previewUrl,
-      isImage,
-      category: uploadedFile?.category || 'Passport',
-      caseRef: caseRef || uploadedFile?.caseRef,
-      remarks,
-    });
+    try {
+      await uploadDocumentFile(file);
+      setUploadProgress(100);
 
-    addToast({
-      type: 'success',
-      title: 'Document Ready',
-      message: `${file.name} (${formatFileSize(file.size)}) validated and staged.`,
-    });
+      const fileMeta = {
+        name: file.name,
+        sizeLabel: formatFileSize(file.size),
+        type: file.type || (isPdf ? 'application/pdf' : 'image/jpeg'),
+        previewUrl,
+        isImage,
+        isPdf,
+        isCustomFile: true,
+        resolution: imageMeta.resolution,
+        qualityScore: imageMeta.qualityScore,
+        category: uploadedFile?.category || 'Passport',
+        caseRef: '',
+        screeningType,
+        remarks,
+        extraPages: [],
+      };
+
+      const customCaseId = startCustomScreening({
+        fileMeta,
+        screeningType,
+        caseRef: userEditedCaseRef ? caseRef : '',
+        remarks,
+      });
+      setCaseRef(customCaseId);
+      setUserEditedCaseRef(false);
+
+      addToast({
+        type: 'success',
+        title: 'Document Ready',
+        message: `${file.name} (${formatFileSize(file.size)}) staged under case ${customCaseId}.`,
+      });
+    } catch (err) {
+      setUploadProgress(0);
+      setFileError(err.message || 'Unable to stage document upload.');
+    }
   };
 
   const handleCategoryChange = (category) => {
@@ -105,19 +163,34 @@ export default function NewScreening() {
     setUploadedFile(null);
     setUploadProgress(0);
     setFileError('');
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
   };
 
-  const handleContinue = () => {
+  const handleContinue = async () => {
     if (!uploadedFile) {
       setFileError('Please select a document or choose a demo sample before continuing.');
       return;
     }
-    setUploadedFile((prev) => ({
-      ...prev,
-      caseRef: caseRef || prev.caseRef,
-      remarks,
-    }));
-    navigate('/screening/preview');
+
+    try {
+      setContinuing(true);
+      await startDocumentScreening({
+        presetKey: activeSubjectKey === 'custom' ? null : activeSubjectKey,
+        fileName: uploadedFile.name,
+        category: uploadedFile.category,
+        caseRef,
+        screeningType,
+        remarks,
+      });
+      updateScreeningMetadata({ caseRef, screeningType, remarks });
+      navigate('/screening/preview');
+    } catch (err) {
+      setFileError(err.message || 'Failed to start screening session.');
+    } finally {
+      setContinuing(false);
+    }
   };
 
   return (
@@ -146,14 +219,14 @@ export default function NewScreening() {
               <button
                 type="button"
                 className={`vs-chip ${activeSubjectKey === 'emily' ? 'is-active' : ''}`}
-                onClick={() => selectWorkflowPreset('emily')}
+                onClick={() => handleSelectPreset('emily')}
               >
                 Sample: Emily Carter (Low Risk)
               </button>
               <button
                 type="button"
                 className={`vs-chip ${activeSubjectKey === 'rahman' ? 'is-active' : ''}`}
-                onClick={() => selectWorkflowPreset('rahman')}
+                onClick={() => handleSelectPreset('rahman')}
               >
                 Sample: Rahman Idris (Flagged)
               </button>
@@ -287,7 +360,10 @@ export default function NewScreening() {
                   type="text"
                   className="vs-field__input"
                   value={caseRef}
-                  onChange={(e) => setCaseRef(e.target.value)}
+                  onChange={(e) => {
+                    setCaseRef(e.target.value);
+                    setUserEditedCaseRef(true);
+                  }}
                   placeholder="e.g., CS-2025-0142"
                 />
               </label>
@@ -324,8 +400,8 @@ export default function NewScreening() {
             <Button variant="secondary" onClick={() => navigate('/dashboard')}>
               Cancel
             </Button>
-            <Button variant="primary" size="lg" onClick={handleContinue}>
-              <span>Continue to Preview</span>
+            <Button variant="primary" size="lg" onClick={handleContinue} disabled={continuing}>
+              <span>{continuing ? 'Initializing...' : 'Continue to Preview'}</span>
               <ArrowRight size={17} aria-hidden="true" />
             </Button>
           </div>
