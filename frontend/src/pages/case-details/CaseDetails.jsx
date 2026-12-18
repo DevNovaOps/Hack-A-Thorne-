@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -19,6 +19,7 @@ import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import Button from '../../common/components/Button/Button';
 import Modal from '../../common/components/Modal/Modal';
 import { useScreening } from '../../hooks/useScreening';
+import { fetchCaseById } from '../../services/caseService';
 import { downloadJson, triggerPrintPdf } from '../../common/scripts/common';
 import { CASE_TABS } from './CaseDetails.js';
 import './CaseDetails.css';
@@ -27,10 +28,27 @@ export default function CaseDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { cases, addCaseNote, addToast } = useScreening();
+  const [fetchedCase, setFetchedCase] = useState(null);
 
-  const activeCase = id
-    ? cases.find((c) => c.id === id || c.shortId === id) || null
+  const localMatch = id
+    ? cases.find((c) => c.id === id || c.backendId === id || c.shortId === id) || null
     : cases[0];
+  const activeCase = localMatch || fetchedCase;
+
+  useEffect(() => {
+    if (!id || localMatch) return;
+    let cancelled = false;
+    fetchCaseById(id)
+      .then((item) => {
+        if (!cancelled && item) setFetchedCase(item);
+      })
+      .catch(() => {
+        // Case remains null -> renders Not Found UI
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [id, localMatch]);
 
   const [activeTab, setActiveTab] = useState('overview');
   const [noteOpen, setNoteOpen] = useState(false);
