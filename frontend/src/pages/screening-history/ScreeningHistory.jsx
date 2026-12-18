@@ -186,9 +186,11 @@ export default function ScreeningHistory() {
     },
   ];
 
-  const clearedCount = cases.filter((c) => c.status === 'Cleared').length;
-  const flaggedCount = cases.filter((c) => c.status === 'Flagged').length;
-  const highRiskCount = cases.filter((c) => c.riskLevel === 'High').length;
+  const completedCount = cases.filter((c) => c.status === 'Completed' || c.status === 'Cleared').length;
+  const pendingCount = cases.filter(
+    (c) => c.status === 'Pending' || c.status === 'Queued' || c.status === 'Processing' || c.status === 'Flagged'
+  ).length;
+  const failedCount = cases.filter((c) => c.status === 'Failed' || c.riskLevel === 'High').length;
 
   return (
     <DashboardLayout
@@ -306,10 +308,10 @@ export default function ScreeningHistory() {
 
       {/* Summary KPIs */}
       <section className="vs-kpi-grid">
-        <StatCard label="Total Records" value={cases.length} trend="Active workspace queue" tone="blue" icon={ScanText} />
-        <StatCard label="Cleared" value={clearedCount} trend="Approved entries" tone="green" icon={CheckCircle2} />
-        <StatCard label="Flagged (Review)" value={flaggedCount} trend="Secondary review" tone="amber" icon={AlertTriangle} />
-        <StatCard label="High Risk" value={highRiskCount} trend="Escalated cases" tone="danger" icon={Flag} />
+        <StatCard label="Total Records" value={cases.length} trend="MySQL screening cases" tone="blue" icon={ScanText} />
+        <StatCard label="Completed" value={completedCount} trend="OCR & validation done" tone="green" icon={CheckCircle2} />
+        <StatCard label="Pending / Review" value={pendingCount} trend="In pipeline" tone="amber" icon={AlertTriangle} />
+        <StatCard label="Failed / High Risk" value={failedCount} trend="Requires attention" tone="danger" icon={Flag} />
       </section>
 
       {/* Data Table + Pagination */}
