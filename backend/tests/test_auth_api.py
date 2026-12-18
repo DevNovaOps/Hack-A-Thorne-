@@ -63,6 +63,15 @@ class AuthenticationAPITests(APITestCase):
         self.assertEqual(res_weak.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertFalse(res_weak.data['success'])
 
+        no_upper_special = {
+            **self.valid_payload,
+            'password': 'lowercase12345',
+            'confirm_password': 'lowercase12345',
+        }
+        res_complexity = self.client.post(self.register_url, no_upper_special, format='json')
+        self.assertEqual(res_complexity.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(res_complexity.data['success'])
+
         mismatch = {**self.valid_payload, 'confirm_password': 'DifferentPassword#2026'}
         res_mismatch = self.client.post(self.register_url, mismatch, format='json')
         self.assertEqual(res_mismatch.status_code, status.HTTP_400_BAD_REQUEST)

@@ -4,7 +4,8 @@ import { KeyRound } from 'lucide-react';
 import AuthLayout from '../../common/layouts/AuthLayout';
 import Input from '../../common/components/Input/Input';
 import Button from '../../common/components/Button/Button';
-import { getPasswordStrength } from '../../common/scripts/validation';
+import PasswordStrengthMeter from '../../common/components/PasswordStrengthMeter/PasswordStrengthMeter';
+import { validateStrongPassword } from '../../common/scripts/validation';
 import { resetOfficerPassword } from '../../services/authService';
 import { useScreening } from '../../hooks/useScreening';
 import { PASSWORD_RULES_HINT } from './ResetPassword.js';
@@ -23,8 +24,6 @@ export default function ResetPassword() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  const strength = getPasswordStrength(password);
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
@@ -32,8 +31,9 @@ export default function ResetPassword() {
       setError('Missing or invalid password reset link parameters. Please request a new reset link.');
       return;
     }
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters long.');
+    const passwordError = validateStrongPassword(password);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (password !== confirm) {
@@ -80,21 +80,7 @@ export default function ResetPassword() {
           required
         />
 
-        {password && (
-          <div className="vs-strength">
-            <div className="vs-strength__bars">
-              {[1, 2, 3, 4].map((step) => (
-                <span
-                  key={step}
-                  style={{
-                    background: step <= strength.level ? strength.color : 'var(--border-subtle)',
-                  }}
-                />
-              ))}
-            </div>
-            <span style={{ color: strength.color }}>{strength.label}</span>
-          </div>
-        )}
+        <PasswordStrengthMeter password={password} />
 
         <Input
           label="Confirm Password"

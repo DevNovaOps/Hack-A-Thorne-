@@ -6,7 +6,8 @@ import Input from '../../common/components/Input/Input';
 import Button from '../../common/components/Button/Button';
 import { useAuth } from '../../hooks/useAuth';
 import { useScreening } from '../../hooks/useScreening';
-import { isValidEmail } from '../../common/scripts/validation';
+import PasswordStrengthMeter from '../../common/components/PasswordStrengthMeter/PasswordStrengthMeter';
+import { isValidEmail, validateStrongPassword } from '../../common/scripts/validation';
 import { DEMO_LOGIN_HINT } from './Login.js';
 import './Login.css';
 
@@ -77,8 +78,9 @@ export default function Login() {
       setError('Please enter your agency badge or reference ID.');
       return;
     }
-    if (!signUpPassword || signUpPassword.length < 8) {
-      setError('Password must be at least 8 characters long.');
+    const passwordError = validateStrongPassword(signUpPassword);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (signUpPassword !== signUpConfirmPassword) {
@@ -263,6 +265,8 @@ export default function Login() {
               {showSignUpPassword ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </div>
+
+          <PasswordStrengthMeter password={signUpPassword} />
 
           <Input
             label="Confirm Password"
