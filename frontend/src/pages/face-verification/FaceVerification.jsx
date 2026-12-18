@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -15,6 +15,7 @@ import DashboardLayout from '../../common/layouts/DashboardLayout';
 import ScreeningStepper from '../../common/components/ScreeningStepper/ScreeningStepper';
 import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import Button from '../../common/components/Button/Button';
+import Modal from '../../common/components/Modal/Modal';
 import { useScreening } from '../../hooks/useScreening';
 import { triggerPrintPdf } from '../../common/scripts/common';
 import { FACE_LANDMARK_POINTS } from './FaceVerification.js';
@@ -23,10 +24,25 @@ import './FaceVerification.css';
 export default function FaceVerification() {
   const navigate = useNavigate();
   const uploadInputRef = useRef(null);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+
   const { workflowData, updateLiveCapture, addToast } = useScreening();
   const [showLandmarks, setShowLandmarks] = useState(true);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
 
   const face = workflowData.faceVerification;
+
+  const stopCameraStream = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => stopCameraStream();
+  }, [stopCameraStream]);
 
   const handlePhotoUpload = (event) => {
     const file = event.target.files?.[0];
@@ -35,17 +51,70 @@ export default function FaceVerification() {
       return;
     }
     const url = URL.createObjectURL(file);
-    updateLiveCapture(url);
+    updateLiveCapture(url, { fromCapture: true, isWebcam: false });
     addToast({ type: 'success', title: 'Live Portrait Updated', message: `Loaded ${file.name} for comparison.` });
+    event.target.value = '';
   };
 
-  const handleSimulateCapture = () => {
-    updateLiveCapture(workflowData.portraitUrl);
-    addToast({
-      type: 'info',
-      title: 'Checkpoint Camera Capture',
-      message: 'Live biometric frame captured from Gate-4 camera (demo simulation).',
-    });
+  const handleOpenCamera = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      updateLiveCapture(workflowData.portraitUrl, { fromCapture: true, isWebcam: false });
+      addToast({
+        type: 'info',
+        title: 'Checkpoint Camera Capture',
+        message: 'Browser webcam unavailable; loaded checkpoint demo frame.',
+      });
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false,
+      });
+      streamRef.current = stream;
+      setCameraModalOpen(true);
+      requestAnimationFrame(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play().catch(() => {});
+        }
+      });
+    } catch {
+      updateLiveCapture(workflowData.portraitUrl, { fromCapture: true, isWebcam: false });
+      addToast({
+        type: 'info',
+        title: 'Checkpoint Camera Simulation',
+        message: 'Camera access was unavailable; loaded checkpoint demo capture.',
+      });
+    }
+  };
+
+  const handleSnapWebcamFrame = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+      updateLiveCapture(dataUrl, { fromCapture: true, isWebcam: true });
+      addToast({
+        type: 'success',
+        title: 'Live Photo Captured',
+        message: 'Webcam frame captured and aligned for comparison.',
+      });
+    }
+    stopCameraStream();
+    setCameraModalOpen(false);
+  };
+
+  const handleCloseCameraModal = () => {
+    stopCameraStream();
+    setCameraModalOpen(false);
   };
 
   return (
@@ -118,7 +187,7 @@ export default function FaceVerification() {
                   className="sr-only"
                   onChange={handlePhotoUpload}
                 />
-                <Button variant="secondary" size="sm" onClick={handleSimulateCapture}>
+                <Button variant="secondary" size="sm" onClick={handleOpenCamera}>
                   <Camera size={14} aria-hidden="true" />
                   <span>Capture photo</span>
                 </Button>
@@ -170,7 +239,7 @@ export default function FaceVerification() {
             </div>
 
             <div className="vs-face__verdict-copy">
-              <RiskBadge level="Passed" label="Match suggested" />
+              <RiskBadge level={face.verdict === 'Matched' ? 'Passed' : 'Review'} label={face.verdict === 'Matched' ? 'Match suggested' : 'Review suggested'} />
               <p>Illustrative biometric similarity score (demo). Confirm visual likeness during officer review.</p>
             </div>
           </div>
@@ -221,6 +290,27 @@ export default function FaceVerification() {
           <ArrowRight size={16} aria-hidden="true" />
         </Button>
       </div>
+
+      <Modal
+        isOpen={cameraModalOpen}
+        onClose={handleCloseCameraModal}
+        title="Checkpoint Camera Capture"
+        subtitle="Position the subject within the frame and capture a live comparison photo"
+        maxWidth="520px"
+      >
+        <div className="vs-face__cam-modal">
+          <video ref={videoRef} playsInline muted className="vs-face__cam-video" />
+          <div className="vs-modal-actions">
+            <Button variant="secondary" onClick={handleCloseCameraModal}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={handleSnapWebcamFrame}>
+              <Camera size={15} aria-hidden="true" />
+              <span>Capture Frame</span>
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </DashboardLayout>
   );
 }
@@ -228,18 +318,12 @@ export default function FaceVerification() {
 function LandmarkOverlay() {
   return (
     <svg viewBox="0 0 100 100" className="vs-face__landmarks" aria-hidden="true">
-      {/* Corner alignment brackets */}
       <path d="M14 24V14H24M76 14H86V24M14 76V86H24M76 86H86V76" fill="none" stroke="#00D9FF" strokeWidth="2.2" strokeLinecap="round" />
-      {/* Jawline & cheekbones contour */}
       <path d="M30 46 Q31 72 50 83 Q69 72 70 46" fill="none" stroke="#22C985" strokeWidth="1.1" strokeOpacity="0.85" />
-      {/* Eyebrow curves */}
       <path d="M32 36 Q38 33 44 36M56 36 Q62 33 68 36" fill="none" stroke="#22C985" strokeWidth="1.1" />
-      {/* Eyes */}
       <ellipse cx="38" cy="41" rx="5" ry="2.6" fill="none" stroke="#22C985" strokeWidth="1.1" />
       <ellipse cx="62" cy="41" rx="5" ry="2.6" fill="none" stroke="#22C985" strokeWidth="1.1" />
-      {/* Nose bridge & tip */}
       <path d="M50 40 V54 M45 55 Q50 58 55 55" fill="none" stroke="#22C985" strokeWidth="1.1" />
-      {/* Mouth contour */}
       <path d="M40 66 Q50 63 60 66 Q50 72 40 66 Z" fill="none" stroke="#22C985" strokeWidth="1.1" />
       {FACE_LANDMARK_POINTS.map((pt, i) => (
         <circle key={i} cx={pt.x} cy={pt.y} r="1.7" fill="#22C985" stroke="#FFFFFF" strokeWidth="0.6" />

@@ -97,16 +97,6 @@ export default function Navbar() {
                 );
               }
 
-              if (item.href) {
-                return (
-                  <li key={item.label}>
-                    <a href={item.href} className="vs-navbar__link">
-                      {item.label}
-                    </a>
-                  </li>
-                );
-              }
-
               const active = pathname === item.path;
               return (
                 <li key={item.label}>
@@ -149,27 +139,16 @@ export default function Navbar() {
       {mobileOpen && (
         <div className="vs-navbar__drawer vs-glass">
           <nav aria-label="Mobile Navigation" className="vs-navbar__drawer-nav">
-            {PUBLIC_NAV_LINKS.map((item) =>
-              item.href ? (
-                <a
-                  key={item.label}
-                  href={item.href}
-                  className="vs-navbar__drawer-link"
-                  onClick={() => setMobileOpen(false)}
-                >
-                  {item.label}
-                </a>
-              ) : (
-                <Link
-                  key={item.label}
-                  to={item.path}
-                  className={`vs-navbar__drawer-link ${pathname === item.path ? 'is-active' : ''}`}
-                  onClick={() => setMobileOpen(false)}
-                >
-                  {item.label}
-                </Link>
-              )
-            )}
+            {PUBLIC_NAV_LINKS.map((item) => (
+              <Link
+                key={item.label}
+                to={item.path}
+                className={`vs-navbar__drawer-link ${pathname === item.path ? 'is-active' : ''}`}
+                onClick={() => setMobileOpen(false)}
+              >
+                {item.label}
+              </Link>
+            ))}
             <Link
               to={isAuthenticated ? '/dashboard' : '/login'}
               className="vs-navbar__secure-btn vs-navbar__drawer-btn"

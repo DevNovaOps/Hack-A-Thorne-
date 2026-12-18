@@ -22,6 +22,7 @@ export default function ForgotPassword() {
       setError('Enter a valid officer email address.');
       return;
     }
+
     try {
       setSubmitting(true);
       await requestPasswordReset(email);
@@ -36,19 +37,16 @@ export default function ForgotPassword() {
   return (
     <AuthLayout
       heading="Forgot Password"
-      subheading="Request a secure password reset link for your officer account"
+      subheading="Reset the password for your registered officer account"
     >
       {sent ? (
         <div className="vs-forgot-success">
           <CheckCircle2 size={34} className="ok" aria-hidden="true" />
           <h3>Reset Link Sent</h3>
           <p>
-            If an officer account exists for <strong>{email}</strong>, recovery instructions have been dispatched.
+            If an officer account exists for <strong>{email}</strong>, password recovery instructions have been dispatched.
           </p>
           <div className="vs-forgot-actions">
-            <Link to="/reset-password" className="vs-auth-link">
-              Continue to Reset Password Demo &rarr;
-            </Link>
             <Link to="/login" className="vs-auth-link">
               <ArrowLeft size={14} aria-hidden="true" /> Return to Sign In
             </Link>

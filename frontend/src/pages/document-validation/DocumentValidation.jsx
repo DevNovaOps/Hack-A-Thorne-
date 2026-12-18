@@ -30,6 +30,31 @@ export default function DocumentValidation() {
 
   const summary = summarizeValidationChecks(workflowData.validationChecks);
 
+  const faceNeedsReview =
+    workflowData.faceVerification.verdict === 'Review' ||
+    workflowData.faceVerification.verdict === 'Mismatch';
+  const ocrNeedsReview = workflowData.ocrFields.some((f) => f.reviewRequired);
+  const datesCheck = workflowData.validationChecks.find((c) => c.id === 'dates');
+  const datesNeedReview = datesCheck && datesCheck.status !== 'Passed';
+
+  const consistencyItems = [
+    {
+      label: 'Face Match',
+      status: faceNeedsReview ? 'Review' : 'Passed',
+      badgeLabel: faceNeedsReview ? 'Needs Review' : 'Consistent',
+    },
+    {
+      label: 'Personal Details',
+      status: ocrNeedsReview ? 'Review' : 'Passed',
+      badgeLabel: ocrNeedsReview ? 'Verify OCR' : 'Consistent',
+    },
+    {
+      label: 'Field Relationships',
+      status: datesNeedReview ? 'Review' : 'Passed',
+      badgeLabel: datesNeedReview ? 'Verify Dates' : 'Consistent',
+    },
+  ];
+
   return (
     <DashboardLayout
       title="Document"
@@ -129,18 +154,12 @@ export default function DocumentValidation() {
           <div className="vs-val__consistency">
             <h3>Consistency checks</h3>
             <div className="vs-val__consistency-grid">
-              <div className="vs-val__consistency-box">
-                <span>Face Match</span>
-                <RiskBadge level="Passed" label="Consistent" />
-              </div>
-              <div className="vs-val__consistency-box">
-                <span>Personal Details</span>
-                <RiskBadge level="Passed" label="Consistent" />
-              </div>
-              <div className="vs-val__consistency-box">
-                <span>Field Relationships</span>
-                <RiskBadge level="Passed" label="Consistent" />
-              </div>
+              {consistencyItems.map((item) => (
+                <div key={item.label} className="vs-val__consistency-box">
+                  <span>{item.label}</span>
+                  <RiskBadge level={item.status} label={item.badgeLabel} />
+                </div>
+              ))}
             </div>
           </div>
         </section>
@@ -154,7 +173,7 @@ export default function DocumentValidation() {
               <AlertTriangle size={18} aria-hidden="true" />
               <div>
                 <strong>Review required</strong>
-                <p>Expiry date needs confirmation against the original document before finalizing.</p>
+                <p>Flagged fields need confirmation against the original document before finalizing.</p>
               </div>
             </div>
           ) : (

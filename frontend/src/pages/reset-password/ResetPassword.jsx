@@ -40,9 +40,15 @@ export default function ResetPassword() {
       setError('Passwords do not match.');
       return;
     }
+
     try {
       setSubmitting(true);
-      await resetOfficerPassword({ uid, token, newPassword: password, confirmPassword: confirm });
+      await resetOfficerPassword({
+        uid,
+        token,
+        newPassword: password,
+        confirmPassword: confirm,
+      });
       addToast({
         type: 'success',
         title: 'Password Updated',
@@ -59,7 +65,7 @@ export default function ResetPassword() {
   return (
     <AuthLayout
       heading="Reset Password"
-      subheading="Set a strong new password for your VeriShield AI officer account"
+      subheading="Set a new password for your VeriShield AI officer account"
     >
       <form onSubmit={handleSubmit} className="vs-auth-form" noValidate>
         {error && <div className="vs-auth-alert is-error" role="alert">{error}</div>}
@@ -70,6 +76,7 @@ export default function ResetPassword() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="Enter new password"
+          autoComplete="new-password"
           required
         />
 
@@ -95,6 +102,7 @@ export default function ResetPassword() {
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           placeholder="Confirm new password"
+          autoComplete="new-password"
           required
         />
 

@@ -24,7 +24,9 @@ function loadSavedOfficer() {
     if (!token && !USE_MOCK_AUTH) {
       return null;
     }
-    const raw = window.localStorage.getItem(USER_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(USER_STORAGE_KEY) ||
+      window.sessionStorage.getItem(USER_STORAGE_KEY);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
@@ -38,9 +40,16 @@ export function AuthProvider({ children }) {
   const persistUser = useCallback((nextUser, remember = true) => {
     setUser(nextUser);
     try {
-      if (nextUser && remember) {
-        window.localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(nextUser));
-      } else if (!nextUser) {
+      if (nextUser) {
+        const serialized = JSON.stringify(nextUser);
+        window.sessionStorage.setItem(USER_STORAGE_KEY, serialized);
+        if (remember) {
+          window.localStorage.setItem(USER_STORAGE_KEY, serialized);
+        } else {
+          window.localStorage.removeItem(USER_STORAGE_KEY);
+        }
+      } else {
+        window.sessionStorage.removeItem(USER_STORAGE_KEY);
         window.localStorage.removeItem(USER_STORAGE_KEY);
       }
     } catch {
@@ -64,8 +73,14 @@ export function AuthProvider({ children }) {
   );
 
   const register = useCallback(
-    async ({ fullName, email, password, confirmPassword, remember = true }) => {
-      const response = await registerOfficer({ fullName, email, password, confirmPassword });
+    async ({ fullName, email, badgeNumber, password, confirmPassword, remember = true }) => {
+      const response = await registerOfficer({
+        fullName,
+        email,
+        badgeNumber,
+        password,
+        confirmPassword,
+      });
       saveAuthTokens({
         accessToken: response.accessToken,
         refreshToken: response.refreshToken,

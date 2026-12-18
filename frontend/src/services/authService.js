@@ -25,20 +25,32 @@ export function normalizeUser(rawUser) {
   };
 }
 
-export async function registerOfficer({ fullName, email, password, confirmPassword }) {
+export async function registerOfficer({
+  fullName,
+  email,
+  badgeNumber,
+  password,
+  confirmPassword,
+}) {
   if (USE_MOCK_AUTH) {
     return {
-      user: normalizeUser({ ...DEMO_OFFICER_PROFILE, full_name: fullName, email }),
+      user: normalizeUser({
+        ...DEMO_OFFICER_PROFILE,
+        full_name: fullName,
+        email,
+        badge_number: badgeNumber,
+      }),
       accessToken: 'demo-jwt-session-token',
       refreshToken: 'demo-jwt-refresh-token',
       isSimulated: true,
     };
   }
   const res = await api.post('/auth/register/', {
-    full_name: fullName,
-    email,
+    full_name: String(fullName || '').trim(),
+    email: String(email || '').trim().toLowerCase(),
+    badge_number: String(badgeNumber || '').trim(),
     password,
-    confirm_password: confirmPassword,
+    confirm_password: confirmPassword ?? password,
   });
   const payload = res.data || res;
   return {
@@ -60,7 +72,10 @@ export async function loginOfficer({ email, password }) {
       isSimulated: true,
     };
   }
-  const res = await api.post('/auth/login/', { email, password });
+  const res = await api.post('/auth/login/', {
+    email: String(email || '').trim().toLowerCase(),
+    password,
+  });
   const payload = res.data || res;
   return {
     user: normalizeUser(payload.user),
@@ -80,7 +95,9 @@ export async function requestPasswordReset(email) {
   if (USE_MOCK_AUTH) {
     return { ok: true, email, isSimulated: true };
   }
-  return api.post('/auth/forgot-password/', { email });
+  return api.post('/auth/forgot-password/', {
+    email: String(email || '').trim().toLowerCase(),
+  });
 }
 
 export async function resetOfficerPassword({ uid, token, newPassword, confirmPassword }) {

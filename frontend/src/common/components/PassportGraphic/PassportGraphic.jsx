@@ -1,8 +1,10 @@
+import { FileText } from 'lucide-react';
 import './PassportGraphic.css';
 
 export default function PassportGraphic({
   subject,
   uploadedFile,
+  activePage = null,
   zoom = 100,
   rotation = 0,
   showCropHandles = false,
@@ -11,7 +13,9 @@ export default function PassportGraphic({
   showHeatmap = false,
   compact = false,
 }) {
-  if (uploadedFile?.isImage && uploadedFile?.previewUrl) {
+  const displayTarget = activePage || uploadedFile;
+
+  if (displayTarget?.isImage && displayTarget?.previewUrl) {
     return (
       <div className={`vs-passport-stage ${compact ? 'is-compact' : ''}`}>
         <div
@@ -20,14 +24,41 @@ export default function PassportGraphic({
         >
           <div className="vs-passport-uploaded">
             <img
-              src={uploadedFile.previewUrl}
-              alt={uploadedFile.name || 'Uploaded identity document'}
+              src={displayTarget.previewUrl}
+              alt={displayTarget.name || 'Uploaded identity document'}
               className="vs-passport-uploaded__img"
             />
             {showHeatmap && <div className="vs-passport-card__heatmap" aria-hidden="true" />}
             {showTamperHighlights && (
               <div className="vs-passport-card__tamper-box vs-passport-card__tamper-box--photo" />
             )}
+            {showOcrBoxes && <div className="vs-crop-overlay" aria-hidden="true" />}
+            {showCropHandles && <CropOverlay />}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (displayTarget?.isPdf && displayTarget?.previewUrl) {
+    return (
+      <div className={`vs-passport-stage ${compact ? 'is-compact' : ''}`}>
+        <div
+          className="vs-passport-stage__transform"
+          style={{ transform: `scale(${zoom / 100}) rotate(${rotation}deg)` }}
+        >
+          <div className="vs-passport-pdf">
+            <div className="vs-passport-pdf__bar">
+              <FileText size={15} aria-hidden="true" />
+              <span>{displayTarget.name}</span>
+              <small>{displayTarget.sizeLabel || 'PDF'}</small>
+            </div>
+            <iframe
+              src={displayTarget.previewUrl}
+              title={displayTarget.name || 'Uploaded PDF document'}
+              className="vs-passport-pdf__frame"
+            />
+            {showHeatmap && <div className="vs-passport-card__heatmap" aria-hidden="true" />}
             {showCropHandles && <CropOverlay />}
           </div>
         </div>

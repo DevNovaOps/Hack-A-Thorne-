@@ -16,10 +16,10 @@ export default function Footer() {
         <div>
           <h3 className="vs-footer__heading">Platform</h3>
           <ul className="vs-footer__links">
-            <li><a href="/#features">Screening Capabilities</a></li>
-            <li><a href="/#how-it-works">Workflow Pipeline</a></li>
-            <li><a href="/#modules">Intelligence Modules</a></li>
-            <li><a href="/#about">Security Architecture</a></li>
+            <li><Link to="/#features">Screening Capabilities</Link></li>
+            <li><Link to="/#how-it-works">Workflow Pipeline</Link></li>
+            <li><Link to="/#modules">Intelligence Modules</Link></li>
+            <li><Link to="/#about">Security Architecture</Link></li>
           </ul>
         </div>
 

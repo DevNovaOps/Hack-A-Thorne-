@@ -28,13 +28,44 @@ export default function CaseDetails() {
   const navigate = useNavigate();
   const { cases, addCaseNote, addToast } = useScreening();
 
-  const activeCase =
-    cases.find((c) => c.id === id || c.shortId === id) || cases[0];
+  const activeCase = id
+    ? cases.find((c) => c.id === id || c.shortId === id) || null
+    : cases[0];
 
   const [activeTab, setActiveTab] = useState('overview');
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [evidenceFilter, setEvidenceFilter] = useState('All');
+  const [selectedEvidence, setSelectedEvidence] = useState(null);
+
+  if (!activeCase) {
+    return (
+      <DashboardLayout
+        title="Case"
+        accentTitle="Not Found"
+        subtitle="The requested screening case ID could not be located."
+        breadcrumbs={[
+          { label: 'Workspace', path: '/dashboard' },
+          { label: 'Cases', path: '/history' },
+          { label: id || 'Unknown' },
+        ]}
+        bannerIcon={FolderSearch}
+      >
+        <section className="vs-card vs-case__panel">
+          <h2>Case {id} was not found</h2>
+          <p>
+            It may have been cleared from your local browser session or the case identifier is invalid.
+          </p>
+          <div>
+            <Button variant="primary" onClick={() => navigate('/history')}>
+              <ArrowLeft size={15} aria-hidden="true" />
+              <span>Return to Screening History</span>
+            </Button>
+          </div>
+        </section>
+      </DashboardLayout>
+    );
+  }
 
   const handleAddNote = (e) => {
     e.preventDefault();
@@ -52,14 +83,18 @@ export default function CaseDetails() {
   const handleShare = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
+      addToast({
+        type: 'info',
+        title: 'Case Link Copied',
+        message: `${activeCase.id} reference URL copied to clipboard.`,
+      });
     } catch {
-      // clipboard fallback
+      addToast({
+        type: 'info',
+        title: 'Case Reference',
+        message: `Share case ID ${activeCase.id} (${window.location.pathname}).`,
+      });
     }
-    addToast({
-      type: 'info',
-      title: 'Case Link Copied',
-      message: `${activeCase.id} reference URL copied to clipboard.`,
-    });
   };
 
   const filteredEvidence =
@@ -281,13 +316,18 @@ export default function CaseDetails() {
           ) : (
             <div className="vs-case__evidence-grid">
               {filteredEvidence.map((ev) => (
-                <div key={ev.id} className="vs-case__evidence-card">
+                <button
+                  key={ev.id}
+                  type="button"
+                  className="vs-case__evidence-card"
+                  onClick={() => setSelectedEvidence(ev)}
+                >
                   <div className="vs-case__evidence-thumb">
-                    <img src={activeCase.portraitUrl} alt={ev.name} />
+                    <img src={ev.previewUrl || activeCase.portraitUrl} alt={ev.name} />
                   </div>
                   <strong>{ev.name}</strong>
                   <span>{ev.kind} • {ev.size}</span>
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -386,6 +426,36 @@ export default function CaseDetails() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        isOpen={Boolean(selectedEvidence)}
+        onClose={() => setSelectedEvidence(null)}
+        title={selectedEvidence ? `Artifact: ${selectedEvidence.name}` : ''}
+        subtitle={selectedEvidence ? `${selectedEvidence.kind} • ${selectedEvidence.size}` : ''}
+        maxWidth="540px"
+      >
+        {selectedEvidence && (
+          <div className="vs-case__evidence-preview">
+            <img
+              src={selectedEvidence.previewUrl || activeCase.portraitUrl}
+              alt={selectedEvidence.name}
+              style={{ width: '100%', maxHeight: '320px', objectFit: 'contain', borderRadius: '10px' }}
+            />
+            <div className="vs-modal-actions">
+              <Button
+                variant="secondary"
+                onClick={() => downloadJson({ caseId: activeCase.id, artifact: selectedEvidence }, `${selectedEvidence.name}.json`)}
+              >
+                <Download size={14} aria-hidden="true" />
+                <span>Download Metadata</span>
+              </Button>
+              <Button variant="primary" onClick={() => setSelectedEvidence(null)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        )}
       </Modal>
     </DashboardLayout>
   );

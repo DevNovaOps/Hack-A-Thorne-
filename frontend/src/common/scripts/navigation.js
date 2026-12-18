@@ -17,7 +17,7 @@ export const PUBLIC_NAV_LINKS = [
       { label: 'Reports & Analytics', path: '/analytics' },
     ],
   },
-  { label: 'About', href: '/#about' },
+  { label: 'About', path: '/#about' },
 ];
 
 export const SIDEBAR_NAV_ITEMS = [

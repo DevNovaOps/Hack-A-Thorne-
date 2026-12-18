@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -61,15 +61,61 @@ export default function Analytics() {
   const [range, setRange] = useState('30d');
   const [docType, setDocType] = useState('All');
 
-  const baseSeries = ANALYTICS_TREND_SERIES[range] || ANALYTICS_TREND_SERIES['30d'];
-  const factor = docType === 'All' ? 1 : docType === 'Passport' ? 0.74 : 0.25;
-  const trendData = baseSeries.map((pt) => ({
-    ...pt,
-    total: Math.round(pt.total * factor),
-    cleared: Math.round(pt.cleared * factor),
-    flagged: Math.round(pt.flagged * factor),
-    highRisk: Math.max(1, Math.round(pt.highRisk * factor)),
-  }));
+  const factor = useMemo(() => {
+    const docScale = docType === 'All' ? 1 : docType === 'Passport' ? 0.74 : 0.25;
+    const rangeScale = range === '7d' ? 0.36 : 1;
+    return docScale * rangeScale;
+  }, [docType, range]);
+
+  const trendData = useMemo(() => {
+    const baseSeries = ANALYTICS_TREND_SERIES[range] || ANALYTICS_TREND_SERIES['30d'];
+    const docScale = docType === 'All' ? 1 : docType === 'Passport' ? 0.74 : 0.25;
+    return baseSeries.map((pt) => ({
+      ...pt,
+      total: Math.round(pt.total * docScale),
+      cleared: Math.round(pt.cleared * docScale),
+      flagged: Math.round(pt.flagged * docScale),
+      highRisk: Math.max(1, Math.round(pt.highRisk * docScale)),
+    }));
+  }, [range, docType]);
+
+  const scaledKpis = useMemo(() => {
+    const baseNumbers = {
+      total: 2846,
+      cleared: 2548,
+      flagged: 211,
+      high: 87,
+      suspicious: 298,
+    };
+    return ANALYTICS_KPIS.map((kpi) => ({
+      ...kpi,
+      value: Math.max(1, Math.round((baseNumbers[kpi.id] || 0) * factor)).toLocaleString(),
+    }));
+  }, [factor]);
+
+  const scaledOutcomes = useMemo(() => {
+    return ANALYTICS_OUTCOMES.map((o) => ({
+      ...o,
+      value: Math.max(1, Math.round(o.value * factor)),
+    }));
+  }, [factor]);
+
+  const totalOutcomes = useMemo(
+    () => scaledOutcomes.reduce((acc, item) => acc + item.value, 0),
+    [scaledOutcomes]
+  );
+
+  const filteredDocDist = useMemo(() => {
+    const rangeScale = range === '7d' ? 0.36 : 1;
+    return ANALYTICS_DOC_DISTRIBUTION.filter((item) => {
+      if (docType === 'All') return true;
+      if (docType === 'Passport') return item.name === 'Passport';
+      return item.name !== 'Passport';
+    }).map((item) => ({
+      ...item,
+      value: Math.max(1, Math.round(item.value * rangeScale)),
+    }));
+  }, [docType, range]);
 
   return (
     <DashboardLayout
@@ -105,7 +151,7 @@ export default function Analytics() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => exportCsv(trendData, 'verishield-analytics.csv')}
+            onClick={() => exportCsv(trendData, `verishield-analytics-${range}.csv`)}
           >
             <Download size={14} aria-hidden="true" />
             <span>Export CSV</span>
@@ -133,7 +179,7 @@ export default function Analytics() {
 
       {/* 5 KPI Cards */}
       <section className="vs-analytics__kpis">
-        {ANALYTICS_KPIS.map((kpi) => (
+        {scaledKpis.map((kpi) => (
           <StatCard
             key={kpi.id}
             label={kpi.label}
@@ -190,8 +236,8 @@ export default function Analytics() {
               <div className="vs-donut">
                 <ResponsiveContainer width="100%" height={184}>
                   <PieChart>
-                    <Pie data={ANALYTICS_OUTCOMES} dataKey="value" nameKey="name" innerRadius={54} outerRadius={76} paddingAngle={3}>
-                      {ANALYTICS_OUTCOMES.map((entry) => (
+                    <Pie data={scaledOutcomes} dataKey="value" nameKey="name" innerRadius={54} outerRadius={76} paddingAngle={3}>
+                      {scaledOutcomes.map((entry) => (
                         <Cell key={entry.name} fill={entry.color} />
                       ))}
                     </Pie>
@@ -207,12 +253,12 @@ export default function Analytics() {
                   </PieChart>
                 </ResponsiveContainer>
                 <div className="vs-donut-center">
-                  <strong>2,846</strong>
+                  <strong>{totalOutcomes.toLocaleString()}</strong>
                   <span>Total</span>
                 </div>
               </div>
               <ul className="vs-donut-legend">
-                {ANALYTICS_OUTCOMES.map((o) => (
+                {scaledOutcomes.map((o) => (
                   <li key={o.name}>
                     <span><i style={{ background: o.color }} /> {o.name}</span>
                     <strong>{o.value.toLocaleString()} ({o.percent})</strong>
@@ -227,7 +273,7 @@ export default function Analytics() {
           <section className="vs-card vs-card--glow-blue vs-analytics__card">
             <h2>Document Type Distribution</h2>
             <ResponsiveContainer width="100%" height={200}>
-              <BarChart data={ANALYTICS_DOC_DISTRIBUTION} margin={{ top: 10, right: 10, left: -16, bottom: 0 }}>
+              <BarChart data={filteredDocDist} margin={{ top: 10, right: 10, left: -16, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" />
                 <XAxis dataKey="name" tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
                 <YAxis tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
@@ -241,7 +287,7 @@ export default function Analytics() {
                   itemStyle={{ color: 'var(--primary-text)' }}
                 />
                 <Bar dataKey="value" name="Documents" radius={[6, 6, 0, 0]}>
-                  {ANALYTICS_DOC_DISTRIBUTION.map((entry) => (
+                  {filteredDocDist.map((entry) => (
                     <Cell key={entry.name} fill={entry.color} />
                   ))}
                 </Bar>
@@ -258,7 +304,7 @@ export default function Analytics() {
                 <div key={item.label} className="vs-indicator-row">
                   <div className="vs-indicator-meta">
                     <span>{item.label}</span>
-                    <strong>{item.count} ({item.percent})</strong>
+                    <strong>{Math.max(1, Math.round(item.count * factor))} ({item.percent})</strong>
                   </div>
                   <div className="track">
                     <div
@@ -292,7 +338,7 @@ export default function Analytics() {
                     <tr key={row.rank}>
                       <td>{row.rank}</td>
                       <td><strong>{row.issue}</strong></td>
-                      <td>{row.cases}</td>
+                      <td>{Math.max(1, Math.round(row.cases * factor))}</td>
                       <td>{row.share}</td>
                     </tr>
                   ))}

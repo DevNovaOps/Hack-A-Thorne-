@@ -8,11 +8,13 @@ export default function SearchBar({
   shortcutHint,
   className = '',
   onKeyDown,
+  inputRef,
 }) {
   return (
     <div className={`vs-searchbar ${className}`}>
       <Search size={16} className="vs-searchbar__icon" aria-hidden="true" />
       <input
+        ref={inputRef}
         type="search"
         value={value}
         onChange={(e) => onChange?.(e.target.value)}

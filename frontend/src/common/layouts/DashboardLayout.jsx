@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -37,6 +37,43 @@ export default function DashboardLayout({
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [watchlistOpen, setWatchlistOpen] = useState(false);
+
+  const searchInputRef = useRef(null);
+  const searchWrapRef = useRef(null);
+  const notifWrapRef = useRef(null);
+  const profileWrapRef = useRef(null);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === 'Escape') {
+        setNotifOpen(false);
+        setProfileOpen(false);
+        setSearchTerm('');
+      }
+    };
+
+    const onPointerDown = (e) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) {
+        setSearchTerm('');
+      }
+      if (notifWrapRef.current && !notifWrapRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+      if (profileWrapRef.current && !profileWrapRef.current.contains(e.target)) {
+        setProfileOpen(false);
+      }
+    };
+
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, []);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -90,10 +127,18 @@ export default function DashboardLayout({
           </div>
 
           <div className="vs-topbar__right">
-            <div className="vs-topbar__search-wrap">
+            <div ref={searchWrapRef} className="vs-topbar__search-wrap">
               <SearchBar
+                inputRef={searchInputRef}
                 value={searchTerm}
                 onChange={setSearchTerm}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && matchingCases.length > 0) {
+                    const first = matchingCases[0];
+                    setSearchTerm('');
+                    navigate(`/cases/${first.id}`);
+                  }
+                }}
                 placeholder="Search cases or document ID..."
                 shortcutHint="⌘K"
               />
@@ -119,7 +164,7 @@ export default function DashboardLayout({
               )}
             </div>
 
-            <div className="vs-topbar__notif-wrap">
+            <div ref={notifWrapRef} className="vs-topbar__notif-wrap">
               <button
                 type="button"
                 className="vs-topbar__icon-btn"
@@ -155,7 +200,7 @@ export default function DashboardLayout({
 
             <ThemeToggle />
 
-            <div className="vs-topbar__profile-wrap">
+            <div ref={profileWrapRef} className="vs-topbar__profile-wrap">
               <button
                 type="button"
                 className="vs-topbar__profile-btn"
@@ -166,7 +211,7 @@ export default function DashboardLayout({
               >
                 <img
                   src={user?.avatarUrl || '/assets/images/officer-tan.jpg'}
-                  alt={user?.name || 'Officer Tan'}
+                  alt={user?.name || 'Officer'}
                   className="vs-topbar__avatar"
                 />
                 <span className="vs-topbar__officer-meta">

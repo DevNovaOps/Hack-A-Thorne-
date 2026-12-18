@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { CheckCircle2, Eye, EyeOff, Lock, UserPlus } from 'lucide-react';
+import { Eye, EyeOff, Lock, UserPlus } from 'lucide-react';
 import AuthLayout from '../../common/layouts/AuthLayout';
 import Input from '../../common/components/Input/Input';
 import Button from '../../common/components/Button/Button';
@@ -13,10 +13,10 @@ import './Login.css';
 export default function Login() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { login, sessionExpired } = useAuth();
+  const { login, register, sessionExpired } = useAuth();
   const { addToast } = useScreening();
 
-  const [mode, setMode] = useState('signin'); // 'signin' | 'request'
+  const [mode, setMode] = useState('signin'); // 'signin' | 'signup'
   const [email, setEmail] = useState(DEMO_LOGIN_HINT.email);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -24,11 +24,13 @@ export default function Login() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Admin-provisioned officer access request fields (no public registration)
-  const [reqName, setReqName] = useState('');
-  const [reqEmail, setReqEmail] = useState('');
-  const [reqBadgeId, setReqBadgeId] = useState('');
-  const [requestSubmitted, setRequestSubmitted] = useState(false);
+  // Officer sign-up fields
+  const [signUpName, setSignUpName] = useState('');
+  const [signUpEmail, setSignUpEmail] = useState('');
+  const [signUpBadgeId, setSignUpBadgeId] = useState('');
+  const [signUpPassword, setSignUpPassword] = useState('');
+  const [signUpConfirmPassword, setSignUpConfirmPassword] = useState('');
+  const [showSignUpPassword, setShowSignUpPassword] = useState(false);
 
   const nextRoute = searchParams.get('next') || '/dashboard';
 
@@ -60,39 +62,63 @@ export default function Login() {
     }
   };
 
-  const handleRequestSubmit = (event) => {
+  const handleSignUpSubmit = async (event) => {
     event.preventDefault();
     setError('');
-    if (!reqName.trim()) {
+    if (!signUpName.trim()) {
       setError('Please enter your full official name.');
       return;
     }
-    if (!isValidEmail(reqEmail)) {
+    if (!isValidEmail(signUpEmail)) {
       setError('Please enter your official agency email address.');
       return;
     }
-    if (!reqBadgeId.trim()) {
-      setError('Please enter your agency badge or supervisor reference ID.');
+    if (!signUpBadgeId.trim()) {
+      setError('Please enter your agency badge or reference ID.');
       return;
     }
-    setRequestSubmitted(true);
-    addToast({
-      type: 'success',
-      title: 'Access Request Logged',
-      message: 'Provisioning request queued for security administrator review.',
-    });
+    if (!signUpPassword || signUpPassword.length < 8) {
+      setError('Password must be at least 8 characters long.');
+      return;
+    }
+    if (signUpPassword !== signUpConfirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      await register({
+        fullName: signUpName,
+        email: signUpEmail,
+        badgeNumber: signUpBadgeId,
+        password: signUpPassword,
+        confirmPassword: signUpConfirmPassword,
+        remember: true,
+      });
+      addToast({
+        type: 'success',
+        title: 'Account Created',
+        message: 'Your officer account is ready. Welcome to VeriShield AI.',
+      });
+      navigate(nextRoute, { replace: true });
+    } catch (err) {
+      setError(err.message || 'Sign up failed.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <AuthLayout
-      heading={mode === 'signin' ? 'Officer Access' : 'Request Officer Account'}
+      heading={mode === 'signin' ? 'Officer Access' : 'Create Officer Account'}
       subheading={
         mode === 'signin'
           ? 'Sign in to the VeriShield AI border screening workspace'
-          : 'Officer credentials are provisioned exclusively by authorized administrators'
+          : 'Register your officer credentials to access the screening workspace'
       }
     >
-      {/* Segmented Sign In / Request Access Switcher */}
+      {/* Segmented Sign In / Sign Up Switcher */}
       <div className="vs-login-tabs" role="tablist" aria-label="Authentication mode">
         <button
           type="button"
@@ -110,16 +136,15 @@ export default function Login() {
         <button
           type="button"
           role="tab"
-          aria-selected={mode === 'request'}
-          className={`vs-login-tab ${mode === 'request' ? 'is-active' : ''}`}
+          aria-selected={mode === 'signup'}
+          className={`vs-login-tab ${mode === 'signup' ? 'is-active' : ''}`}
           onClick={() => {
-            setMode('request');
+            setMode('signup');
             setError('');
-            setRequestSubmitted(false);
           }}
         >
           <UserPlus size={14} aria-hidden="true" />
-          <span>Request Access</span>
+          <span>Sign Up</span>
         </button>
       </div>
 
@@ -187,54 +212,75 @@ export default function Login() {
           </Button>
 
           <p className="vs-auth-footnote">
-            Public self-registration is disabled. Accounts are issued by authorized administrators.
+            Demo officer: <strong>{DEMO_LOGIN_HINT.email}</strong> or create a new account in Sign Up.
           </p>
         </form>
-      ) : requestSubmitted ? (
-        <div className="vs-request-success">
-          <CheckCircle2 size={36} className="ok" aria-hidden="true" />
-          <h3>Provisioning Request Logged</h3>
-          <p>
-            Your access request for <strong>{reqEmail}</strong> has been forwarded to Border Security Administration for verification.
-          </p>
-          <Button variant="secondary" onClick={() => setMode('signin')}>
-            Return to Officer Sign In
-          </Button>
-        </div>
       ) : (
-        <form onSubmit={handleRequestSubmit} className="vs-auth-form" noValidate>
+        <form onSubmit={handleSignUpSubmit} className="vs-auth-form" noValidate>
           <Input
             label="Officer Full Name"
-            value={reqName}
-            onChange={(e) => setReqName(e.target.value)}
+            value={signUpName}
+            onChange={(e) => setSignUpName(e.target.value)}
             placeholder="e.g., Inspector Kavita Nair"
+            autoComplete="name"
             required
           />
 
           <Input
             label="Official Agency Email"
             type="email"
-            value={reqEmail}
-            onChange={(e) => setReqEmail(e.target.value)}
+            value={signUpEmail}
+            onChange={(e) => setSignUpEmail(e.target.value)}
             placeholder="name@border-agency.gov"
+            autoComplete="email"
             required
           />
 
           <Input
-            label="Badge / Supervisor Reference ID"
-            value={reqBadgeId}
-            onChange={(e) => setReqBadgeId(e.target.value)}
+            label="Badge / Officer ID"
+            value={signUpBadgeId}
+            onChange={(e) => setSignUpBadgeId(e.target.value)}
             placeholder="e.g., VS-SUP-9042"
             required
           />
 
-          <Button type="submit" variant="primary" size="lg">
+          <div className="vs-password-field">
+            <Input
+              label="Password"
+              type={showSignUpPassword ? 'text' : 'password'}
+              value={signUpPassword}
+              onChange={(e) => setSignUpPassword(e.target.value)}
+              placeholder="Create password (min 8 characters)"
+              autoComplete="new-password"
+              required
+            />
+            <button
+              type="button"
+              className="vs-password-toggle"
+              onClick={() => setShowSignUpPassword((p) => !p)}
+              aria-label={showSignUpPassword ? 'Hide password' : 'Show password'}
+            >
+              {showSignUpPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+          </div>
+
+          <Input
+            label="Confirm Password"
+            type={showSignUpPassword ? 'text' : 'password'}
+            value={signUpConfirmPassword}
+            onChange={(e) => setSignUpConfirmPassword(e.target.value)}
+            placeholder="Re-enter password"
+            autoComplete="new-password"
+            required
+          />
+
+          <Button type="submit" variant="primary" size="lg" disabled={submitting}>
             <UserPlus size={16} aria-hidden="true" />
-            <span>Submit Access Request</span>
+            <span>{submitting ? 'Creating Account...' : 'Create Account'}</span>
           </Button>
 
           <p className="vs-auth-footnote">
-            Requests require administrator approval; no immediate public account is created.
+            Create an officer account to sign in immediately and save your credentials.
           </p>
         </form>
       )}

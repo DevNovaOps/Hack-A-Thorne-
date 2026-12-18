@@ -16,6 +16,9 @@ export default function Profile() {
   const { addToast } = useScreening();
 
   const [name, setName] = useState(user?.name || 'Officer Tan');
+  const [designation, setDesignation] = useState(
+    user?.designation || 'Senior Immigration Screening Officer'
+  );
   const [checkpoint, setCheckpoint] = useState(
     user?.checkpoint || 'Terminal 3 — International Arrivals'
   );
@@ -23,10 +26,22 @@ export default function Profile() {
 
   const handleSave = async (e) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || !checkpoint.trim()) {
+      addToast({
+        type: 'error',
+        title: 'Missing Fields',
+        message: 'Display name and checkpoint location are required.',
+      });
+      return;
+    }
+
     try {
       setSaving(true);
-      await updateOfficerProfile({ name: name.trim(), checkpoint: checkpoint.trim() });
+      await updateOfficerProfile({
+        name: name.trim(),
+        designation: designation.trim() || 'Immigration Screening Officer',
+        checkpoint: checkpoint.trim(),
+      });
       addToast({
         type: 'success',
         title: 'Profile Updated',
@@ -65,7 +80,7 @@ export default function Profile() {
           <div className="vs-profile__hero">
             <img
               src={user?.avatarUrl || '/assets/images/officer-tan.jpg'}
-              alt={user?.name || 'Officer Tan'}
+              alt={user?.name || 'Officer'}
               className="vs-profile__avatar"
             />
             <div>
@@ -85,7 +100,7 @@ export default function Profile() {
             </div>
             <div>
               <dt>Designation</dt>
-              <dd>{user?.designation || 'Senior Immigration Screening Officer'}</dd>
+              <dd>{designation}</dd>
             </div>
             <div>
               <dt>Assigned Checkpoint</dt>
@@ -98,7 +113,7 @@ export default function Profile() {
 
         {/* Editable Preferences + Theme */}
         <section className="vs-card vs-card--glow-purple vs-profile__card">
-          <h2>Permitted Officer Settings</h2>
+          <h2>Officer Workspace Settings</h2>
 
           <form onSubmit={handleSave} className="vs-profile__form">
             <Input
@@ -106,6 +121,11 @@ export default function Profile() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
+            />
+            <Input
+              label="Designation"
+              value={designation}
+              onChange={(e) => setDesignation(e.target.value)}
             />
             <Input
               label="Checkpoint Location"
