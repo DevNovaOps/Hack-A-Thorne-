@@ -232,12 +232,30 @@ export default function OCRResults() {
                 <div className="vs-ocr__raw-toggle" style={{ cursor: 'default' }}>
                   <span>
                     MRZ Parsed ({mrz.format || 'Detected'}) • Check Digits:{' '}
-                    {mrz.check_digits?.all_valid ? 'Consistent' : 'Inconsistent / Review'}
+                    {(mrz.valid ?? mrz.check_digits?.all_valid) ? 'Consistent' : 'Inconsistent / Review'}
                   </span>
                 </div>
                 <pre className="vs-ocr__raw-pre">
                   {(mrz.raw_lines || []).join('\n')}
                 </pre>
+                {Array.isArray(mrz.checks) && mrz.checks.length > 0 && (
+                  <div style={{ padding: '8px 12px', display: 'flex', flexWrap: 'wrap', gap: '8px', fontSize: '12px' }}>
+                    {mrz.checks.map((chk) => (
+                      <span
+                        key={chk.field}
+                        style={{
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          background: chk.status === 'PASS' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.14)',
+                          color: chk.status === 'PASS' ? 'var(--accent-green, #34d399)' : 'var(--accent-red, #f87171)',
+                        }}
+                      >
+                        {chk.field}: {chk.status}
+                        {chk.status !== 'PASS' && chk.expected ? ` (expected ${chk.expected}, got ${chk.actual || '—'})` : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </section>
@@ -254,7 +272,7 @@ export default function OCRResults() {
                   </strong>
                   <span>
                     {workflowData.ocrFields.filter((f) => f.value).length} of {workflowData.ocrFields.length} fields detected
-                    {avgConfidence ? ` • Avg confidence: ${avgConfidence}%` : ''}
+                    {avgConfidence ? ` • Avg OCR confidence: ${avgConfidence}%` : ''}
                     {workflowData.ocrMeta?.classificationStatus === 'NEEDS_REVIEW'
                       ? ' • Classification: NEEDS_REVIEW'
                       : workflowData.ocrMeta?.detectedDocumentType
@@ -289,7 +307,7 @@ export default function OCRResults() {
               <div className="vs-ocr__fields-head">
                 <span>Field</span>
                 <span>Extracted Value</span>
-                <span>Confidence</span>
+                <span>Field Confidence</span>
               </div>
 
               {workflowData.ocrFields.length === 0 ? (
