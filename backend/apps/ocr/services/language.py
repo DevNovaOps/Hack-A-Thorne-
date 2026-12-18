@@ -182,16 +182,17 @@ def analyze_scripts(text: str) -> dict:
         }
 
     ordered = sorted(counts.items(), key=lambda kv: kv[1], reverse=True)
-    significant = [scr for scr, cnt in ordered if cnt >= 3 and (cnt / total) >= 0.12]
+    # Include secondary scripts whenever at least 3 script characters and >= 4% share (or any non-Latin >= 4 chars)
+    significant = [
+        scr for scr, cnt in ordered
+        if (cnt >= 3 and (cnt / total) >= 0.04) or (scr != 'LATIN' and cnt >= 4)
+    ]
     if not significant:
         significant = [ordered[0][0]]
 
     is_mixed = len(significant) > 1
     primary = ordered[0][0]
-    if is_mixed and ordered[0][1] / total < 0.72:
-        # Preserve dominant script for routing while flagging mixed-script document
-        pass
-
+    # On mixed regional + Latin identity cards with substantive non-Latin text (>= 8 chars), keep non-Latin script visible first in scripts if dominant or bilingual primary
     return {
         'primary_script': primary,
         'scripts': significant,
@@ -250,10 +251,11 @@ def detect_line_language(text: str) -> str:
 
 
 def detect_language_and_script(raw_text: str, lines: list[dict] | None = None) -> dict:
-    """Perform combined Unicode script analysis and Lingua statistical language identification.
+    """Perform Unicode script analysis + per-script Lingua language identification.
 
-    Explicitly separates script identification from language identification:
-    a script alone never guarantees a specific language without lexical verification.
+    Explicitly separates script identification from language identification and
+    combines Unicode evidence with lexical confidence so mixed-script documents
+    (e.g., Hindi + English Aadhaar cards) never collapse into English-only.
     """
     cleaned_full = _strip_mrz_and_codes(normalize_unicode(raw_text, strip_bidi=True))
     script_info = analyze_scripts(cleaned_full or raw_text)
@@ -263,102 +265,141 @@ def detect_language_and_script(raw_text: str, lines: list[dict] | None = None) -
         return {
             'detected_language': 'unknown',
             'detected_language_name': 'Unknown',
+            'detected_languages': [],
             'detected_script': primary_script,
+            'detected_scripts': [],
             'language_confidence': None,
             'is_mixed_language': False,
             'is_rtl': script_info['is_rtl'],
             'languages': [],
-            'scripts': script_info['scripts'],
+            'scripts': [],
             'script_counts': script_info['script_counts'],
         }
 
     detector = get_language_detector()
+    counts = script_info['script_counts']
 
-    # Check overall text confidence values
-    conf_values = detector.compute_language_confidence_values(cleaned_full)
-    overall_candidates = [
-        (SUPPORTED_LINGUA_MAP[cv.language], round(cv.value * 100.0, 2))
-        for cv in conf_values
-        if cv.language in SUPPORTED_LINGUA_MAP and cv.value >= 0.15
-    ]
-
-    # Inspect per-line languages to detect genuine bilingual/mixed-language documents
+    # Inspect per-line languages independently
     line_lang_counts: dict[str, int] = {}
     source_lines = lines if lines is not None else [{'text': ln} for ln in cleaned_full.splitlines()]
+    latin_alpha_segments = []
     for ln in source_lines:
-        lcode = detect_line_language(ln.get('text', ''))
+        ltxt = normalize_identity_value(ln.get('text', ''))
+        if not ltxt:
+            continue
+        lcode = detect_line_language(ltxt)
         if lcode:
             line_lang_counts[lcode] = line_lang_counts.get(lcode, 0) + 1
+        # Collect Latin word fragments separately so Hindi/Arabic chars don't skew Latin detector
+        latin_words = re.findall(r'[A-Za-zÀ-ÖØ-öø-ÿ]{2,}', ltxt)
+        if latin_words:
+            latin_alpha_segments.append(' '.join(latin_words))
 
-    significant_line_langs = [
-        code for code, cnt in sorted(line_lang_counts.items(), key=lambda kv: kv[1], reverse=True)
-        if cnt >= 1
-    ]
+    detected_lang_entries: list[dict] = []
+    seen_codes: set[str] = set()
 
-    # Determine primary language carefully (do NOT assume Latin=English without Lingua support)
-    primary_lang = 'unknown'
-    primary_conf = None
-    if overall_candidates:
-        cand_code, cand_conf = overall_candidates[0]
-        # Verify script consistency with candidate language so noise doesn't mislabel scripts
-        script_lang_compat = {
-            'DEVANAGARI': {'hi'},
-            'GUJARATI': {'gu'},
-            'ARABIC': {'ar'},
-            'CYRILLIC': {'ru'},
-            'JAPANESE': {'ja'},
-            'HAN': {'zh', 'ja'},
-            'LATIN': {'en', 'fr', 'es', 'de'},
-        }
-        allowed = script_lang_compat.get(primary_script, set())
-        if cand_code in allowed and cand_conf >= 35.0:
-            primary_lang = cand_code
-            primary_conf = cand_conf
-        else:
-            # Find highest compatible candidate in Lingua output
-            for code, conf in overall_candidates:
-                if code in allowed and conf >= 35.0:
-                    primary_lang = code
-                    primary_conf = conf
-                    break
-
-    # Fall back to dominant line language if overall mixed document confused global detector
-    if primary_lang == 'unknown' and significant_line_langs:
-        primary_lang = significant_line_langs[0]
-        primary_conf = overall_candidates[0][1] if overall_candidates else 70.0
-
-    # Mixed-language check: distinct compatible languages across lines or strong secondary language
-    detected_languages = []
-    if len(significant_line_langs) >= 2:
-        total_lang_lines = sum(line_lang_counts.values())
-        for code in significant_line_langs:
-            ratio = round((line_lang_counts[code] / max(1, total_lang_lines)) * 100.0, 2)
-            detected_languages.append(
-                {
-                    'code': code,
-                    'name': LANGUAGE_NAMES.get(code, code),
-                    'line_share_pct': ratio,
-                }
-            )
-    elif primary_lang != 'unknown':
-        detected_languages.append(
+    def _add_lang(code: str, conf: float | None):
+        if not code or code == 'unknown' or code in seen_codes:
+            return
+        seen_codes.add(code)
+        detected_lang_entries.append(
             {
-                'code': primary_lang,
-                'name': LANGUAGE_NAMES.get(primary_lang, primary_lang),
-                'confidence': primary_conf,
+                'code': code,
+                'name': LANGUAGE_NAMES.get(code, code),
+                'confidence': conf,
+                'line_count': line_lang_counts.get(code, 0),
             }
         )
 
-    is_mixed = len([d for d in detected_languages if d.get('line_share_pct', 100.0) >= 15.0]) > 1 or script_info['is_mixed_script']
+    # 1. Identify non-Latin script languages backed by Unicode script presence + Lingua verification
+    if counts.get('DEVANAGARI', 0) >= 4:
+        dev_only = ' '.join(re.findall(r'[\u0900-\u097F]+', cleaned_full))
+        cvals = detector.compute_language_confidence_values(dev_only)
+        hi_conf = next((round(cv.value * 100.0, 2) for cv in cvals if cv.language == Language.HINDI), 95.0)
+        _add_lang('hi', hi_conf)
+
+    if counts.get('GUJARATI', 0) >= 4:
+        gu_only = ' '.join(re.findall(r'[\u0A80-\u0AFF]+', cleaned_full))
+        cvals = detector.compute_language_confidence_values(gu_only)
+        gu_conf = next((round(cv.value * 100.0, 2) for cv in cvals if cv.language == Language.GUJARATI), 95.0)
+        _add_lang('gu', gu_conf)
+
+    if counts.get('ARABIC', 0) >= 4:
+        ar_only = ' '.join(re.findall(r'[\u0600-\u06FF]+', cleaned_full))
+        cvals = detector.compute_language_confidence_values(ar_only)
+        ar_conf = next((round(cv.value * 100.0, 2) for cv in cvals if cv.language == Language.ARABIC), 95.0)
+        _add_lang('ar', ar_conf)
+
+    if counts.get('CYRILLIC', 0) >= 4:
+        ru_only = ' '.join(re.findall(r'[\u0400-\u04FF]+', cleaned_full))
+        cvals = detector.compute_language_confidence_values(ru_only)
+        ru_conf = next((round(cv.value * 100.0, 2) for cv in cvals if cv.language == Language.RUSSIAN), 95.0)
+        _add_lang('ru', ru_conf)
+
+    if counts.get('JAPANESE', 0) >= 3:
+        _add_lang('ja', 95.0)
+    elif counts.get('HAN', 0) >= 3:
+        zh_only = ' '.join(re.findall(r'[\u4E00-\u9FFF]+', cleaned_full))
+        cvals = detector.compute_language_confidence_values(zh_only)
+        top = cvals[0] if cvals else None
+        if top and top.language == Language.JAPANESE and top.value >= 0.65:
+            _add_lang('ja', round(top.value * 100.0, 2))
+        else:
+            zh_conf = next((round(cv.value * 100.0, 2) for cv in cvals if cv.language == Language.CHINESE), 90.0)
+            _add_lang('zh', zh_conf)
+
+    # 2. Identify Latin-script language from isolated Latin lexical content (must have >= 6 letters)
+    latin_joined = ' '.join(latin_alpha_segments).strip()
+    latin_alpha_len = len(re.sub(r'[^A-Za-zÀ-ÖØ-öø-ÿ]', '', latin_joined))
+    if counts.get('LATIN', 0) >= 6 and latin_alpha_len >= 6:
+        cvals = detector.compute_language_confidence_values(latin_joined)
+        for cv in cvals:
+            if cv.language in SUPPORTED_LINGUA_MAP and SUPPORTED_LINGUA_MAP[cv.language] in {'en', 'fr', 'es', 'de'}:
+                if cv.value >= 0.35:
+                    _add_lang(SUPPORTED_LINGUA_MAP[cv.language], round(cv.value * 100.0, 2))
+                break
+
+    # Primary language selection:
+    # For bilingual Indian/regional documents with meaningful native script (>= 6 chars / >= 1 line),
+    # prioritize the native regional language first while listing both languages cleanly.
+    regional_entries = [e for e in detected_lang_entries if e['code'] in {'hi', 'gu', 'ar', 'ru', 'ja', 'zh'}]
+    if regional_entries:
+        primary_entry = max(regional_entries, key=lambda e: (e['line_count'], counts.get({'hi': 'DEVANAGARI', 'gu': 'GUJARATI', 'ar': 'ARABIC', 'ru': 'CYRILLIC', 'ja': 'JAPANESE', 'zh': 'HAN'}.get(e['code'], ''), 0)))
+    elif detected_lang_entries:
+        primary_entry = detected_lang_entries[0]
+    else:
+        primary_entry = None
+
+    primary_lang = primary_entry['code'] if primary_entry else 'unknown'
+    primary_lang_name = primary_entry['name'] if primary_entry else 'Unknown'
+    primary_conf = primary_entry['confidence'] if primary_entry else None
+
+    # Put primary language first in languages list & align scripts list
+    if primary_entry:
+        ordered_entries = [primary_entry] + [e for e in detected_lang_entries if e['code'] != primary_entry['code']]
+    else:
+        ordered_entries = detected_lang_entries
+
+    lang_names = [e['name'] for e in ordered_entries]
+    is_mixed = len(lang_names) > 1 or script_info['is_mixed_script']
+
+    ordered_scripts = list(script_info['scripts'])
+    if primary_lang == 'hi' and 'DEVANAGARI' in ordered_scripts:
+        ordered_scripts = ['DEVANAGARI'] + [s for s in ordered_scripts if s != 'DEVANAGARI']
+        effective_primary_script = 'DEVANAGARI'
+    else:
+        effective_primary_script = primary_script
 
     return {
         'detected_language': primary_lang,
-        'detected_language_name': LANGUAGE_NAMES.get(primary_lang, 'Unknown'),
-        'detected_script': primary_script,
+        'detected_language_name': primary_lang_name,
+        'detected_languages': lang_names,
+        'detected_script': effective_primary_script,
+        'detected_scripts': ordered_scripts,
         'language_confidence': primary_conf,
         'is_mixed_language': is_mixed,
         'is_rtl': script_info['is_rtl'],
-        'languages': detected_languages,
-        'scripts': script_info['scripts'],
-        'script_counts': script_info['script_counts'],
+        'languages': ordered_entries,
+        'scripts': ordered_scripts,
+        'script_counts': counts,
     }

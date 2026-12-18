@@ -105,6 +105,7 @@ def preprocess_page(bgr_image: np.ndarray, job_id=None, page_num: int = 1) -> di
         'page_num': page_num,
         'width': int(w),
         'height': int(h),
+        'deskewed_bgr': deskewed,
         'enhanced_bgr': enhanced_bgr,
         'adaptive_bgr': adaptive_bgr,
         'processed_rel_path': processed_rel_path,

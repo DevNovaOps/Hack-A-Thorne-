@@ -18,6 +18,7 @@ REQUIRED_FIELDS_BY_TYPE = {
     DocumentType.PASSPORT: ['full_name', 'document_number', 'date_of_birth', 'expiry_date'],
     DocumentType.VISA: ['document_number', 'full_name', 'expiry_date'],
     DocumentType.NATIONAL_ID: ['document_number', 'full_name', 'date_of_birth'],
+    DocumentType.AADHAAR: ['full_name', 'date_of_birth', 'gender'],
     DocumentType.DRIVING_LICENSE: ['document_number', 'full_name', 'date_of_birth', 'expiry_date'],
     DocumentType.PERMIT: ['document_number', 'full_name'],
     DocumentType.TRAVEL_AUTHORIZATION: ['document_number', 'full_name'],
@@ -105,8 +106,13 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
 
     fields_qs = list(ExtractedField.objects.filter(ocr_result=ocr_result))
     fields_by_name = {f.field_name: f for f in fields_qs}
-    effective_type = document.document_type if document.document_type != DocumentType.OTHER else ocr_result.detected_document_type
-    mrz = ocr_result.mrz_data or {}
+    if ocr_result.document_subtype == 'AADHAAR' or ocr_result.detected_document_type == DocumentType.AADHAAR:
+        effective_type = DocumentType.AADHAAR
+    elif document.document_type != DocumentType.OTHER:
+        effective_type = document.document_type
+    else:
+        effective_type = ocr_result.detected_document_type
+    mrz = {} if effective_type == DocumentType.AADHAAR else (ocr_result.mrz_data or {})
 
     findings = []
 
@@ -156,9 +162,13 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
             {
                 'rule_id': 'DATE_EXPIRY_CHECK',
                 'rule_label': 'Expiry Date Verification',
-                'validation_status': ValidationStatus.NEEDS_REVIEW if effective_type != DocumentType.NATIONAL_ID else ValidationStatus.NOT_APPLICABLE,
-                'severity': ValidationSeverity.MEDIUM,
-                'explanation': 'Expiry date could not be detected from the document.',
+                'validation_status': ValidationStatus.NEEDS_REVIEW if effective_type not in {DocumentType.NATIONAL_ID, DocumentType.AADHAAR} else ValidationStatus.NOT_APPLICABLE,
+                'severity': ValidationSeverity.MEDIUM if effective_type not in {DocumentType.NATIONAL_ID, DocumentType.AADHAAR} else ValidationSeverity.LOW,
+                'explanation': (
+                    f'{effective_type} documents do not carry an expiry date.'
+                    if effective_type in {DocumentType.NATIONAL_ID, DocumentType.AADHAAR}
+                    else 'Expiry date could not be detected from the document.'
+                ),
                 'related_field': 'expiry_date',
                 'evidence': {},
             }
@@ -250,10 +260,35 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
             }
         )
 
-    # C. Document number format
+    # C. Document number / masked identifier format
     doc_num_raw = (fields_by_name.get('document_number').extracted_value if fields_by_name.get('document_number') else '') or mrz.get('document_number', '')
     doc_num_clean = _normalize_doc_num(doc_num_raw)
-    if not doc_num_clean:
+    if effective_type == DocumentType.AADHAAR:
+        if doc_num_raw and re.match(r'^(?:X{4}\s?X{4}\s?\d{4}|\d{12})$', doc_num_raw.strip(), re.IGNORECASE):
+            findings.append(
+                {
+                    'rule_id': 'DOC_NUMBER_FORMAT',
+                    'rule_label': 'Masked Aadhaar Identifier',
+                    'validation_status': ValidationStatus.PASS,
+                    'severity': ValidationSeverity.LOW,
+                    'explanation': 'Aadhaar identifier format verified and masked for privacy.',
+                    'related_field': 'document_number',
+                    'evidence': {'masked': True},
+                }
+            )
+        else:
+            findings.append(
+                {
+                    'rule_id': 'DOC_NUMBER_FORMAT',
+                    'rule_label': 'Masked Aadhaar Identifier',
+                    'validation_status': ValidationStatus.NEEDS_REVIEW,
+                    'severity': ValidationSeverity.LOW,
+                    'explanation': 'Aadhaar identifier was not clearly detected or could not be verified.',
+                    'related_field': 'document_number',
+                    'evidence': {},
+                }
+            )
+    elif not doc_num_clean:
         findings.append(
             {
                 'rule_id': 'DOC_NUMBER_FORMAT',
@@ -290,8 +325,8 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
             }
         )
 
-    # D. MRZ structure and check-digit validation
-    if mrz.get('detected'):
+    # D. MRZ structure and check-digit validation (ONLY for MRZ-bearing document types)
+    if effective_type != DocumentType.AADHAAR and mrz.get('detected'):
         mrz_checks = mrz.get('checks') or []
         if mrz.get('malformed'):
             findings.append(
@@ -351,7 +386,7 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
                         },
                     }
                 )
-    else:
+    elif effective_type != DocumentType.AADHAAR:
         mrz_applicable = effective_type in {DocumentType.PASSPORT, DocumentType.VISA}
         findings.append(
             {
@@ -370,7 +405,7 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
         )
 
     # E. Cross-field consistency (Visual OCR vs MRZ) — report each field individually
-    if mrz.get('detected') and not mrz.get('malformed'):
+    if effective_type != DocumentType.AADHAAR and mrz.get('detected') and not mrz.get('malformed'):
         comparisons = [
             ('CROSS_FIELD_MRZ_NAME', 'Visual vs MRZ Name', 'full_name', fields_by_name.get('full_name').extracted_value if fields_by_name.get('full_name') else '', mrz.get('full_name', ''), lambda vis, mrz_v: _normalize_name(vis) == _normalize_name(mrz_v), bool),
             ('CROSS_FIELD_MRZ_DOC_NUMBER', 'Visual vs MRZ Document Number', 'document_number', fields_by_name.get('document_number').extracted_value if fields_by_name.get('document_number') else '', mrz.get('document_number', ''), lambda vis, mrz_v: _normalize_doc_num(vis) == _normalize_doc_num(mrz_v), _normalize_doc_num),

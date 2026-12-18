@@ -245,9 +245,17 @@ def _probe_osd(bgr_image) -> dict:
         return {}
 
 
-def _run_with_adaptive_fallback(primary_fn, preprocessed: dict, min_conf: float = 78.0) -> tuple[list[dict], float]:
-    """Run an OCR callable on enhanced_bgr and fall back to adaptive_bgr only if sparse or low-confidence."""
-    lines_primary, avg_primary = primary_fn(preprocessed['enhanced_bgr'])
+def _run_with_adaptive_fallback(
+    primary_fn,
+    preprocessed: dict,
+    min_conf: float = 78.0,
+    primary_key: str = 'enhanced_bgr',
+) -> tuple[list[dict], float]:
+    """Run an OCR callable on primary image variant, falling back to adaptive_bgr only if sparse or low-confidence."""
+    primary_img = preprocessed.get(primary_key)
+    if primary_img is None:
+        primary_img = preprocessed['enhanced_bgr']
+    lines_primary, avg_primary = primary_fn(primary_img)
     if len(lines_primary) >= 3 and avg_primary >= min_conf:
         return lines_primary, avg_primary
 
@@ -302,10 +310,13 @@ def _run_explicit_language(preprocessed: dict, lang_code: str, page_num: int) ->
     if code in tess_map:
         tspec = tess_map[code]
         if _tesseract_available() and _has_tessdata_langs(tspec):
+            psm_mode = 3 if code in {'hi', 'gu'} else 6
+            img_key = 'deskewed_bgr' if code in {'hi', 'gu'} else 'enhanced_bgr'
             lines, _ = _run_with_adaptive_fallback(
-                lambda img: _run_tesseract(img, page_num, tspec, psm=6),
+                lambda img: _run_tesseract(img, page_num, tspec, psm=psm_mode),
                 preprocessed,
                 min_conf=68.0,
+                primary_key=img_key,
             )
             return {
                 'lines': lines,
@@ -429,29 +440,37 @@ def run_multilingual_ocr_on_page(
     en_text = '\n'.join(ln['text'] for ln in en_lines)
     en_lang_info = detect_language_and_script(en_text, en_lines) if en_lines else {'detected_language': 'unknown'}
 
-    # Probe Indic/Arabic scripts BEFORE European Latin upgrade whenever OSD is absent/low-confidence,
-    # any line is low-confidence (mixed/non-Latin glyphs misread by EN), or RapidOCR failed Latin verification
-    has_weak_line = any(ln['confidence'] < 78.0 for ln in en_lines)
+    # Probe Indic/bilingual scripts BEFORE European Latin upgrade whenever OSD is absent/low-confidence,
+    # any line is low-confidence (< 85%, typical when EN reads Hindi/Gujarati), Indian ID signals appear without MRZ,
+    # or RapidOCR failed Latin verification
+    upper_en = en_text.upper()
+    has_weak_line = any(ln['confidence'] < 85.0 for ln in en_lines)
+    indian_bilingual_hint = (
+        any(k in upper_en for k in ('GOVERNMENT OF INDIA', 'AADHAAR', 'AADHAR', 'UIDAI', 'UNIQUE IDENTIFICATION'))
+        and '<<' not in upper_en
+    )
     needs_script_probe = (
         not osd
         or osd_script != 'latin'
-        or osd_conf < 1.6
+        or osd_conf < 2.0
         or has_weak_line
+        or indian_bilingual_hint
         or not _looks_like_clean_latin_or_mrz(en_lines)
     )
 
     if needs_script_probe and _tesseract_available() and _has_tessdata_langs('eng+hin+guj'):
-        indic_lines, _ = _run_tesseract(enhanced, page_num, 'eng+hin+guj', psm=6)
+        probe_img = preprocessed.get('deskewed_bgr') if preprocessed.get('deskewed_bgr') is not None else enhanced
+        indic_lines, _ = _run_tesseract(probe_img, page_num, 'eng+hin+guj', psm=3)
         indic_text = '\n'.join(ln['text'] for ln in indic_lines)
         indic_scr = analyze_scripts(indic_text)
         guj_cnt = indic_scr['script_counts'].get('GUJARATI', 0)
         dev_cnt = indic_scr['script_counts'].get('DEVANAGARI', 0)
-        if guj_cnt >= 6 and guj_cnt >= dev_cnt:
+        if guj_cnt >= 4 and guj_cnt >= dev_cnt:
             routed = _run_explicit_language(preprocessed, 'gu', page_num)
             if routed:
                 routed['probe'] = {'osd': osd, 'indic_resolved': 'gu'}
                 return routed
-        if dev_cnt >= 6:
+        if dev_cnt >= 4:
             routed = _run_explicit_language(preprocessed, 'hi', page_num)
             if routed:
                 routed['probe'] = {'osd': osd, 'indic_resolved': 'hi'}

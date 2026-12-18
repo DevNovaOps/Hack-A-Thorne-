@@ -12,9 +12,9 @@ from apps.audit.services import record_audit_event
 from apps.ocr.models import ExtractedField, OCRJob, OCRJobStatus, OCRResult
 from apps.screenings.models import Screening, ScreeningStatus
 
-from .classifier import classify_document
+from .classifier import classify_document_with_profile
 from .engine import get_engine_version, run_multilingual_ocr_on_page
-from .extractor import extract_structured_fields
+from .extractor import extract_structured_fields, mask_sensitive_text_for_aadhaar
 from .language import detect_language_and_script
 from .mrz import parse_mrz
 from .preprocessing import OCRProcessingError, load_document_pages, preprocess_page
@@ -124,21 +124,37 @@ def process_document_ocr(
 
         lang_info = detect_language_and_script(raw_text, all_lines)
         lang_details = {
-            'languages': lang_info.get('languages', []),
-            'scripts': lang_info.get('scripts', []),
+            'languages': lang_info.get('detected_languages', []),
+            'language_entries': lang_info.get('languages', []),
+            'scripts': lang_info.get('detected_scripts', []),
             'script_counts': lang_info.get('script_counts', {}),
+            'is_mixed_language': lang_info.get('is_mixed_language', False),
+            'primary_language': lang_info.get('detected_language_name', 'Unknown'),
             'probes': probe_notes,
             'language_hint': language_hint,
             'translation_requested': bool(translate),
         }
 
         mrz_data = parse_mrz(all_lines)
-        detected_type, cls_conf, cls_status = classify_document(
+        detected_type, doc_subtype, cls_conf, cls_status = classify_document_with_profile(
             raw_text=raw_text,
             mrz_data=mrz_data,
             declared_type=document.document_type,
         )
-        extraction_type = document.document_type if document.document_type != 'OTHER' else detected_type
+        # Override mismatched default declared type when genuine Aadhaar evidence is classified without MRZ
+        if (
+            detected_type == 'AADHAAR'
+            and not mrz_data.get('detected')
+            and (cls_status == 'CLASSIFIED' or document.document_type in {'OTHER', 'NATIONAL_ID', 'AADHAAR'})
+        ):
+            extraction_type = 'AADHAAR'
+            doc_subtype = 'AADHAAR'
+        else:
+            extraction_type = document.document_type if document.document_type != 'OTHER' else detected_type
+
+        if extraction_type == 'AADHAAR':
+            mrz_data = {'detected': False, 'applicable': False, 'reason': 'Not applicable for Aadhaar documents.'}
+
         fields = extract_structured_fields(
             document_type=extraction_type,
             lines=all_lines,
@@ -147,23 +163,41 @@ def process_document_ocr(
             translate=translate,
         )
 
+        # Mask sensitive 12-digit Aadhaar numbers across raw text & page payloads by default
+        persisted_raw_text = mask_sensitive_text_for_aadhaar(raw_text) if extraction_type == 'AADHAAR' else raw_text
+        if extraction_type == 'AADHAAR':
+            for pmeta in pages_meta:
+                for pln in pmeta.get('lines', []):
+                    pln['text'] = mask_sensitive_text_for_aadhaar(pln.get('text', ''))
+
+        field_confs = [
+            float(f['field_confidence'])
+            for f in fields
+            if f.get('extracted_value') and f.get('field_confidence') is not None
+        ]
+        avg_field_conf = round(sum(field_confs) / len(field_confs), 2) if field_confs else None
+
         duration_ms = int((time.perf_counter() - t_start) * 1000)
 
         with transaction.atomic():
             ocr_result = OCRResult.objects.create(
                 job=job,
                 document=document,
-                raw_text=raw_text,
+                raw_text=persisted_raw_text,
                 pages_data=pages_meta,
                 average_confidence=avg_confidence,
+                field_extraction_confidence=avg_field_conf,
                 detected_language=lang_info['detected_language'],
                 detected_language_name=lang_info['detected_language_name'],
+                detected_languages=lang_info.get('detected_languages', []),
                 detected_script=lang_info['detected_script'],
+                detected_scripts=lang_info.get('detected_scripts', []),
                 language_confidence=lang_info['language_confidence'],
                 is_mixed_language=lang_info['is_mixed_language'],
                 is_rtl=lang_info['is_rtl'],
                 language_details=lang_details,
                 detected_document_type=detected_type,
+                document_subtype=doc_subtype,
                 classification_confidence=cls_conf,
                 classification_status=cls_status,
                 mrz_detected=bool(mrz_data.get('detected')),
@@ -183,6 +217,7 @@ def process_document_ocr(
                         translated_value=f.get('translated_value', ''),
                         source_language=f.get('source_language', ''),
                         confidence=f['confidence'],
+                        field_confidence=f.get('field_confidence'),
                         source_page=f['source_page'],
                         bounding_box=f['bounding_box'],
                         extraction_status=f['extraction_status'],
