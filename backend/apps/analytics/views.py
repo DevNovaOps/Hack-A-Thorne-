@@ -17,6 +17,7 @@ from common.responses import success_response
 DOC_TYPE_COLORS = {
     'PASSPORT': '#2589FF',
     'NATIONAL_ID': '#A855F7',
+    'AADHAAR': '#F59E0B',
     'DRIVING_LICENSE': '#FF8A3D',
     'VISA': '#00D9FF',
     'PERMIT': '#22C985',
@@ -27,6 +28,7 @@ DOC_TYPE_COLORS = {
 DOC_TYPE_LABELS = {
     'PASSPORT': 'Passport',
     'NATIONAL_ID': 'National ID',
+    'AADHAAR': 'Aadhaar Card',
     'DRIVING_LICENSE': 'Driving Licence',
     'VISA': 'Visa',
     'PERMIT': 'Permit',

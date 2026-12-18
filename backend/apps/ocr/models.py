@@ -105,14 +105,18 @@ class OCRResult(models.Model):
     raw_text = models.TextField(blank=True, default='')
     pages_data = models.JSONField(default=list, blank=True)
     average_confidence = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    field_extraction_confidence = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     detected_language = models.CharField(max_length=16, blank=True, default='unknown', db_index=True)
     detected_language_name = models.CharField(max_length=64, blank=True, default='Unknown')
+    detected_languages = models.JSONField(default=list, blank=True)
     detected_script = models.CharField(max_length=32, blank=True, default='UNKNOWN', db_index=True)
+    detected_scripts = models.JSONField(default=list, blank=True)
     language_confidence = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     is_mixed_language = models.BooleanField(default=False)
     is_rtl = models.BooleanField(default=False)
     language_details = models.JSONField(default=dict, blank=True)
     detected_document_type = models.CharField(max_length=32, default='OTHER')
+    document_subtype = models.CharField(max_length=64, blank=True, default='', db_index=True)
     classification_confidence = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     classification_status = models.CharField(
         max_length=24,
@@ -149,6 +153,7 @@ class ExtractedField(models.Model):
     translated_value = models.TextField(blank=True, default='')
     source_language = models.CharField(max_length=16, blank=True, default='')
     confidence = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    field_confidence = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     source_page = models.PositiveIntegerField(default=1)
     bounding_box = models.JSONField(null=True, blank=True)
     extraction_status = models.CharField(
