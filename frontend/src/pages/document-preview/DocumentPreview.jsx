@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -23,6 +23,7 @@ import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import { useScreening } from '../../hooks/useScreening';
 import { formatFileSize } from '../../common/scripts/common';
 import { validateScreeningFile } from '../../common/scripts/validation';
+import { fetchDocumentContentUrl } from '../../services/documentService';
 import { IMAGE_QUALITY_CHECKS } from './DocumentPreview.js';
 import './DocumentPreview.css';
 
@@ -32,6 +33,7 @@ export default function DocumentPreview() {
   const {
     workflowData,
     uploadedFile,
+    setUploadedFile,
     previewTransform,
     setPreviewTransform,
     addDocumentPage,
@@ -39,6 +41,23 @@ export default function DocumentPreview() {
   } = useScreening();
 
   const [selectedPageIdx, setSelectedPageIdx] = useState(0);
+
+  useEffect(() => {
+    if (!uploadedFile?.documentId || uploadedFile?.previewUrl) return;
+    let cancelled = false;
+    fetchDocumentContentUrl(uploadedFile.documentId)
+      .then((objectUrl) => {
+        if (!cancelled && objectUrl) {
+          setUploadedFile((prev) => (prev ? { ...prev, previewUrl: objectUrl } : prev));
+        }
+      })
+      .catch(() => {
+        // Ignore if preview stream unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [uploadedFile?.documentId, uploadedFile?.previewUrl, setUploadedFile]);
 
   const allPages = [
     {

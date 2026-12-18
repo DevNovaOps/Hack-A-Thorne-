@@ -60,10 +60,10 @@ export default function Dashboard() {
       const q = searchQuery.trim().toLowerCase();
       const matchesQuery =
         !q ||
-        c.id.toLowerCase().includes(q) ||
-        c.shortId.toLowerCase().includes(q) ||
-        c.subjectName.toLowerCase().includes(q) ||
-        c.documentType.toLowerCase().includes(q);
+        String(c.id || '').toLowerCase().includes(q) ||
+        String(c.shortId || '').toLowerCase().includes(q) ||
+        String(c.subjectName || '').toLowerCase().includes(q) ||
+        String(c.documentType || '').toLowerCase().includes(q);
       return matchesRisk && matchesQuery;
     });
   }, [cases, riskFilter, searchQuery]);

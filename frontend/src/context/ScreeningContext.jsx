@@ -2,6 +2,8 @@ import { createContext, useCallback, useEffect, useMemo, useState } from 'react'
 import { INITIAL_CASES } from '../data/mockCases';
 import { INITIAL_WORKFLOW_SUBJECTS } from '../data/mockScreenings';
 import { useAuth } from '../hooks/useAuth';
+import { USE_MOCK_DOCS_SCREENINGS } from '../services/api';
+import { fetchScreeningCases } from '../services/caseService';
 
 export const ScreeningContext = createContext(null);
 
@@ -109,7 +111,7 @@ function buildCustomWorkflowSubject({ fileMeta, screeningType, caseRef, remarks,
 }
 
 export function ScreeningProvider({ children }) {
-  const { user } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const activeOfficerName = user?.name || 'Officer Tan';
 
   const [activeSubjectKey, setActiveSubjectKey] = useState('emily');
@@ -159,6 +161,32 @@ export function ScreeningProvider({ children }) {
   ]);
 
   const [toasts, setToasts] = useState([]);
+
+  const refreshCases = useCallback(async () => {
+    if (USE_MOCK_DOCS_SCREENINGS || !isAuthenticated) return;
+    try {
+      const backendCases = await fetchScreeningCases();
+      setCases((prev) => {
+        const backendIds = new Set(backendCases.map((c) => c.id));
+        const remaining = prev.filter((c) => !backendIds.has(c.id));
+        return [...backendCases, ...remaining];
+      });
+    } catch {
+      // Keep current cases if API is temporarily unavailable
+    }
+  }, [isAuthenticated]);
+
+  const registerBackendCase = useCallback((backendCase) => {
+    if (!backendCase) return;
+    setCases((prev) => {
+      const filtered = prev.filter((c) => c.id !== backendCase.id);
+      return [backendCase, ...filtered];
+    });
+  }, []);
+
+  useEffect(() => {
+    refreshCases();
+  }, [refreshCases]);
 
   useEffect(() => {
     try {
@@ -561,6 +589,8 @@ export function ScreeningProvider({ children }) {
       saveDecisionDraft,
       recordOfficerDecision,
       addCaseNote,
+      refreshCases,
+      registerBackendCase,
     }),
     [
       activeSubjectKey,
@@ -583,6 +613,8 @@ export function ScreeningProvider({ children }) {
       saveDecisionDraft,
       recordOfficerDecision,
       addCaseNote,
+      refreshCases,
+      registerBackendCase,
     ]
   );
 

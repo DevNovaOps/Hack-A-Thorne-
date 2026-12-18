@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 export const USE_MOCK_AUTH = import.meta.env.VITE_USE_MOCK_AUTH === 'true';
+export const USE_MOCK_DOCS_SCREENINGS = import.meta.env.VITE_USE_MOCK_DOCS_SCREENINGS === 'true';
 export const USE_MOCK_DATA = import.meta.env.VITE_USE_MOCK_DATA !== 'false';
 
 export const ACCESS_TOKEN_KEY = 'verishield_access_token';

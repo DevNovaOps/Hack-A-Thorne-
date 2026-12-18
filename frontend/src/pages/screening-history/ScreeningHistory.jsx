@@ -59,9 +59,9 @@ export default function ScreeningHistory() {
       const okDoc = docFilter === 'All' || c.documentType === docFilter;
       const okQ =
         !q ||
-        c.id.toLowerCase().includes(q) ||
-        c.subjectName.toLowerCase().includes(q) ||
-        c.documentNumber.toLowerCase().includes(q);
+        String(c.id || '').toLowerCase().includes(q) ||
+        String(c.subjectName || '').toLowerCase().includes(q) ||
+        String(c.documentNumber || '').toLowerCase().includes(q);
 
       let okDate = true;
       if (dateFilter !== 'all' && latestCaseTimeMs > 0) {

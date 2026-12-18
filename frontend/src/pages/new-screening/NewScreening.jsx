@@ -61,6 +61,7 @@ export default function NewScreening() {
     selectWorkflowPreset,
     startCustomScreening,
     updateScreeningMetadata,
+    registerBackendCase,
     addToast,
   } = useScreening();
 
@@ -103,20 +104,26 @@ export default function NewScreening() {
       : { resolution: 'PDF Vector / Embedded Scan', qualityScore: 94 };
 
     try {
-      await uploadDocumentFile(file);
+      const selectedCategory = uploadedFile?.category || 'Passport';
+      const uploadedDoc = await uploadDocumentFile(file, {
+        documentType: selectedCategory,
+      });
       setUploadProgress(100);
 
       const fileMeta = {
-        name: file.name,
-        sizeLabel: formatFileSize(file.size),
-        type: file.type || (isPdf ? 'application/pdf' : 'image/jpeg'),
+        documentId: uploadedDoc?.id || null,
+        backendContentUrl: uploadedDoc?.contentUrl || null,
+        screeningId: null,
+        name: uploadedDoc?.fileName || file.name,
+        sizeLabel: uploadedDoc?.sizeLabel || formatFileSize(file.size),
+        type: uploadedDoc?.mimeType || file.type || (isPdf ? 'application/pdf' : 'image/jpeg'),
         previewUrl,
         isImage,
         isPdf,
         isCustomFile: true,
         resolution: imageMeta.resolution,
         qualityScore: imageMeta.qualityScore,
-        category: uploadedFile?.category || 'Passport',
+        category: selectedCategory,
         caseRef: '',
         screeningType,
         remarks,
@@ -176,15 +183,35 @@ export default function NewScreening() {
 
     try {
       setContinuing(true);
-      await startDocumentScreening({
-        presetKey: activeSubjectKey === 'custom' ? null : activeSubjectKey,
-        fileName: uploadedFile.name,
-        category: uploadedFile.category,
-        caseRef,
-        screeningType,
-        remarks,
-      });
-      updateScreeningMetadata({ caseRef, screeningType, remarks });
+      let nextCaseRef = caseRef;
+      if (uploadedFile?.documentId && !uploadedFile?.screeningId) {
+        const createdCase = await startDocumentScreening({
+          documentId: uploadedFile.documentId,
+          fileName: uploadedFile.name,
+          category: uploadedFile.category,
+          caseRef: userEditedCaseRef ? caseRef : '',
+          screeningType,
+          remarks,
+        });
+        if (createdCase?.id) {
+          nextCaseRef = createdCase.id;
+          setCaseRef(createdCase.id);
+          registerBackendCase(createdCase);
+          setUploadedFile((prev) =>
+            prev ? { ...prev, screeningId: createdCase.backendId, caseRef: createdCase.id } : prev
+          );
+        }
+      } else {
+        await startDocumentScreening({
+          presetKey: activeSubjectKey === 'custom' ? null : activeSubjectKey,
+          fileName: uploadedFile.name,
+          category: uploadedFile.category,
+          caseRef,
+          screeningType,
+          remarks,
+        });
+      }
+      updateScreeningMetadata({ caseRef: nextCaseRef, screeningType, remarks });
       navigate('/screening/preview');
     } catch (err) {
       setFileError(err.message || 'Failed to start screening session.');
