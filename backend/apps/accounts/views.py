@@ -225,14 +225,17 @@ class ForgotPasswordView(APIView):
         email = serializer.validated_data['email']
 
         user = User.objects.filter(email__iexact=email, is_active=True).first()
+        response_data = {}
         if user is not None:
             uid = urlsafe_base64_encode(force_bytes(user.pk))
             token = default_token_generator.make_token(user)
-            frontend_origin = (
-                settings.CORS_ALLOWED_ORIGINS[0]
-                if settings.CORS_ALLOWED_ORIGINS
-                else 'http://localhost:5173'
-            )
+            request_origin = request.headers.get('Origin')
+            if request_origin and request_origin in settings.CORS_ALLOWED_ORIGINS:
+                frontend_origin = request_origin
+            elif settings.CORS_ALLOWED_ORIGINS:
+                frontend_origin = settings.CORS_ALLOWED_ORIGINS[0]
+            else:
+                frontend_origin = 'http://localhost:5173'
             reset_url = f'{frontend_origin}/reset-password?uid={uid}&token={token}'
 
             send_mail(
@@ -255,8 +258,15 @@ class ForgotPasswordView(APIView):
                 metadata={'email': user.email},
             )
 
+            # In local dev without SMTP configured, return the reset URL so it can be tested in-browser.
+            if (
+                settings.DEBUG
+                and getattr(settings, 'EMAIL_BACKEND', '') == 'django.core.mail.backends.console.EmailBackend'
+            ):
+                response_data['reset_url'] = reset_url
+
         return success_response(
-            data={},
+            data=response_data,
             message='If an account exists with this email, password reset instructions have been sent.',
         )
 

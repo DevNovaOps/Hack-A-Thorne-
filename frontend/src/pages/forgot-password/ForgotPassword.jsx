@@ -13,11 +13,13 @@ export default function ForgotPassword() {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  const [resetPath, setResetPath] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setResetPath('');
     if (!isValidEmail(email)) {
       setError('Enter a valid officer email address.');
       return;
@@ -25,7 +27,16 @@ export default function ForgotPassword() {
 
     try {
       setSubmitting(true);
-      await requestPasswordReset(email);
+      const res = await requestPasswordReset(email);
+      const devResetUrl = res?.data?.reset_url;
+      if (devResetUrl) {
+        try {
+          const parsed = new URL(devResetUrl);
+          setResetPath(`${parsed.pathname}${parsed.search}`);
+        } catch {
+          // ignore malformed dev URL
+        }
+      }
       setSent(true);
     } catch (err) {
       setError(err.message || 'Unable to send reset instructions.');
@@ -47,6 +58,11 @@ export default function ForgotPassword() {
             If an officer account exists for <strong>{email}</strong>, password recovery instructions have been dispatched.
           </p>
           <div className="vs-forgot-actions">
+            {resetPath && (
+              <Link to={resetPath} className="vs-auth-link">
+                Continue to Reset Password &rarr;
+              </Link>
+            )}
             <Link to="/login" className="vs-auth-link">
               <ArrowLeft size={14} aria-hidden="true" /> Return to Sign In
             </Link>
