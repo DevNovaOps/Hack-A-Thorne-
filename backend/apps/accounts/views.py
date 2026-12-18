@@ -1,0 +1,285 @@
+"""Authentication, profile, and password management API views."""
+
+from django.conf import settings
+from django.contrib.auth import authenticate, get_user_model
+from django.contrib.auth.tokens import default_token_generator
+from django.core.mail import send_mail
+from django.utils.encoding import force_bytes
+from django.utils.http import urlsafe_base64_encode
+from rest_framework import status
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.views import APIView
+from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from apps.audit.models import AuditEventType
+from apps.audit.services import record_audit_event
+from common.responses import error_response, success_response
+from common.throttling import AuthRateThrottle
+
+from .serializers import (
+    ChangePasswordSerializer,
+    ForgotPasswordSerializer,
+    LoginSerializer,
+    LogoutSerializer,
+    ProfileUpdateSerializer,
+    RegisterSerializer,
+    ResetPasswordSerializer,
+    UserSerializer,
+)
+
+User = get_user_model()
+
+
+def _issue_tokens_for_user(user):
+    refresh = RefreshToken.for_user(user)
+    return {
+        'access': str(refresh.access_token),
+        'refresh': str(refresh),
+        'user': UserSerializer(user).data,
+    }
+
+
+class RegisterView(APIView):
+    """Register a new VeriShield AI user and issue JWT tokens."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [AuthRateThrottle]
+
+    def post(self, request):
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+
+        record_audit_event(
+            AuditEventType.USER_REGISTERED,
+            user=user,
+            request=request,
+            metadata={'email': user.email},
+        )
+
+        return success_response(
+            data=_issue_tokens_for_user(user),
+            message='Registration successful',
+            status_code=status.HTTP_201_CREATED,
+        )
+
+
+class LoginView(APIView):
+    """Authenticate with email + password and issue JWT access and refresh tokens."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [AuthRateThrottle]
+
+    def post(self, request):
+        serializer = LoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        email = serializer.validated_data['email']
+        password = serializer.validated_data['password']
+        user = authenticate(request=request, email=email, password=password)
+
+        if user is None or not user.is_active:
+            record_audit_event(
+                AuditEventType.LOGIN_FAILED,
+                request=request,
+                metadata={'email': email},
+            )
+            return error_response(
+                message='Invalid credentials',
+                errors={},
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        record_audit_event(
+            AuditEventType.LOGIN_SUCCESS,
+            user=user,
+            request=request,
+            metadata={'email': user.email},
+        )
+
+        return success_response(
+            data=_issue_tokens_for_user(user),
+            message='Login successful',
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class LogoutView(APIView):
+    """Blacklist the provided refresh token to terminate the session."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = LogoutSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        record_audit_event(
+            AuditEventType.LOGOUT,
+            user=request.user,
+            request=request,
+        )
+
+        return success_response(
+            data={},
+            message='Logout successful',
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class TokenRefreshAPIView(APIView):
+    """Generate a fresh access token (and rotated refresh token) from a valid refresh token."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [AuthRateThrottle]
+
+    def post(self, request):
+        serializer = TokenRefreshSerializer(data=request.data)
+        try:
+            serializer.is_valid(raise_exception=True)
+        except (TokenError, InvalidToken) as exc:
+            return error_response(
+                message='Refresh token is invalid or expired.',
+                errors={'refresh': str(exc)},
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        return success_response(
+            data=serializer.validated_data,
+            message='Token refreshed successfully',
+            status_code=status.HTTP_200_OK,
+        )
+
+
+class MeView(APIView):
+    """Retrieve or update the authenticated user's profile."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return success_response(
+            data={'user': UserSerializer(request.user).data},
+            message='Profile retrieved successfully',
+        )
+
+    def patch(self, request):
+        serializer = ProfileUpdateSerializer(
+            instance=request.user,
+            data=request.data,
+            partial=True,
+        )
+        serializer.is_valid(raise_exception=True)
+        changed_fields = list(serializer.validated_data.keys())
+        user = serializer.save()
+
+        record_audit_event(
+            AuditEventType.PROFILE_UPDATED,
+            user=user,
+            request=request,
+            metadata={'updated_fields': changed_fields},
+        )
+
+        return success_response(
+            data={'user': UserSerializer(user).data},
+            message='Profile updated successfully',
+        )
+
+
+class ChangePasswordView(APIView):
+    """Change the authenticated user's password."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ChangePasswordSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+
+        record_audit_event(
+            AuditEventType.PASSWORD_CHANGED,
+            user=request.user,
+            request=request,
+        )
+
+        return success_response(
+            data={},
+            message='Password changed successfully',
+        )
+
+
+class ForgotPasswordView(APIView):
+    """Initiate a time-limited password reset without leaking account existence."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [AuthRateThrottle]
+
+    def post(self, request):
+        serializer = ForgotPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data['email']
+
+        user = User.objects.filter(email__iexact=email, is_active=True).first()
+        if user is not None:
+            uid = urlsafe_base64_encode(force_bytes(user.pk))
+            token = default_token_generator.make_token(user)
+            frontend_origin = (
+                settings.CORS_ALLOWED_ORIGINS[0]
+                if settings.CORS_ALLOWED_ORIGINS
+                else 'http://localhost:5173'
+            )
+            reset_url = f'{frontend_origin}/reset-password?uid={uid}&token={token}'
+
+            send_mail(
+                subject='VeriShield AI — Password Reset Instructions',
+                message=(
+                    f'Hello {user.full_name},\n\n'
+                    f'Use the following time-limited link to reset your VeriShield AI password:\n'
+                    f'{reset_url}\n\n'
+                    f'If you did not request this reset, you can ignore this message.'
+                ),
+                from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'no-reply@verishield.local'),
+                recipient_list=[user.email],
+                fail_silently=True,
+            )
+
+            record_audit_event(
+                AuditEventType.PASSWORD_RESET_REQUESTED,
+                user=user,
+                request=request,
+                metadata={'email': user.email},
+            )
+
+        return success_response(
+            data={},
+            message='If an account exists with this email, password reset instructions have been sent.',
+        )
+
+
+class ResetPasswordView(APIView):
+    """Complete password reset using a valid uid and time-limited token."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = [AuthRateThrottle]
+
+    def post(self, request):
+        serializer = ResetPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+
+        record_audit_event(
+            AuditEventType.PASSWORD_RESET_COMPLETED,
+            user=user,
+            request=request,
+        )
+
+        return success_response(
+            data={},
+            message='Password reset successful. You may now sign in with your new password.',
+        )
