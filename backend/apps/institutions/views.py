@@ -1,1 +1,0 @@
-"""API views for institutions."""
