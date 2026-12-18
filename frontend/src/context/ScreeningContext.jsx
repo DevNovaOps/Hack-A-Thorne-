@@ -60,6 +60,10 @@ function mapOcrResultToWorkflow(ocrPayload) {
     key: f.field_name,
     label: f.field_label,
     value: f.extracted_value || '',
+    normalizedValue: f.normalized_value || '',
+    transliteratedValue: f.transliterated_value || '',
+    translatedValue: f.translated_value || '',
+    sourceLanguage: f.source_language || '',
     confidence: f.confidence !== null && f.confidence !== undefined ? Number(f.confidence) : null,
     sourcePage: f.source_page || 1,
     boundingBox: f.bounding_box || null,
@@ -85,12 +89,24 @@ function mapOcrResultToWorkflow(ocrPayload) {
       version: result.job?.version,
       engineName: result.job?.engine_name,
       engineVersion: result.job?.engine_version,
+      modelVersion: result.job?.model_version || '',
+      selectedBackend: result.job?.selected_backend || 'auto',
       pageCount: result.job?.page_count,
       durationMs: result.job?.duration_ms,
       averageConfidence:
         result.average_confidence !== null && result.average_confidence !== undefined
           ? Number(result.average_confidence)
           : null,
+      detectedLanguage: result.detected_language || 'unknown',
+      detectedLanguageName: result.detected_language_name || 'Unknown',
+      detectedScript: result.detected_script || 'UNKNOWN',
+      languageConfidence:
+        result.language_confidence !== null && result.language_confidence !== undefined
+          ? Number(result.language_confidence)
+          : null,
+      isMixedLanguage: Boolean(result.is_mixed_language),
+      isRtl: Boolean(result.is_rtl),
+      languageDetails: result.language_details || {},
       detectedDocumentType: result.detected_document_type,
       classificationConfidence:
         result.classification_confidence !== null && result.classification_confidence !== undefined
@@ -261,7 +277,7 @@ export function ScreeningProvider({ children }) {
     });
   }, []);
 
-  const runOcrForDocument = useCallback(async (documentId, { force = false } = {}) => {
+  const runOcrForDocument = useCallback(async (documentId, { force = false, language = 'auto', translate = false } = {}) => {
     if (!documentId) return null;
     let payload = null;
     if (!force) {
@@ -271,7 +287,7 @@ export function ScreeningProvider({ children }) {
       }
     }
     if (!payload) {
-      payload = await processDocumentOcr(documentId);
+      payload = await processDocumentOcr(documentId, { language, translate });
     }
     const mapped = mapOcrResultToWorkflow(payload);
     if (mapped) {

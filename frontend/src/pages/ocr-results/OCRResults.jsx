@@ -42,23 +42,25 @@ export default function OCRResults() {
   const [ocrError, setOcrError] = useState('');
   const [rawExpanded, setRawExpanded] = useState(true);
   const [zoom, setZoom] = useState(100);
+  const [languageHint, setLanguageHint] = useState('auto');
+  const [translateRequested, setTranslateRequested] = useState(false);
 
   const documentId = uploadedFile?.documentId || workflowData.id;
 
   const executeOcr = useCallback(
-    async ({ force = false } = {}) => {
+    async ({ force = false, language = languageHint, translate = translateRequested } = {}) => {
       if (!documentId) return;
       try {
         setLoading(true);
         setOcrError('');
-        await runOcrForDocument(documentId, { force });
+        await runOcrForDocument(documentId, { force, language, translate });
       } catch (err) {
         setOcrError(err?.message || 'OCR processing failed for this document.');
       } finally {
         setLoading(false);
       }
     },
-    [documentId, runOcrForDocument]
+    [documentId, languageHint, translateRequested, runOcrForDocument]
   );
 
   useEffect(() => {
@@ -137,6 +139,45 @@ export default function OCRResults() {
       bannerIcon={ScanText}
       headerActions={
         <>
+          <select
+            aria-label="OCR language"
+            value={languageHint}
+            onChange={(e) => setLanguageHint(e.target.value)}
+            disabled={loading}
+            style={{
+              height: '32px',
+              padding: '0 8px',
+              borderRadius: '8px',
+              border: '1px solid var(--border-color)',
+              background: 'var(--card-surface-alt)',
+              color: 'var(--primary-text)',
+              fontSize: '0.78rem',
+            }}
+          >
+            <option value="auto">Auto-detect</option>
+            <option value="en">English</option>
+            <option value="hi">Hindi (हिन्दी)</option>
+            <option value="gu">Gujarati (ગુજરાતી)</option>
+            <option value="ar">Arabic (العربية)</option>
+            <option value="fr">French (Français)</option>
+            <option value="es">Spanish (Español)</option>
+            <option value="de">German (Deutsch)</option>
+            <option value="zh">Chinese (中文)</option>
+            <option value="ja">Japanese (日本語)</option>
+            <option value="ru">Russian (Русский)</option>
+          </select>
+          <Button
+            variant={translateRequested ? 'primary' : 'secondary'}
+            size="sm"
+            onClick={() => {
+              const next = !translateRequested;
+              setTranslateRequested(next);
+              executeOcr({ force: true, language: languageHint, translate: next });
+            }}
+            disabled={loading}
+          >
+            <span>{translateRequested ? 'Translated' : 'Translate'}</span>
+          </Button>
           <Button
             variant="secondary"
             size="sm"
@@ -219,7 +260,11 @@ export default function OCRResults() {
                 {rawExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
               </button>
               {rawExpanded && (
-                <pre className="vs-ocr__raw-pre">
+                <pre
+                  className="vs-ocr__raw-pre"
+                  dir={workflowData.ocrMeta?.isRtl ? 'rtl' : 'auto'}
+                  style={workflowData.ocrMeta?.isRtl ? { textAlign: 'right' } : undefined}
+                >
                   {workflowData.rawOcrLines.length > 0
                     ? workflowData.rawOcrLines.join('\n')
                     : 'No readable text lines were detected on this document.'}
@@ -268,7 +313,8 @@ export default function OCRResults() {
                 <div>
                   <strong>
                     OCR Status: {workflowData.ocrMeta?.status || 'COMPLETED'} (
-                    {workflowData.ocrMeta?.engineName || 'RapidOCR'})
+                    {workflowData.ocrMeta?.engineName || 'Hybrid OCR'}
+                    {workflowData.ocrMeta?.modelVersion ? ` • ${workflowData.ocrMeta.modelVersion}` : ''})
                   </strong>
                   <span>
                     {workflowData.ocrFields.filter((f) => f.value).length} of {workflowData.ocrFields.length} fields detected
@@ -279,6 +325,17 @@ export default function OCRResults() {
                         ? ` • Class: ${workflowData.ocrMeta.detectedDocumentType}`
                         : ''}
                   </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px', fontSize: '12px' }}>
+                    <span className="vs-ocr__demo-tag">
+                      Lang: {workflowData.ocrMeta?.detectedLanguageName || 'Unknown'}
+                      {workflowData.ocrMeta?.languageConfidence ? ` (${workflowData.ocrMeta.languageConfidence}%)` : ''}
+                      {workflowData.ocrMeta?.isMixedLanguage ? ' • Mixed' : ''}
+                    </span>
+                    <span className="vs-ocr__demo-tag">
+                      Script: {workflowData.ocrMeta?.detectedScript || 'UNKNOWN'}
+                      {workflowData.ocrMeta?.isRtl ? ' (RTL)' : ''}
+                    </span>
+                  </div>
                 </div>
               </div>
               <span className="vs-ocr__demo-tag">
@@ -341,9 +398,18 @@ export default function OCRResults() {
                             aria-label={field.label}
                           />
                         ) : (
-                          <span className={missing ? 'muted' : ''}>
-                            {field.value || 'Not detected'}
-                          </span>
+                          <div>
+                            <span className={missing ? 'muted' : ''} dir="auto">
+                              {field.value || 'Not detected'}
+                            </span>
+                            {(field.transliteratedValue || field.translatedValue) && (
+                              <div style={{ fontSize: '11px', color: 'var(--secondary-text)', marginTop: '2px' }}>
+                                {field.transliteratedValue && <span>Translit: {field.transliteratedValue}</span>}
+                                {field.transliteratedValue && field.translatedValue && ' • '}
+                                {field.translatedValue && <span>Translated: {field.translatedValue}</span>}
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
 
