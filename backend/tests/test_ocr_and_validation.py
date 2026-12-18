@@ -498,3 +498,56 @@ class Phase3OCRAndValidationTests(APITestCase):
         self.assertEqual(match_rules['MRZ_STRUCTURE_CHECK']['validation_status'], ValidationStatus.PASS)
         self.assertEqual(match_rules['CROSS_FIELD_MRZ_NATIONALITY']['validation_status'], ValidationStatus.PASS)
         self.assertEqual(match_rules['CROSS_FIELD_MRZ_SEX']['validation_status'], ValidationStatus.PASS)
+
+    def test_regression_indian_visa_classification_and_fields(self):
+        # Synthetic bilingual Indian Visa mimicking noisy passport-labels & MRV-A MRZ
+        img = Image.new('RGB', (1320, 760), color=(248, 250, 252))
+        draw = ImageDraw.Draw(img)
+        font = _load_font(26)
+        small = _load_font(20)
+        mrz_font = _load_font(22)
+
+        draw.text((340, 40), 'REPUBLIC OF INDIA  VJ3492817', fill=(15, 23, 42), font=font)
+        draw.text((120, 75), 'VISA', fill=(15, 23, 42), font=font)
+        draw.text((120, 120), 'Last Name and Given Name', fill=(51, 65, 85), font=small)
+        draw.text((120, 155), 'SHARMA AARAV', fill=(15, 23, 42), font=font)
+        draw.text((120, 200), 'Passport No.', fill=(51, 65, 85), font=small)
+        draw.text((510, 200), 'Visa Type', fill=(51, 65, 85), font=small)
+        draw.text((800, 200), 'No of Entries', fill=(51, 65, 85), font=small)
+        draw.text((120, 235), 'PQ', fill=(15, 23, 42), font=small)
+        draw.text((510, 235), 'TOURIST', fill=(15, 23, 42), font=font)
+        draw.text((800, 235), 'MULTIPLE', fill=(15, 23, 42), font=font)
+        draw.text((120, 285), 'Date of Issue', fill=(51, 65, 85), font=small)
+        draw.text((510, 285), 'Date of Expiry', fill=(51, 65, 85), font=small)
+        draw.text((120, 320), '18/11/2023', fill=(15, 23, 42), font=font)
+        draw.text((510, 320), '17-05-2024', fill=(15, 23, 42), font=font)
+        draw.text((120, 410), 'Change of Passport Not Allowed', fill=(51, 65, 85), font=small)
+        draw.text((100, 560), 'VTINDCHARMA<<AARAV<GARAVKUMAR<<<<<<<<<<<<<<<', fill=(15, 23, 42), font=mrz_font)
+        draw.text((100, 610), 'Z8492014<<1IND8505246M1706262AUS<<<<<<<<<<<4', fill=(15, 23, 42), font=mrz_font)
+
+        # Overlay red/blue ink stamp ellipses across the middle so OSD & DBNet stress is exercised
+        draw.ellipse((350, 210, 620, 390), outline=(190, 60, 80), width=4)
+
+        buf = io.BytesIO()
+        img.save(buf, format='PNG')
+        visa_bytes = buf.getvalue()
+
+        # Upload even with PASSPORT declared type to test real classification override
+        doc_id = self._upload_and_screen('stamped_indian_visa.png', visa_bytes, 'image/png', DocumentType.PASSPORT)
+        ocr_res = self.client.post(f'/api/ocr/documents/{doc_id}/process/')
+        self.assertEqual(ocr_res.status_code, status.HTTP_201_CREATED)
+        result = ocr_res.data['data']['result']
+
+        self.assertTrue(result['job']['engine_name'].startswith('RapidOCR'))
+        self.assertEqual(result['detected_document_type'], DocumentType.VISA)
+        self.assertEqual(result['classification_status'], ClassificationStatus.CLASSIFIED)
+        self.assertGreaterEqual(float(result['average_confidence']), 85.0)
+
+        fields = {f['field_name']: f for f in result['fields']}
+        self.assertEqual(fields['document_number']['extracted_value'], 'VJ3492817')
+        self.assertIn('SHARMA', fields['full_name']['extracted_value'].upper())
+        self.assertEqual(fields['visa_category']['extracted_value'], 'TOURIST')
+        self.assertEqual(fields['entries']['extracted_value'], 'MULTIPLE')
+        self.assertEqual(fields['issue_date']['extracted_value'], '18/11/2023')
+        self.assertEqual(fields['expiry_date']['extracted_value'], '17-05-2024')
+        self.assertEqual(fields['issuing_country']['extracted_value'], 'INDIA')
