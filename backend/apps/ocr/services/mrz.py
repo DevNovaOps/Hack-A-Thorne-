@@ -1,0 +1,287 @@
+"""ICAO 9303 Machine Readable Zone (MRZ) parser and check-digit validator.
+
+Note: MRZ check-digit validation verifies internal structural consistency of the
+MRZ text and does NOT prove document authenticity or absence of tampering.
+"""
+
+import re
+from datetime import date
+
+MRZ_WEIGHTS = (7, 3, 1)
+
+
+def _char_value(ch: str) -> int:
+    if ch == '<':
+        return 0
+    if '0' <= ch <= '9':
+        return ord(ch) - ord('0')
+    if 'A' <= ch <= 'Z':
+        return ord(ch) - ord('A') + 10
+    return 0
+
+
+def compute_mrz_check_digit(field: str) -> str:
+    """Compute ICAO 9303 mod-10 check digit for an MRZ string."""
+    total = sum(_char_value(ch) * MRZ_WEIGHTS[idx % 3] for idx, ch in enumerate(field))
+    return str(total % 10)
+
+
+def _normalize_mrz_line(text: str) -> str:
+    cleaned = re.sub(r'[^A-Z0-9<]', '', str(text or '').upper())
+    return cleaned
+
+
+def _looks_like_mrz_line(text: str) -> bool:
+    cleaned = _normalize_mrz_line(text)
+    if len(cleaned) < 26:
+        return False
+    has_fillers = '<<' in cleaned or cleaned.count('<') >= 3
+    starts_doc = bool(re.match(r'^[PVIAC][A-Z0-9<]', cleaned))
+    has_dates = bool(re.search(r'[0-9]{6}[0-9][MFX<][0-9]{6}[0-9]', cleaned))
+    return has_fillers or (starts_doc and len(cleaned) >= 28) or has_dates
+
+
+def _parse_mrz_date(yymmdd: str, is_expiry: bool = False) -> str | None:
+    if not re.match(r'^\d{6}$', yymmdd):
+        return None
+    yy = int(yymmdd[0:2])
+    mm = int(yymmdd[2:4])
+    dd = int(yymmdd[4:6])
+    if not (1 <= mm <= 12 and 1 <= dd <= 31):
+        return None
+    current_yy = date.today().year % 100
+    if is_expiry:
+        year = 2000 + yy if yy <= current_yy + 30 else 1900 + yy
+    else:
+        year = 2000 + yy if yy <= current_yy else 1900 + yy
+    try:
+        parsed = date(year, mm, dd)
+    except ValueError:
+        return None
+    return parsed.isoformat()
+
+
+def _split_names(name_block: str) -> tuple[str, str, str]:
+    parts = name_block.split('<<', 1)
+    surname = parts[0].replace('<', ' ').strip()
+    given_names = parts[1].replace('<', ' ').strip() if len(parts) > 1 else ''
+    given_names = re.sub(r'\s+', ' ', given_names)
+    surname = re.sub(r'\s+', ' ', surname)
+    full_name = ' '.join(p for p in (given_names, surname) if p).strip()
+    return surname, given_names, full_name
+
+
+def parse_mrz(lines: list[dict]) -> dict:
+    """Detect and parse TD3, TD2, or TD1 MRZ lines from OCR output."""
+    candidates = []
+    for ln in lines:
+        raw = ln.get('text', '')
+        norm = _normalize_mrz_line(raw)
+        if _looks_like_mrz_line(raw):
+            candidates.append(
+                {
+                    'normalized': norm,
+                    'raw': raw,
+                    'confidence': ln.get('confidence', 0.0),
+                    'page': ln.get('page', 1),
+                }
+            )
+
+    if len(candidates) < 2:
+        return {'detected': False, 'format': None, 'raw_lines': [c['raw'] for c in candidates]}
+
+    # Prefer 2-line TD3 (Passports, ~44 chars) or TD2/Visa (~36/44 chars)
+    for i in range(len(candidates) - 1):
+        l1 = candidates[i]['normalized']
+        l2 = candidates[i + 1]['normalized']
+
+        # TD3 Passport (starts with P and line2 has date pattern)
+        if l1.startswith('P') and len(l1) >= 30 and len(l2) >= 32:
+            p1 = l1.ljust(44, '<')[:44]
+            p2 = l2.ljust(44, '<')[:44]
+            return _parse_td3(p1, p2, candidates[i], candidates[i + 1])
+
+        # Visa MRV-A (44) / MRV-B (36)
+        if l1.startswith('V') and len(l1) >= 30 and len(l2) >= 30:
+            target_len = 44 if max(len(l1), len(l2)) > 38 else 36
+            p1 = l1.ljust(target_len, '<')[:target_len]
+            p2 = l2.ljust(target_len, '<')[:target_len]
+            return _parse_td2_or_visa(p1, p2, f'MRV-{"A" if target_len == 44 else "B"}', candidates[i], candidates[i + 1])
+
+    # TD1 3-line ID cards (~30 chars each)
+    if len(candidates) >= 3:
+        for i in range(len(candidates) - 2):
+            l1 = candidates[i]['normalized']
+            l2 = candidates[i + 1]['normalized']
+            l3 = candidates[i + 2]['normalized']
+            if 26 <= len(l1) <= 34 and 26 <= len(l2) <= 34 and 26 <= len(l3) <= 34:
+                return _parse_td1(
+                    l1.ljust(30, '<')[:30],
+                    l2.ljust(30, '<')[:30],
+                    l3.ljust(30, '<')[:30],
+                    candidates[i],
+                    candidates[i + 1],
+                    candidates[i + 2],
+                )
+
+    return {
+        'detected': True,
+        'format': 'MALFORMED',
+        'malformed': True,
+        'raw_lines': [c['raw'] for c in candidates],
+        'check_digits': {'all_valid': False},
+    }
+
+
+def _parse_td3(l1: str, l2: str, m1: dict, m2: dict) -> dict:
+    doc_code = l1[0:2].replace('<', '')
+    issuing_country = l1[2:5].replace('<', '')
+    surname, given_names, full_name = _split_names(l1[5:44])
+
+    doc_num_raw = l2[0:9]
+    doc_num_cd = l2[9]
+    nationality = l2[10:13].replace('<', '')
+    dob_raw = l2[13:19]
+    dob_cd = l2[19]
+    sex = l2[20]
+    exp_raw = l2[21:27]
+    exp_cd = l2[27]
+    personal_num = l2[28:42]
+    personal_cd = l2[42]
+    composite_cd = l2[43]
+
+    doc_num_valid = doc_num_cd == compute_mrz_check_digit(doc_num_raw)
+    dob_valid = dob_cd == compute_mrz_check_digit(dob_raw)
+    exp_valid = exp_cd == compute_mrz_check_digit(exp_raw)
+    composite_input = l2[0:10] + l2[13:20] + l2[21:43]
+    composite_valid = composite_cd == compute_mrz_check_digit(composite_input)
+
+    malformed = not (re.match(r'^\d{6}$', dob_raw) and re.match(r'^\d{6}$', exp_raw))
+
+    return {
+        'detected': True,
+        'format': 'TD3',
+        'malformed': malformed,
+        'raw_lines': [l1, l2],
+        'document_code': doc_code,
+        'issuing_country': issuing_country,
+        'surname': surname,
+        'given_names': given_names,
+        'full_name': full_name,
+        'document_number': doc_num_raw.replace('<', ''),
+        'nationality': nationality,
+        'date_of_birth': _parse_mrz_date(dob_raw, is_expiry=False),
+        'date_of_birth_raw': dob_raw,
+        'sex': '' if sex == '<' else sex,
+        'expiry_date': _parse_mrz_date(exp_raw, is_expiry=True),
+        'expiry_date_raw': exp_raw,
+        'confidence': round((m1['confidence'] + m2['confidence']) / 2.0, 2),
+        'page': m1['page'],
+        'check_digits': {
+            'document_number_valid': doc_num_valid,
+            'dob_valid': dob_valid,
+            'expiry_valid': exp_valid,
+            'composite_valid': composite_valid,
+            'personal_number_valid': personal_cd == '<' or personal_cd == compute_mrz_check_digit(personal_num),
+            'all_valid': bool(not malformed and doc_num_valid and dob_valid and exp_valid and composite_valid),
+        },
+    }
+
+
+def _parse_td2_or_visa(l1: str, l2: str, fmt: str, m1: dict, m2: dict) -> dict:
+    doc_code = l1[0:2].replace('<', '')
+    issuing_country = l1[2:5].replace('<', '')
+    surname, given_names, full_name = _split_names(l1[5:])
+
+    doc_num_raw = l2[0:9]
+    doc_num_cd = l2[9]
+    nationality = l2[10:13].replace('<', '')
+    dob_raw = l2[13:19]
+    dob_cd = l2[19]
+    sex = l2[20]
+    exp_raw = l2[21:27]
+    exp_cd = l2[27]
+
+    doc_num_valid = doc_num_cd == compute_mrz_check_digit(doc_num_raw)
+    dob_valid = dob_cd == compute_mrz_check_digit(dob_raw)
+    exp_valid = exp_cd == compute_mrz_check_digit(exp_raw)
+    malformed = not (re.match(r'^\d{6}$', dob_raw) and re.match(r'^\d{6}$', exp_raw))
+
+    return {
+        'detected': True,
+        'format': fmt,
+        'malformed': malformed,
+        'raw_lines': [l1, l2],
+        'document_code': doc_code,
+        'issuing_country': issuing_country,
+        'surname': surname,
+        'given_names': given_names,
+        'full_name': full_name,
+        'document_number': doc_num_raw.replace('<', ''),
+        'nationality': nationality,
+        'date_of_birth': _parse_mrz_date(dob_raw, is_expiry=False),
+        'date_of_birth_raw': dob_raw,
+        'sex': '' if sex == '<' else sex,
+        'expiry_date': _parse_mrz_date(exp_raw, is_expiry=True),
+        'expiry_date_raw': exp_raw,
+        'confidence': round((m1['confidence'] + m2['confidence']) / 2.0, 2),
+        'page': m1['page'],
+        'check_digits': {
+            'document_number_valid': doc_num_valid,
+            'dob_valid': dob_valid,
+            'expiry_valid': exp_valid,
+            'all_valid': bool(not malformed and doc_num_valid and dob_valid and exp_valid),
+        },
+    }
+
+
+def _parse_td1(l1: str, l2: str, l3: str, m1: dict, m2: dict, m3: dict) -> dict:
+    doc_code = l1[0:2].replace('<', '')
+    issuing_country = l1[2:5].replace('<', '')
+    doc_num_raw = l1[5:14]
+    doc_num_cd = l1[14]
+
+    dob_raw = l2[0:6]
+    dob_cd = l2[6]
+    sex = l2[7]
+    exp_raw = l2[8:14]
+    exp_cd = l2[14]
+    nationality = l2[15:18].replace('<', '')
+    composite_cd = l2[29]
+
+    surname, given_names, full_name = _split_names(l3)
+
+    doc_num_valid = doc_num_cd == compute_mrz_check_digit(doc_num_raw)
+    dob_valid = dob_cd == compute_mrz_check_digit(dob_raw)
+    exp_valid = exp_cd == compute_mrz_check_digit(exp_raw)
+    composite_input = l1[5:30] + l2[0:7] + l2[8:15] + l2[18:29]
+    composite_valid = composite_cd == compute_mrz_check_digit(composite_input)
+    malformed = not (re.match(r'^\d{6}$', dob_raw) and re.match(r'^\d{6}$', exp_raw))
+
+    return {
+        'detected': True,
+        'format': 'TD1',
+        'malformed': malformed,
+        'raw_lines': [l1, l2, l3],
+        'document_code': doc_code,
+        'issuing_country': issuing_country,
+        'surname': surname,
+        'given_names': given_names,
+        'full_name': full_name,
+        'document_number': doc_num_raw.replace('<', ''),
+        'nationality': nationality,
+        'date_of_birth': _parse_mrz_date(dob_raw, is_expiry=False),
+        'date_of_birth_raw': dob_raw,
+        'sex': '' if sex == '<' else sex,
+        'expiry_date': _parse_mrz_date(exp_raw, is_expiry=True),
+        'expiry_date_raw': exp_raw,
+        'confidence': round((m1['confidence'] + m2['confidence'] + m3['confidence']) / 3.0, 2),
+        'page': m1['page'],
+        'check_digits': {
+            'document_number_valid': doc_num_valid,
+            'dob_valid': dob_valid,
+            'expiry_valid': exp_valid,
+            'composite_valid': composite_valid,
+            'all_valid': bool(not malformed and doc_num_valid and dob_valid and exp_valid and composite_valid),
+        },
+    }
