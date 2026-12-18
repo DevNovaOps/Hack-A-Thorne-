@@ -10,6 +10,7 @@ from apps.audit.models import AuditEventType
 from apps.audit.services import record_audit_event
 from apps.documents.models import DocumentType
 from apps.ocr.models import ClassificationStatus, ExtractedField, FieldExtractionStatus, FieldValidationStatus, OCRResult
+from apps.ocr.services.mrz import nationality_matches_mrz_code
 from apps.screenings.models import Screening, ScreeningStatus
 from apps.validation.models import DocumentValidationResult, ValidationSeverity, ValidationStatus
 
@@ -58,6 +59,17 @@ def _normalize_name(val: str) -> str:
 
 def _normalize_doc_num(val: str) -> str:
     return re.sub(r'[^A-Z0-9]', '', str(val or '').upper())
+
+
+def _normalize_sex(val: str) -> str:
+    cleaned = re.sub(r'[^A-Z]', '', str(val or '').upper())
+    if cleaned in {'M', 'MALE'}:
+        return 'M'
+    if cleaned in {'F', 'FEMALE'}:
+        return 'F'
+    if cleaned in {'X', 'UNSPECIFIED', 'OTHER'}:
+        return 'X'
+    return cleaned
 
 
 def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, request=None) -> list[DocumentValidationResult]:
@@ -279,6 +291,7 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
 
     # D. MRZ structure and check-digit validation
     if mrz.get('detected'):
+        mrz_checks = mrz.get('checks') or []
         if mrz.get('malformed'):
             findings.append(
                 {
@@ -288,22 +301,36 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
                     'severity': ValidationSeverity.HIGH,
                     'explanation': 'Machine Readable Zone structure is malformed or incomplete; requires manual review.',
                     'related_field': 'mrz_line_1',
-                    'evidence': {'format': mrz.get('format')},
+                    'evidence': {
+                        'format': mrz.get('format'),
+                        'valid': False,
+                        'checks': mrz_checks,
+                    },
                 }
             )
         else:
             cd = mrz.get('check_digits') or {}
-            failed_digits = [k for k in ('document_number_valid', 'dob_valid', 'expiry_valid', 'composite_valid') if cd.get(k) is False]
-            if failed_digits:
+            failed_checks = [c['field'] for c in mrz_checks if c.get('status') == 'FAIL']
+            if not failed_checks:
+                failed_checks = [
+                    k for k in ('document_number_valid', 'dob_valid', 'expiry_valid', 'optional_data_valid', 'composite_valid')
+                    if cd.get(k) is False
+                ]
+            if failed_checks:
                 findings.append(
                     {
                         'rule_id': 'MRZ_STRUCTURE_CHECK',
                         'rule_label': 'MRZ Structure & Check Digits',
                         'validation_status': ValidationStatus.FAIL,
                         'severity': ValidationSeverity.HIGH,
-                        'explanation': f"MRZ check-digit verification failed ({', '.join(failed_digits)}). Indicates OCR error or structural inconsistency requiring review.",
+                        'explanation': f"MRZ check-digit verification failed ({', '.join(failed_checks)}). Indicates OCR error or structural inconsistency requiring review.",
                         'related_field': 'mrz_line_2',
-                        'evidence': {'check_digits': cd, 'format': mrz.get('format')},
+                        'evidence': {
+                            'valid': False,
+                            'checks': mrz_checks,
+                            'check_digits': cd,
+                            'format': mrz.get('format'),
+                        },
                     }
                 )
             else:
@@ -315,7 +342,12 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
                         'severity': ValidationSeverity.LOW,
                         'explanation': f"ICAO {mrz.get('format')} MRZ check digits are structurally consistent (consistency check only; does not prove document authenticity).",
                         'related_field': 'mrz_line_2',
-                        'evidence': {'check_digits': cd, 'format': mrz.get('format')},
+                        'evidence': {
+                            'valid': bool(mrz.get('valid', True)),
+                            'checks': mrz_checks,
+                            'check_digits': cd,
+                            'format': mrz.get('format'),
+                        },
                     }
                 )
     else:
@@ -336,18 +368,20 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
             }
         )
 
-    # E. Cross-field consistency (Visual OCR vs MRZ)
+    # E. Cross-field consistency (Visual OCR vs MRZ) — report each field individually
     if mrz.get('detected') and not mrz.get('malformed'):
         comparisons = [
-            ('CROSS_FIELD_MRZ_NAME', 'Visual vs MRZ Name', 'full_name', fields_by_name.get('full_name').extracted_value if fields_by_name.get('full_name') else '', mrz.get('full_name', ''), _normalize_name),
-            ('CROSS_FIELD_MRZ_DOC_NUMBER', 'Visual vs MRZ Document Number', 'document_number', fields_by_name.get('document_number').extracted_value if fields_by_name.get('document_number') else '', mrz.get('document_number', ''), _normalize_doc_num),
-            ('CROSS_FIELD_MRZ_DOB', 'Visual vs MRZ Date of Birth', 'date_of_birth', fields_by_name.get('date_of_birth').extracted_value if fields_by_name.get('date_of_birth') else '', mrz.get('date_of_birth', ''), lambda v: parse_flexible_date(v).isoformat() if parse_flexible_date(v) else ''),
-            ('CROSS_FIELD_MRZ_EXPIRY', 'Visual vs MRZ Expiry Date', 'expiry_date', fields_by_name.get('expiry_date').extracted_value if fields_by_name.get('expiry_date') else '', mrz.get('expiry_date', ''), lambda v: parse_flexible_date(v).isoformat() if parse_flexible_date(v) else ''),
+            ('CROSS_FIELD_MRZ_NAME', 'Visual vs MRZ Name', 'full_name', fields_by_name.get('full_name').extracted_value if fields_by_name.get('full_name') else '', mrz.get('full_name', ''), lambda vis, mrz_v: _normalize_name(vis) == _normalize_name(mrz_v), bool),
+            ('CROSS_FIELD_MRZ_DOC_NUMBER', 'Visual vs MRZ Document Number', 'document_number', fields_by_name.get('document_number').extracted_value if fields_by_name.get('document_number') else '', mrz.get('document_number', ''), lambda vis, mrz_v: _normalize_doc_num(vis) == _normalize_doc_num(mrz_v), _normalize_doc_num),
+            ('CROSS_FIELD_MRZ_DOB', 'Visual vs MRZ Date of Birth', 'date_of_birth', fields_by_name.get('date_of_birth').extracted_value if fields_by_name.get('date_of_birth') else '', mrz.get('date_of_birth', ''), lambda vis, mrz_v: (parse_flexible_date(vis) is not None and parse_flexible_date(vis) == parse_flexible_date(mrz_v)), lambda v: parse_flexible_date(v).isoformat() if parse_flexible_date(v) else ''),
+            ('CROSS_FIELD_MRZ_NATIONALITY', 'Visual vs MRZ Nationality', 'nationality', fields_by_name.get('nationality').extracted_value if fields_by_name.get('nationality') else '', mrz.get('nationality', ''), nationality_matches_mrz_code, lambda v: re.sub(r'[^A-Z]', '', str(v or '').upper())),
+            ('CROSS_FIELD_MRZ_SEX', 'Visual vs MRZ Sex', 'sex', fields_by_name.get('sex').extracted_value if fields_by_name.get('sex') else '', mrz.get('sex', ''), lambda vis, mrz_v: bool(_normalize_sex(vis) and _normalize_sex(vis) == _normalize_sex(mrz_v)), _normalize_sex),
+            ('CROSS_FIELD_MRZ_EXPIRY', 'Visual vs MRZ Expiry Date', 'expiry_date', fields_by_name.get('expiry_date').extracted_value if fields_by_name.get('expiry_date') else '', mrz.get('expiry_date', ''), lambda vis, mrz_v: (parse_flexible_date(vis) is not None and parse_flexible_date(vis) == parse_flexible_date(mrz_v)), lambda v: parse_flexible_date(v).isoformat() if parse_flexible_date(v) else ''),
         ]
-        for rule_id, rule_label, rel_field, vis_val, mrz_val, norm_fn in comparisons:
-            vis_n = norm_fn(vis_val)
-            mrz_n = norm_fn(mrz_val)
-            if not vis_n or not mrz_n:
+        for rule_id, rule_label, rel_field, vis_val, mrz_val, match_fn, norm_fn in comparisons:
+            vis_present = bool(norm_fn(vis_val)) if norm_fn is not bool else bool(_normalize_name(vis_val))
+            mrz_present = bool(norm_fn(mrz_val)) if norm_fn is not bool else bool(_normalize_name(mrz_val))
+            if not vis_present or not mrz_present:
                 findings.append(
                     {
                         'rule_id': rule_id,
@@ -359,7 +393,7 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
                         'evidence': {'visual': vis_val, 'mrz': mrz_val},
                     }
                 )
-            elif vis_n == mrz_n:
+            elif match_fn(vis_val, mrz_val):
                 findings.append(
                     {
                         'rule_id': rule_id,
@@ -368,7 +402,7 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
                         'severity': ValidationSeverity.LOW,
                         'explanation': f'Visual and MRZ {rel_field} match consistently.',
                         'related_field': rel_field,
-                        'evidence': {'normalized': vis_n},
+                        'evidence': {'visual': vis_val, 'mrz': mrz_val},
                     }
                 )
             else:
