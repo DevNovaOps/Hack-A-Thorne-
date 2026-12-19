@@ -37,6 +37,21 @@ Benchmark measured on local CPU (10 rendered ground-truth identity documents, in
 - `zh`, `ja`, `de`, and `ru` are integrated and benchmarked offline, while the Django/MySQL API integration test suite exercises `en`, `hi`, `gu`, `ar` (RTL), `fr`, `es`, plus bilingual `hi+en` documents; real-world handwritten calligraphy or heavy specular glare still require manual officer review.
 - Currently runs synchronously in-request bounded by `OCR_MAX_PAGES=10`; long batch workloads in future phases can move `process_document_ocr` to Celery/Redis without changing `OCRJob` models.
 
+## Phase 4 — Document Forensics & Tampering Detection (`apps/forensics`)
+
+- **Algorithms**:
+  - `ela.py`: JPEG controlled recompression (`FORENSICS_ELA_QUALITY=90`), median/MAD block outlier detection, Inferno heatmap PNG. Returns `NOT_APPLICABLE` for PNG and PDF.
+  - `metadata.py`: Pillow EXIF/container metadata + PyMuPDF PDF metadata & incremental `%%EOF` revision count + optional `exiftool` (`FORENSICS_EXIFTOOL_CMD`) if installed. Stripped EXIF is reported as `UNKNOWN`.
+  - `copy_move.py`: ORB (`nfeatures=2500`) + BFMatcher Hamming + Lowe ratio check + quantized `(dx, dy)` translation clustering with compact-area & competing-bin filters to suppress repetitive templates.
+  - `image_integrity.py`: Immerkaer 3×3 Laplacian MAD local noise estimation, 8×8 JPEG blockiness ratio, Viridis noise map.
+  - `text_analysis.py`: Couples with latest persisted `OCRResult` boxes (page-scaled) to compare sharpness, noise MAD, and ELA deltas. Never logs or embeds sensitive OCR text inside findings.
+  - `portrait_analysis.py`: OpenCV Haar cascade when available, with honest `OpenCV-YCrCbPortraitRegion` fallback on headless builds lacking `CascadeClassifier`. Does **not** perform face recognition (Phase 5).
+  - `stamp_analysis.py`: Separate red and blue/violet HSV ink segmentation with `RETR_LIST` so colored document borders do not mask inner stamps. Does **not** perform cryptographic seal verification.
+- **Evidence Storage & Limitations**:
+  - Private generated PNGs live under `PRIVATE_MEDIA_ROOT/forensics/<analysis_id>/` and are streamed exclusively via JWT-authenticated endpoints with path-traversal protection and `Cache-Control: private, no-store`.
+  - Original uploaded files are strictly read-only.
+  - *Important*: Forensic anomalies are statistical/structural indicators requiring manual review, never standalone proof of forgery. No artificial fraud probabilities are computed.
+
 ## Installation & Testing (Windows)
 
 ```powershell

@@ -32,8 +32,19 @@ VeriShield AI is an intelligent document screening platform designed to identify
 - **Live MySQL Dashboard & Analytics (`apps.analytics`)**:
   - Real MySQL aggregations for uploaded documents, screening statuses, validation outcomes, document-type distributions, and average OCR confidence (`/api/analytics/dashboard/`, `/api/analytics/reports/`).
 - **Production Mock Data Removal (`frontend/`)**:
-  - Steps 1–4 (Upload, Preview, OCR Results, Document Validation), Dashboard, Screening History, Case Details, Analytics, and Officer Profile use live Django + MySQL data with zero mock fallbacks.
-  - Steps 5–8 (Tampering Detection, Face Verification, AI Risk Assessment, Automated Final Report) transparently indicate they are scheduled for Phase 4+.
+  - Steps 1–5 (Upload, Preview, OCR Results, Document Validation, Tampering Detection), Dashboard, Screening History, Case Details, Analytics, and Officer Profile use live Django + MySQL data with zero mock fallbacks.
+  - Steps 6–8 (Face Verification, AI Risk Assessment, Automated Final Report) transparently indicate they are scheduled for Phase 5+.
+
+### Phase 4 — Document Tampering Detection & Forensic Analysis
+- **Modular Forensic Engine (`apps.forensics`)**:
+  - **Error Level Analysis (`ela.py`)**: Controlled JPEG recompression diff + amplified Inferno heatmap (`PRIVATE_MEDIA_ROOT/forensics/<analysis_id>/ela_heatmap.png`) with median/MAD outlier detection. Explicitly reports `NOT_APPLICABLE` for PNG and PDF files instead of fabricating scores.
+  - **Metadata Inspection (`metadata.py`)**: Pillow EXIF/ICC + PyMuPDF PDF inspection (`%%EOF` incremental updates, creator/producer, date consistency) with optional `exiftool` integration. Missing metadata is treated as `UNKNOWN`, not suspicious by default.
+  - **Copy-Move Detection (`copy_move.py`)**: ORB keypoint matching + Hamming ratio filtering + translation-vector clustering with repetitive background/template suppression.
+  - **Image Integrity (`image_integrity.py`)**: Local noise MAD variance mapping, Viridis heatmap, and 8×8 JPEG blockiness ratio detection.
+  - **OCR-Coupled Text Analysis (`text_analysis.py`)**: Compares sharpness, noise MAD, and ELA deltas across persisted OCR text boxes (no PII/text stored inside findings).
+  - **Portrait & Stamp Analysis (`portrait_analysis.py`, `stamp_analysis.py`)**: Preliminary region localization and HSV chromatic ink segmentation for officer review (face matching reserved for Phase 5; no cryptographic seal claims).
+- **Private Evidence Streaming**: Authenticated, ownership-enforced streaming (`/api/forensics/analyses/{id}/evidence/{key}/`) with `nosniff` and `private, no-store` headers; original uploaded files are never overwritten.
+- **Evidence-Based Statuses**: `NO_ANOMALY_DETECTED`, `POTENTIAL_ANOMALY`, `NEEDS_REVIEW`, `ANALYSIS_FAILED`, `NOT_APPLICABLE` — no random or artificial fraud probability scores.
 
 ---
 

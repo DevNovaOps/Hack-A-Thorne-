@@ -1,4 +1,4 @@
-# VeriShield AI — REST API Documentation (Phases 1–3)
+# VeriShield AI — REST API Documentation (Phases 1–4)
 
 Base URL: `http://127.0.0.1:8000/api`
 
@@ -50,3 +50,20 @@ All endpoints return standardized envelopes:
 - **`ocr_results`**: `id (UUID PK)`, `job_id (OneToOne)`, `document_id (FK)`, `raw_text`, `pages_data (JSON)`, `average_confidence`, `detected_document_type`, `classification_confidence`, `classification_status`, `mrz_detected`, `mrz_data (JSON)`, `processed_image_paths (JSON)`, `created_at`.
 - **`extracted_document_fields`**: `id (UUID PK)`, `ocr_result_id (FK)`, `field_name`, `field_label`, `extracted_value`, `confidence`, `source_page`, `bounding_box (JSON)`, `extraction_status`, `validation_status`, `is_manually_edited`, `created_at`, `updated_at`.
 - **`document_validation_results`**: `id (UUID PK)`, `document_id (FK)`, `ocr_result_id (FK, nullable)`, `screening_id (FK, nullable)`, `user_id (FK)`, `version`, `rule_id`, `rule_label`, `validation_status`, `severity`, `explanation`, `related_field`, `evidence (JSON)`, `created_at`.
+
+---
+
+## Phase 4 — Document Tampering Detection & Forensic Analysis (Bearer JWT Required)
+- **`POST /api/forensics/documents/{document_id}/analyze/`**
+  - Body (optional): `{ "page": 1 }`.
+  - Runs ELA (JPEG only), metadata inspection, ORB copy-move detection, image integrity (noise MAD + blockiness), OCR-coupled text-region analysis, portrait localization, and stamp/ink analysis.
+  - Persists versioned `ForensicAnalysis` and `ForensicFinding` records in MySQL without modifying original uploads.
+  - Returns `201 Created` (`{ analysis, findings, summary }`) or `422 Unprocessable Entity` if unreadable/corrupted.
+- **`GET /api/forensics/documents/{document_id}/results/`** — Returns latest `analysis`, `findings`, `summary`, and version history `analyses`.
+- **`GET /api/forensics/analyses/{analysis_id}/`** — Single forensic analysis record (ownership enforced).
+- **`GET /api/forensics/analyses/{analysis_id}/findings/`** — Findings list for an analysis (ownership enforced).
+- **`GET /api/forensics/analyses/{analysis_id}/evidence/{evidence_key}/`** — Authenticated streaming of private PNG evidence (`ela_heatmap`, `copy_move_overlay`, `integrity_heatmap`, `text_overlay`, `portrait_overlay`, `stamp_overlay`) with `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`.
+
+### Phase 4 Database Schema
+- **`forensic_analyses`**: `id (UUID PK)`, `document_id (FK)`, `screening_id (FK, nullable)`, `ocr_result_id (FK, nullable)`, `user_id (FK)`, `version`, `status`, `engine_version`, `summary (JSON)`, `evidence_paths (JSON)`, `duration_ms`, `error_message`, `started_at`, `completed_at`, `created_at`.
+- **`forensic_findings`**: `id (UUID PK)`, `analysis_id (FK)`, `detection_type`, `status`, `severity`, `title`, `confidence (nullable)`, `description`, `algorithm_output (JSON)`, `evidence_reference`, `bounding_box (JSON, nullable)`, `created_at`.
