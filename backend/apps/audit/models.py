@@ -26,6 +26,9 @@ class AuditEventType(models.TextChoices):
     OCR_COMPLETED = 'OCR_COMPLETED', 'OCR Completed'
     OCR_FAILED = 'OCR_FAILED', 'OCR Failed'
     DOCUMENT_VALIDATED = 'DOCUMENT_VALIDATED', 'Document Validated'
+    FORENSIC_ANALYSIS_STARTED = 'FORENSIC_ANALYSIS_STARTED', 'Forensic Analysis Started'
+    FORENSIC_ANALYSIS_COMPLETED = 'FORENSIC_ANALYSIS_COMPLETED', 'Forensic Analysis Completed'
+    FORENSIC_ANALYSIS_FAILED = 'FORENSIC_ANALYSIS_FAILED', 'Forensic Analysis Failed'
 
 
 class AuditLog(models.Model):

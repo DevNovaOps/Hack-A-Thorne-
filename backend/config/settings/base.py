@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     'apps.screenings',
     'apps.ocr',
     'apps.validation',
+    'apps.forensics',
     'apps.analytics',
 ]
 
@@ -127,6 +128,11 @@ OCR_TESSERACT_CMD = os.getenv(
 OCR_TESSDATA_DIR = Path(os.getenv('OCR_TESSDATA_DIR', str(BASE_DIR / 'ocr_models' / 'tessdata')))
 OCR_MAX_PAGES = int(os.getenv('OCR_MAX_PAGES', '10'))
 OCR_LOW_CONFIDENCE_THRESHOLD = float(os.getenv('OCR_LOW_CONFIDENCE_THRESHOLD', '80.0'))
+
+FORENSICS_ENGINE_VERSION = 'verishield-forensics-1.0'
+FORENSICS_ELA_QUALITY = int(os.getenv('FORENSICS_ELA_QUALITY', '90'))
+FORENSICS_MAX_IMAGE_DIM = int(os.getenv('FORENSICS_MAX_IMAGE_DIM', '2200'))
+FORENSICS_EXIFTOOL_CMD = os.getenv('FORENSICS_EXIFTOOL_CMD', shutil.which('exiftool') or '')
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
