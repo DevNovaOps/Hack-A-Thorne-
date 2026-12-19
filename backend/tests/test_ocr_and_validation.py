@@ -620,3 +620,40 @@ class Phase3OCRAndValidationTests(APITestCase):
         self.assertEqual(norm_mrz['raw_lines'][1], raw_l2)  # Raw untouched
         self.assertEqual(norm_mrz['date_of_birth'], '1985-05-24')  # Normalized parsed
         self.assertTrue(norm_mrz['valid'])
+
+    def test_regression_indian_driving_licence_all_fields_and_classification(self):
+        from apps.ocr.services.classifier import classify_document_with_profile
+        dl_lines = [
+            {'text': 'THE UNION OF INDIA', 'confidence': 97.67, 'page': 1},
+            {'text': 'MAHARASHTRA STATE MOTOR DRIVING LICENCE', 'confidence': 99.37, 'page': 1},
+            {'text': 'DOI : 24-01-2007', 'confidence': 96.66, 'page': 1},
+            {'text': 'DL No: MH03 20080022135', 'confidence': 99.27, 'page': 1},
+            {'text': 'Valid Till : 23-01-2027 (NT)', 'confidence': 98.21, 'page': 1},
+            {'text': 'COV', 'confidence': 68.21, 'page': 1},
+            {'text': 'MCWG', 'confidence': 99.99, 'page': 1},
+            {'text': 'LMV', 'confidence': 99.96, 'page': 1},
+            {'text': 'TRANS', 'confidence': 99.98, 'page': 1},
+            {'text': 'DOB : 01-12-1987', 'confidence': 99.35, 'page': 1},
+            {'text': 'Name : BABU KHAN', 'confidence': 90.97, 'page': 1},
+            {'text': 'Add: KAMLA RAMAN NAGAR, BAIGANWADI,', 'confidence': 98.97, 'page': 1},
+            {'text': 'GOVANDI, MUMBAI.', 'confidence': 99.82, 'page': 1},
+            {'text': 'OBEUFDRIN', 'confidence': 85.14, 'page': 1},
+            {'text': 'PIN: 400043', 'confidence': 97.5, 'page': 1},
+            {'text': 'Issuing Authority:MH03 2008261', 'confidence': 99.16, 'page': 1},
+        ]
+        raw_text = '\n'.join(ln['text'] for ln in dl_lines)
+        det, _, conf, st = classify_document_with_profile(raw_text, {'detected': False}, declared_type=DocumentType.DRIVING_LICENSE)
+        self.assertEqual(det, DocumentType.DRIVING_LICENSE)
+        self.assertEqual(st, ClassificationStatus.CLASSIFIED)
+        self.assertGreaterEqual(conf, 75.0)
+
+        ext = extract_structured_fields(det, dl_lines, {'detected': False}, 'en')
+        by_key = {f['field_name']: f['extracted_value'] for f in ext}
+        self.assertEqual(by_key['document_number'], 'MH03 20080022135')
+        self.assertEqual(by_key['full_name'], 'BABU KHAN')
+        self.assertEqual(by_key['date_of_birth'], '01-12-1987')
+        self.assertEqual(by_key['issue_date'], '24-01-2007')
+        self.assertEqual(by_key['expiry_date'], '23-01-2027')
+        self.assertEqual(by_key['vehicle_categories'], 'MCWG, LMV, TRANS')
+        self.assertEqual(by_key['issuing_authority'], 'MH03 2008261')
+        self.assertEqual(by_key['address'], 'KAMLA RAMAN NAGAR, BAIGANWADI, GOVANDI, MUMBAI., PIN: 400043')

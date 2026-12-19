@@ -125,15 +125,23 @@ def _trim_excess_fillers(line: str, target_len: int) -> str:
 
 
 def _looks_like_mrz_line(text: str) -> bool:
-    cleaned = _normalize_mrz_line(text)
+    raw = str(text or '').strip()
+    if not raw:
+        return False
+    # Real ICAO MRZ lines never contain lowercase prose, colons, commas, or multiple prose words
+    if any(ch in raw for ch in (':', ';', ',', '(', ')', '.')):
+        return False
+    if len(raw.split()) >= 4 and '<' not in raw:
+        return False
+    cleaned = _normalize_mrz_line(raw)
     if re.match(r'^[PV][A-Z<][A-Z0-9<]{3}[A-Z0-9<]*<<', cleaned) and len(cleaned) >= 18:
         return True
     if len(cleaned) < 26:
         return False
     has_fillers = '<<' in cleaned or cleaned.count('<') >= 3
-    starts_doc = bool(re.match(r'^[PVIAC][A-Z0-9<]', cleaned))
-    has_dates = bool(re.search(r'[0-9]{6}[0-9][MFX<][0-9]{6}[0-9]', cleaned))
-    return has_fillers or (starts_doc and len(cleaned) >= 28) or has_dates
+    has_dates = bool(re.search(r'[0-9OIQDLSGB]{6}[0-9OIQDLSGB<][MFX<][0-9OIQDLSGB]{6}[0-9OIQDLSGB<]', cleaned))
+    # Never classify plain uppercase visual text as MRZ without '<' fillers or MRZ date syntax
+    return has_fillers or has_dates
 
 
 def _parse_mrz_date(yymmdd: str, is_expiry: bool = False) -> str | None:

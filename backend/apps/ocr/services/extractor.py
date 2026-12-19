@@ -68,6 +68,7 @@ FIELD_SCHEMAS = {
         ('issue_date', 'Issue Date'),
         ('expiry_date', 'Expiry Date'),
         ('issuing_authority', 'Issuing Authority'),
+        ('address', 'Address'),
     ],
 }
 
@@ -127,6 +128,13 @@ LABEL_PATTERNS = {
         r'\bpassport\s*(?:no\.?|number)\b',
         r'\bvisa\s*(?:no\.?|number)\b',
         r'\blicen[cs]e\s*(?:no\.?|number)\b',
+        r'\bd\.?l\.?\s*(?:no\.?|number)\b',
+        r'\blic\.?\s*(?:no\.?|number)\b',
+        r'\breg(?:istration)?\.?\s*(?:no\.?|number)\b',
+        r'\bcard\s*(?:no\.?|number)\b',
+        r'\bepic\s*(?:no\.?|number)\b',
+        r'\bauthorization\s*(?:no\.?|number)\b',
+        r'\bserial\s*(?:no\.?|number)\b',
         r'\bid\s*(?:no\.?|number)\b',
         r'\baadhaar\s*(?:no\.?|number)\b',
         r'\bdocument\s*(?:no\.?|number)\b',
@@ -182,6 +190,8 @@ LABEL_PATTERNS = {
         r'\b[il1]ssue\s*date\b',
         r'\bdate\s*[il1]ssued\b',
         r'\b[il1]ssued\s*on\b',
+        r'\bd\.?o\.?i\.?\b',
+        r'\bdate\s*of\s*reg(?:istration)?\b',
         r'\bdate\s*de\s*d[ée]livrance\b',
         r'\bdate\s*d[\'’]?[ée]mission\b',
         r'\bfecha\s*de\s*(?:expedici[óo]n|emisi[óo]n)\b',
@@ -196,7 +206,9 @@ LABEL_PATTERNS = {
         r'\bdate\s*of\s*exp(?:iry|ry|iration)?\b',
         r'\bdateof\s*exp(?:iry|iration)?\b',
         r'\bexpir(?:y|ation)\s*date\b',
-        r'\bvalid\s*until\b',
+        r'\bvalid\s*(?:until|till|thru|through|up\s*to|upto|to)\b',
+        r'\bvalidity\b',
+        r'\bd\.?o\.?e\.?\b',
         r'\bexpires?\b',
         r'\bdate\s*d[\'’]?expiration\b',
         r'\bof\s*expir(?:y|ation)\b',
@@ -243,6 +255,7 @@ LABEL_PATTERNS = {
     'entries': [r'\b(?:number\s*of\s*)?entries\b', r'\bnombre\s*d[\'’]?entr[ée]es\b'],
     'address': [
         r'\baddress\b',
+        r'\badd(?:r)?\.?(?=\s*[:：])',
         r'\bresidence\b',
         r'\badresse\b',
         r'\bdirecci[óo]n\b',
@@ -256,6 +269,8 @@ LABEL_PATTERNS = {
     ],
     'vehicle_categories': [
         r'\bvehicle\s*(?:categories|class(?:es)?)\b',
+        r'\bclass(?:es)?\s*of\s*vehicles?\b',
+        r'\bcov\b',
         r'\bcategories\b',
         r'\bcat[ée]gories\b',
     ],
@@ -273,6 +288,7 @@ KNOWN_LABEL_ONLY_WORDS = {
     'country code', 'type', 'place of birth', 'place of issue', 'signature', 'address',
     'visa', 'passport', 'aadhaar', 'driving licence', 'driving license', 'permit',
     'no of entries', 'number of entries', 'place of expiry', 'visa type',
+    'doi', 'doe', 'cov', 'valid till', 'dl no', 'add', 'bg',
     'लिंग', 'જાતિ', 'الجنس', 'النوع', '性别', '性別', 'пол',
     'राष्ट्रीयता', 'રાષ્ટ્રીયતા', 'الجنسية', '国籍', 'гражданство', 'पता', 'नाम', 'पूरा नाम', 'जन्म तिथि',
 }
@@ -287,7 +303,7 @@ DATE_VALUE_REGEX = re.compile(
     re.IGNORECASE,
 )
 
-_AADHAAR_12_RE = re.compile(r'(?<!\d)((?:\d{4}|[X*]{4})[\s\-]?\d{4}[\s\-]?(\d{4}))(?!\d)')
+_AADHAAR_12_RE = re.compile(r'(?<!\d)((?:(?:\d{4}|[X*]{4})[\s\-]?){2}(\d{4}))(?!\d)')
 _VID_16_RE = re.compile(r'\bVID\s*[:：]?\s*\d{4}[\s\-]?\d{4}[\s\-]?\d{4}[\s\-]?\d{4}\b', re.IGNORECASE)
 
 _AADHAAR_HEADER_NOISE_RE = re.compile(
@@ -605,6 +621,10 @@ def _is_valid_field_value(field_key: str, val: str) -> bool:
     if field_key == 'place_of_birth':
         if DATE_VALUE_REGEX.fullmatch(val.strip()) or re.search(r'\b\d{2}[./-]\d{2}[./-]\d{4}\b', val):
             return False
+    if field_key in {'issue_date', 'expiry_date', 'date_of_birth'}:
+        # Reject placeholder templates like '(MY/MY/YYYY)' or '(DD/MM/YYYY)' — require at least 4 digits
+        if not DATE_VALUE_REGEX.search(val) or len(re.findall(r'\d', val)) < 4:
+            return False
     return True
 
 
@@ -620,6 +640,7 @@ def _clean_extracted_value(field_key: str, raw_val: str) -> tuple[str, str]:
         if m:
             val = m.group(1).strip()
             return val, val
+        return '', ''
     return cleaned, cleaned
 
 
@@ -795,10 +816,10 @@ def extract_structured_fields(
                         box = assoc.get('box', box)
                         src_lang = detect_line_language(val) or src_lang
 
-                # If address continues onto subsequent lines up to PIN code (common on Aadhaar/National ID)
+                # If address continues onto subsequent lines up to PIN code (skipping short signature noise)
                 if target_key == 'address' and val and not re.search(r'\b\d{6}\b', val):
                     extra_parts = [val]
-                    for offset in (1, 2):
+                    for offset in (1, 2, 3):
                         if idx + offset < len(visual_lines):
                             nxt = normalize_identity_value(visual_lines[idx + offset].get('text', ''))
                             if (
@@ -807,12 +828,15 @@ def extract_structured_fields(
                                 and not _VID_16_RE.search(nxt)
                                 and not _AADHAAR_HEADER_NOISE_RE.search(nxt)
                                 and not _is_label_only(nxt)
-                                and not re.search(r'^\s*(?:DOB|Date of|पता|Address)\b', nxt, re.IGNORECASE)
+                                and not re.search(r'^\s*(?:DOB|Date of|पता|Address|Signature|Issuing)\b', nxt, re.IGNORECASE)
                             ):
+                                if not re.search(r'[,.\s\d]', nxt) and nxt.isupper() and len(nxt) <= 12:
+                                    # Skip likely scribbled signature OCR token between address and PIN
+                                    continue
                                 extra_parts.append(nxt)
                                 if re.search(r'\b\d{6}\b', nxt):
                                     break
-                    val = ', '.join(extra_parts)
+                    val = re.sub(r',(\s*,)+', ',', ', '.join(p.strip(' ,') for p in extra_parts if p.strip(' ,')))
 
                 orig_val, norm_val = _clean_extracted_value(target_key, val) if val else ('', '')
                 if _is_valid_field_value(target_key, orig_val):
@@ -1017,6 +1041,43 @@ def extract_structured_fields(
                     break
             if 'nationality' in extracted_map:
                 break
+
+    # Universal Driving Licence vehicle-class token collector (Indian & international codes)
+    if 'vehicle_categories' in schema_keys:
+        existing_vc = extracted_map.get('vehicle_categories', {}).get('value', '')
+        vc_pattern = re.compile(
+            r'\b(MCWOG|MCWG|LMV-NT|LMV-TR|LMV|HPMV|HGV|HMV|HTV|MGV|TRANS|3W-NT|3W-TR|TRACTOR|ADAPTED\s*VEHICLE|INVALID\s*CARRIAGE|A1|A2|B1|C1|D1|BE|CE|DE)\b'
+        )
+        found_classes = []
+        found_confs = []
+        first_box = None
+        first_page = 1
+        for ln in visual_lines:
+            raw_t = ln.get('text', '').upper().strip()
+            # Ignore generic header lines like 'AUTHORISATION TO DRIVE...' or addresses
+            if re.search(r'\b(AUTHORISATION|NAGAR|MUMBAI|INDIA|STATE|ROAD|STREET|PIN)\b', raw_t):
+                continue
+            for m in vc_pattern.finditer(raw_t):
+                tok = re.sub(r'\s+', ' ', m.group(1)).strip()
+                if tok not in found_classes:
+                    found_classes.append(tok)
+                    if ln.get('confidence') is not None:
+                        found_confs.append(float(ln['confidence']))
+                    if first_box is None:
+                        first_box = ln.get('box')
+                        first_page = ln.get('page', 1)
+        if found_classes and (not existing_vc or len(existing_vc) < 3 or existing_vc.upper() in {'MCWG', 'LMV', 'DOI', 'COV'} or not vc_pattern.search(existing_vc.upper())):
+            joined_vc = ', '.join(found_classes)
+            avg_vc = round(sum(found_confs) / len(found_confs), 2) if found_confs else None
+            extracted_map['vehicle_categories'] = {
+                'value': joined_vc,
+                'normalized_value': joined_vc,
+                'source_language': 'en',
+                'confidence': avg_vc,
+                'field_confidence': avg_vc,
+                'source_page': first_page,
+                'bounding_box': first_box,
+            }
 
     # Universal header issuing_country fallback across all schemas (Passport, Visa, Permit, etc.)
     if 'issuing_country' in schema_keys and 'issuing_country' not in extracted_map:
