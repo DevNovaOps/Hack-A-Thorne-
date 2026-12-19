@@ -147,7 +147,7 @@ def _analyze_image_metadata(raw_bytes: bytes, mime_type: str, exiftool_data: dic
         'exif_tag_count': len(exif_dict),
         'info_tag_count': len(info_dict),
         'exiftool_used': exiftool_used,
-        'metadata_status': 'PRESENT' if (exif_dict or info_dict or exiftool_data) else 'UNKNOWN',
+        'metadata_status': 'PRESENT' if (exif_dict or exiftool_data) else 'UNKNOWN',
         'software': software_combined or None,
         'created_timestamp': create_raw or None,
         'modified_timestamp': mod_raw or None,

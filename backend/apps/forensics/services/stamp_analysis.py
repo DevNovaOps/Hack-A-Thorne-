@@ -23,45 +23,51 @@ def analyze_stamps_and_signatures(
     hsv = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2HSV)
     gray = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2GRAY)
 
-    # Strong colored ink mask (red, blue, purple/violet typical of border/embassy ink stamps)
+    # Separate chromatic ink masks (red vs blue/violet) so a blue document border never swallows an inner red stamp
     red1 = cv2.inRange(hsv, (0, 75, 45), (14, 255, 255))
     red2 = cv2.inRange(hsv, (162, 75, 45), (180, 255, 255))
-    blue_purple = cv2.inRange(hsv, (100, 65, 40), (155, 255, 255))
-    ink_mask = cv2.bitwise_or(cv2.bitwise_or(red1, red2), blue_purple)
+    red_mask = cv2.bitwise_or(red1, red2)
+    blue_purple_mask = cv2.inRange(hsv, (100, 65, 40), (155, 255, 255))
 
-    # Morphological closing connects dotted/ring stamp strokes
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
-    closed = cv2.morphologyEx(ink_mask, cv2.MORPH_CLOSE, kernel)
-    contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-
     min_area = float(h * w) * 0.004
     max_area = float(h * w) * 0.35
     candidates = []
 
-    for cnt in contours:
-        area = cv2.contourArea(cnt)
-        if area < min_area or area > max_area:
-            continue
-        x, y, bw, bh = cv2.boundingRect(cnt)
-        aspect = bw / max(1.0, float(bh))
-        if aspect < 0.35 or aspect > 2.8:
-            continue
-        ink_density = float(cv2.countNonZero(ink_mask[y:y + bh, x:x + bw])) / float(max(1, bw * bh))
-        # Stamps have moderate ink coverage (outline + lettering), not solid banner headers
-        if ink_density < 0.04 or ink_density > 0.72:
-            continue
-        local_noise = _estimate_noise_mad(gray[y:y + bh, x:x + bw])
-        ela_val = float(ela_gray[y:y + bh, x:x + bw].mean()) if ela_gray is not None else None
-        bp = build_box_payload(x, y, x + bw, y + bh, w, h, page=page_num, label=f'Ink Region {len(candidates) + 1}')
-        candidates.append(
-            {
-                **bp,
-                'ink_density': round(ink_density, 3),
-                'area_ratio': round(area / float(max(1, h * w)), 4),
-                'local_noise_mad': round(local_noise, 3),
-                'ela_mean': round(ela_val, 3) if ela_val is not None else None,
-            }
-        )
+    for ink_label, mask in (('red_ink', red_mask), ('blue_ink', blue_purple_mask)):
+        closed = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+        contours, _ = cv2.findContours(closed, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+        for cnt in contours:
+            area = cv2.contourArea(cnt)
+            if area < min_area or area > max_area:
+                continue
+            x, y, bw, bh = cv2.boundingRect(cnt)
+            aspect = bw / max(1.0, float(bh))
+            if aspect < 0.35 or aspect > 2.8:
+                continue
+            # Avoid duplicate nested contours from the same stamp
+            if any(
+                abs(x - c['x1']) < 18 and abs(y - c['y1']) < 18 and abs((x + bw) - c['x2']) < 18 and abs((y + bh) - c['y2']) < 18
+                for c in candidates
+            ):
+                continue
+            ink_density = float(cv2.countNonZero(mask[y:y + bh, x:x + bw])) / float(max(1, bw * bh))
+            # Stamps have moderate ink coverage (outline + lettering), not solid banner headers
+            if ink_density < 0.04 or ink_density > 0.72:
+                continue
+            local_noise = _estimate_noise_mad(gray[y:y + bh, x:x + bw])
+            ela_val = float(ela_gray[y:y + bh, x:x + bw].mean()) if ela_gray is not None else None
+            bp = build_box_payload(x, y, x + bw, y + bh, w, h, page=page_num, label=f'Ink Region {len(candidates) + 1}')
+            candidates.append(
+                {
+                    **bp,
+                    'ink_channel': ink_label,
+                    'ink_density': round(ink_density, 3),
+                    'area_ratio': round(area / float(max(1, h * w)), 4),
+                    'local_noise_mad': round(local_noise, 3),
+                    'ela_mean': round(ela_val, 3) if ela_val is not None else None,
+                }
+            )
 
     candidates.sort(key=lambda c: c['area_ratio'], reverse=True)
     candidates = candidates[:6]

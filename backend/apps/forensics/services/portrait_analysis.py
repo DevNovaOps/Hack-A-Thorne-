@@ -9,24 +9,51 @@ from .evidence import build_box_payload, make_finding, save_evidence_image
 from .image_integrity import _estimate_noise_mad
 
 
-def _detect_portraits(gray: np.ndarray) -> list[tuple[int, int, int, int]]:
-    cascade_path = cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
-    detector = cv2.CascadeClassifier(cascade_path)
-    if detector.empty():
-        return []
+def _detect_portraits(bgr_image: np.ndarray, gray: np.ndarray) -> tuple[list[tuple[int, int, int, int]], str]:
+    """Locate frontal portrait regions using Haar cascade when compiled into OpenCV, else YCrCb skin cluster."""
+    cascade_cls = getattr(cv2, 'CascadeClassifier', None)
+    cv_data = getattr(cv2, 'data', None)
+    if cascade_cls is not None and cv_data is not None:
+        cascade_path = cv_data.haarcascades + 'haarcascade_frontalface_default.xml'
+        detector = cascade_cls(cascade_path)
+        if not detector.empty():
+            h, w = gray.shape[:2]
+            min_side = max(40, int(min(h, w) * 0.08))
+            faces = detector.detectMultiScale(
+                gray,
+                scaleFactor=1.12,
+                minNeighbors=5,
+                minSize=(min_side, min_side),
+            )
+            if faces is not None and len(faces) > 0:
+                sorted_faces = sorted(
+                    [(int(x), int(y), int(fw), int(fh)) for (x, y, fw, fh) in faces],
+                    key=lambda f: f[2] * f[3],
+                    reverse=True,
+                )
+                return sorted_faces[:2], 'OpenCV-HaarFrontalFace'
+
+    # Fallback when headless OpenCV wheel omits CascadeClassifier: locate compact skin-tone portrait region
     h, w = gray.shape[:2]
-    min_side = max(40, int(min(h, w) * 0.08))
-    faces = detector.detectMultiScale(
-        gray,
-        scaleFactor=1.12,
-        minNeighbors=5,
-        minSize=(min_side, min_side),
-    )
-    if faces is None or len(faces) == 0:
-        return []
-    # Return largest portrait(s) first (exclude tiny noise hits)
-    sorted_faces = sorted([(int(x), int(y), int(fw), int(fh)) for (x, y, fw, fh) in faces], key=lambda f: f[2] * f[3], reverse=True)
-    return sorted_faces[:2]
+    ycrcb = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2YCrCb)
+    skin_mask = cv2.inRange(ycrcb, (40, 133, 77), (245, 173, 127))
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    skin_mask = cv2.morphologyEx(skin_mask, cv2.MORPH_OPEN, kernel)
+    skin_mask = cv2.morphologyEx(skin_mask, cv2.MORPH_CLOSE, kernel)
+    contours, _ = cv2.findContours(skin_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    min_area = float(h * w) * 0.008
+    max_area = float(h * w) * 0.25
+    candidates = []
+    for cnt in contours:
+        area = cv2.contourArea(cnt)
+        if area < min_area or area > max_area:
+            continue
+        x, y, fw, fh = cv2.boundingRect(cnt)
+        aspect = fw / max(1.0, float(fh))
+        if 0.55 <= aspect <= 1.25:
+            candidates.append((int(x), int(y), int(fw), int(fh), area))
+    candidates.sort(key=lambda item: item[4], reverse=True)
+    return [(x, y, fw, fh) for x, y, fw, fh, _ in candidates[:2]], 'OpenCV-YCrCbPortraitRegion'
 
 
 def analyze_portrait_regions(
@@ -41,7 +68,7 @@ def analyze_portrait_regions(
     """
     h, w = bgr_image.shape[:2]
     gray = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2GRAY)
-    faces = _detect_portraits(gray)
+    faces, method_name = _detect_portraits(bgr_image, gray)
 
     if not faces:
         return {
@@ -52,11 +79,11 @@ def analyze_portrait_regions(
                     severity=ForensicSeverity.INFO,
                     title='No Portrait Region Automatically Detected',
                     description=(
-                        'Haar frontal-face localization did not identify a clear portrait bounding box on this page. '
-                        'Holograms, small visa photos, or document rotation can prevent automatic localization. '
+                        f'Portrait localization ({method_name}) did not identify a clear portrait bounding box on this page. '
+                        'Holograms, monochrome prints, small visa photos, or document rotation can prevent automatic localization. '
                         'Identity comparison is scheduled for Phase 5.'
                     ),
-                    algorithm_output={'portrait_count': 0, 'method': 'OpenCV-HaarFrontalFace'},
+                    algorithm_output={'portrait_count': 0, 'method': method_name},
                 )
             ],
             'evidence_paths': {},
@@ -116,7 +143,7 @@ def analyze_portrait_regions(
 
     box_payload = build_box_payload(px1, py1, px2, py2, w, h, page=page_num, label='Portrait Region')
     metrics = {
-        'method': 'OpenCV-HaarFrontalFace',
+        'method': method_name,
         'portrait_count': len(faces),
         'portrait_box': box_payload,
         'portrait_noise_mad': round(portrait_noise, 3),

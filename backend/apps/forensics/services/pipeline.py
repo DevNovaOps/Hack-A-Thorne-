@@ -1,7 +1,10 @@
 """Orchestration pipeline for Phase 4 document forensic & tampering analysis."""
 
 import io
+import logging
 import time
+
+logger = logging.getLogger(__name__)
 
 import cv2
 import numpy as np
@@ -268,6 +271,7 @@ def run_forensic_analysis(
         return analysis
 
     except Exception:
+        logger.exception('Unexpected forensic analysis error for document_id=%s', document.id)
         duration_ms = int((time.perf_counter() - t_start) * 1000)
         analysis.status = ForensicAnalysisStatus.ANALYSIS_FAILED
         analysis.duration_ms = duration_ms
