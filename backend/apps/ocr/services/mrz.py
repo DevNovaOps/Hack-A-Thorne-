@@ -75,8 +75,53 @@ def compute_mrz_check_digit(field: str) -> str:
     return str(total % 10)
 
 
+_MRZ_NUM_CONFUSIONS = str.maketrans({
+    'O': '0',
+    'Q': '0',
+    'D': '0',
+    'I': '1',
+    'L': '1',
+    'Z': '2',
+    'S': '5',
+    'G': '6',
+    'B': '8',
+})
+
+_MRZ_ALPHA_CONFUSIONS = str.maketrans({
+    '0': 'O',
+    '1': 'I',
+    '2': 'Z',
+    '5': 'S',
+    '6': 'G',
+    '8': 'B',
+})
+
+
+def _norm_mrz_numeric(val: str) -> str:
+    return str(val or '').upper().translate(_MRZ_NUM_CONFUSIONS)
+
+
+def _norm_mrz_alpha(val: str) -> str:
+    return str(val or '').upper().translate(_MRZ_ALPHA_CONFUSIONS)
+
+
 def _normalize_mrz_line(text: str) -> str:
     return re.sub(r'[^A-Z0-9<]', '', str(text or '').upper())
+
+
+def _trim_excess_fillers(line: str, target_len: int) -> str:
+    """Safely trim or pad trailing '<' filler characters to ICAO target_len without shifting fields."""
+    if len(line) == target_len:
+        return line
+    if len(line) > target_len and line[target_len:].replace('<', '') == '':
+        return line[:target_len]
+    if len(line) < target_len:
+        return line.ljust(target_len, '<')
+    # Collapse duplicate leading filler before country code (e.g. 'P<<IND<<' -> 'P<IND<') only if length > target_len
+    collapsed = re.sub(r'^([PV])<{2,}([A-Z0-9]{3})', r'\1<\2', line)
+    if len(collapsed) == target_len:
+        return collapsed
+    return line[:target_len] if collapsed[target_len:].replace('<', '') == '' else collapsed[:target_len]
 
 
 def _looks_like_mrz_line(text: str) -> bool:
@@ -147,13 +192,32 @@ def parse_mrz(lines: list[dict]) -> dict:
                 }
             )
 
-    if len(candidates) < 2:
+    if len(candidates) == 1:
+        only = candidates[0]
+        l_only = only['normalized']
+        # Normalize 45-46 char OCR filler over-counts in optional data region (positions 28..-1) when all tail is '<'
+        if 44 < len(l_only) <= 46 and re.match(r'^<{10,}$', l_only[28:-1]):
+            l_only = l_only[:43] + l_only[-1]
+        # Partial recovery: TD3 / MRV-A line 2 detected without readable line 1
+        if len(l_only) == 44 and re.match(r'^[A-Z0-9<]{9}[0-9OIQDLSGB<][A-Z0-9<]{3}[0-9OIQDLSGB]{6}', l_only):
+            partial = _parse_td3_line2_only(l_only, only)
+            return partial
+        return {
+            'detected': False,
+            'format': None,
+            'valid': False,
+            'incomplete': True,
+            'checks': [],
+            'raw_lines': [only['raw']],
+        }
+
+    if len(candidates) == 0:
         return {
             'detected': False,
             'format': None,
             'valid': False,
             'checks': [],
-            'raw_lines': [c['raw'] for c in candidates],
+            'raw_lines': [],
         }
 
     # Prefer 2-line TD3 (Passports, 44 chars) or Visa MRV-A/B
@@ -161,9 +225,11 @@ def parse_mrz(lines: list[dict]) -> dict:
         l1 = candidates[i]['normalized']
         l2 = candidates[i + 1]['normalized']
 
-        # TD3 Passport (starts with P; line 1 trailing < fillers may be clipped by OCR, line 2 must be 44 chars)
+        # TD3 Passport (starts with P; line 1 trailing < fillers may be clipped/doubled by OCR)
         if l1.startswith('P') and (len(l1) >= 28 or ('<<' in l1 and len(l1) >= 18)) and len(l2) >= 28:
-            p1 = l1.ljust(44, '<')[:44]
+            p1 = _trim_excess_fillers(l1, 44)
+            if 44 < len(l2) <= 46 and re.match(r'^<{10,}$', l2[28:-1]):
+                l2 = l2[:43] + l2[-1]
             if len(l2) != 44:
                 return {
                     'detected': True,
@@ -178,7 +244,8 @@ def parse_mrz(lines: list[dict]) -> dict:
                             'status': 'FAIL',
                         }
                     ],
-                    'raw_lines': [l1, l2],
+                    'raw_lines': [candidates[i]['raw'], candidates[i + 1]['raw']],
+                    'normalized_lines': [p1, l2],
                     'check_digits': {'all_valid': False},
                 }
             return _parse_td3(p1, l2, candidates[i], candidates[i + 1])
@@ -186,7 +253,7 @@ def parse_mrz(lines: list[dict]) -> dict:
         # Visa MRV-A (44) / MRV-B (36)
         if l1.startswith('V') and (len(l1) >= 28 or ('<<' in l1 and len(l1) >= 18)) and len(l2) >= 28:
             target_len = 44 if max(len(l1), len(l2)) > 38 else 36
-            p1 = l1.ljust(target_len, '<')[:target_len]
+            p1 = _trim_excess_fillers(l1, target_len)
             if len(l2) != target_len:
                 return {
                     'detected': True,
@@ -201,7 +268,8 @@ def parse_mrz(lines: list[dict]) -> dict:
                             'status': 'FAIL',
                         }
                     ],
-                    'raw_lines': [l1, l2],
+                    'raw_lines': [candidates[i]['raw'], candidates[i + 1]['raw']],
+                    'normalized_lines': [p1, l2],
                     'check_digits': {'all_valid': False},
                 }
             return _parse_td2_or_visa(
@@ -263,27 +331,85 @@ def parse_mrz(lines: list[dict]) -> dict:
     }
 
 
-def _parse_td3(l1: str, l2: str, m1: dict, m2: dict) -> dict:
-    doc_code = l1[0:2].replace('<', '')
-    issuing_country = l1[2:5].replace('<', '')
-    surname, given_names, full_name = _split_names(l1[5:44])
-
+def _parse_td3_line2_only(l2: str, m2: dict) -> dict:
+    """Partial recovery when only TD3 line 2 (44 chars) was readable; never marks valid=True."""
     doc_num_raw = l2[0:9]
-    doc_num_cd = l2[9]
-    nationality = l2[10:13].replace('<', '')
-    dob_raw = l2[13:19]
-    dob_cd = l2[19]
-    sex = l2[20]
-    exp_raw = l2[21:27]
-    exp_cd = l2[27]
+    doc_num_cd = _norm_mrz_numeric(l2[9])
+    nationality = _norm_mrz_alpha(l2[10:13].replace('<', ''))
+    dob_raw = _norm_mrz_numeric(l2[13:19])
+    dob_cd = _norm_mrz_numeric(l2[19])
+    sex = _norm_mrz_alpha(l2[20])
+    exp_raw = _norm_mrz_numeric(l2[21:27])
+    exp_cd = _norm_mrz_numeric(l2[27])
     personal_num = l2[28:42]
     personal_cd = l2[42]
-    composite_cd = l2[43]
+    composite_cd = _norm_mrz_numeric(l2[43])
 
+    norm_l2 = doc_num_raw + doc_num_cd + l2[10:13] + dob_raw + dob_cd + sex + exp_raw + exp_cd + personal_num + personal_cd + composite_cd
     doc_num_expected = compute_mrz_check_digit(doc_num_raw)
     dob_expected = compute_mrz_check_digit(dob_raw)
     exp_expected = compute_mrz_check_digit(exp_raw)
-    composite_input = l2[0:10] + l2[13:20] + l2[21:43]
+    composite_expected = compute_mrz_check_digit(norm_l2[0:10] + norm_l2[13:20] + norm_l2[21:43])
+
+    checks = [
+        {'field': 'line_1_presence', 'expected': 'TD3 Line 1 (44 chars)', 'actual': 'Missing/unreadable', 'status': 'FAIL'},
+        _make_check_entry('document_number', doc_num_expected, doc_num_cd),
+        _make_check_entry('date_of_birth', dob_expected, dob_cd),
+        _make_check_entry('expiry_date', exp_expected, exp_cd),
+        _make_check_entry('composite', composite_expected, composite_cd),
+    ]
+    return {
+        'detected': True,
+        'format': 'TD3_PARTIAL',
+        'malformed': True,
+        'incomplete': True,
+        'valid': False,
+        'ocr_normalized': norm_l2 != l2,
+        'checks': checks,
+        'raw_lines': [m2['raw']],
+        'normalized_lines': [norm_l2],
+        'document_number': doc_num_raw.replace('<', ''),
+        'nationality': nationality,
+        'nationality_name': MRZ_COUNTRY_NATIONALITY_MAP.get(nationality, ''),
+        'date_of_birth': _parse_mrz_date(dob_raw, is_expiry=False),
+        'date_of_birth_raw': dob_raw,
+        'sex': '' if sex == '<' else sex,
+        'expiry_date': _parse_mrz_date(exp_raw, is_expiry=True),
+        'expiry_date_raw': exp_raw,
+        'confidence': round(float(m2['confidence']), 2),
+        'page': m2['page'],
+        'check_digits': {
+            'document_number_valid': doc_num_expected == doc_num_cd,
+            'dob_valid': dob_expected == dob_cd,
+            'expiry_valid': exp_expected == exp_cd,
+            'composite_valid': composite_expected == composite_cd,
+            'all_valid': False,
+        },
+    }
+
+
+def _parse_td3(l1: str, l2: str, m1: dict, m2: dict) -> dict:
+    doc_code = _norm_mrz_alpha(l1[0:2].replace('<', ''))
+    issuing_country = _norm_mrz_alpha(l1[2:5].replace('<', ''))
+    surname, given_names, full_name = _split_names(_norm_mrz_alpha(l1[5:44]))
+
+    doc_num_raw = l2[0:9]
+    doc_num_cd = _norm_mrz_numeric(l2[9])
+    nationality = _norm_mrz_alpha(l2[10:13].replace('<', ''))
+    dob_raw = _norm_mrz_numeric(l2[13:19])
+    dob_cd = _norm_mrz_numeric(l2[19])
+    sex = _norm_mrz_alpha(l2[20])
+    exp_raw = _norm_mrz_numeric(l2[21:27])
+    exp_cd = _norm_mrz_numeric(l2[27])
+    personal_num = l2[28:42]
+    personal_cd = l2[42]
+    composite_cd = _norm_mrz_numeric(l2[43])
+
+    norm_l2 = doc_num_raw + doc_num_cd + l2[10:13] + dob_raw + dob_cd + sex + exp_raw + exp_cd + personal_num + personal_cd + composite_cd
+    doc_num_expected = compute_mrz_check_digit(doc_num_raw)
+    dob_expected = compute_mrz_check_digit(dob_raw)
+    exp_expected = compute_mrz_check_digit(exp_raw)
+    composite_input = norm_l2[0:10] + norm_l2[13:20] + norm_l2[21:43]
     composite_expected = compute_mrz_check_digit(composite_input)
 
     checks = [
@@ -295,8 +421,8 @@ def _parse_td3(l1: str, l2: str, m1: dict, m2: dict) -> dict:
     personal_has_data = bool(personal_num.replace('<', ''))
     if personal_has_data or personal_cd != '<':
         personal_expected = compute_mrz_check_digit(personal_num)
-        checks.append(_make_check_entry('optional_data', personal_expected, personal_cd))
-        personal_valid = personal_expected == personal_cd
+        checks.append(_make_check_entry('optional_data', personal_expected, _norm_mrz_numeric(personal_cd)))
+        personal_valid = personal_expected == _norm_mrz_numeric(personal_cd)
     else:
         personal_valid = True
 
@@ -315,8 +441,10 @@ def _parse_td3(l1: str, l2: str, m1: dict, m2: dict) -> dict:
         'format': 'TD3',
         'malformed': malformed,
         'valid': all_valid,
+        'ocr_normalized': (norm_l2 != l2) or (l1 != m1['normalized']),
         'checks': checks,
-        'raw_lines': [l1, l2],
+        'raw_lines': [m1['raw'], m2['raw']],
+        'normalized_lines': [l1, norm_l2],
         'document_code': doc_code,
         'issuing_country': issuing_country,
         'surname': surname,

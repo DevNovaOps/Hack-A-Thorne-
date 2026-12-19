@@ -551,3 +551,72 @@ class Phase3OCRAndValidationTests(APITestCase):
         self.assertEqual(fields['issue_date']['extracted_value'], '18/11/2023')
         self.assertEqual(fields['expiry_date']['extracted_value'], '17-05-2024')
         self.assertEqual(fields['issuing_country']['extracted_value'], 'INDIA')
+
+    def test_regression_passport_fuzzy_labels_tilted_polygons_and_partial_mrz(self):
+        # Reproduce real photographed Indian Passport layout: OCR typos ('Surmame', 'Dale of Exsiry',
+        # 'Cemudality') + angled/tilted polygons + incomplete 1-line TD3 MRZ
+        tilted_lines = [
+            {'text': '0 / Passport No.', 'confidence': 86.58, 'page': 1, 'box': [[880, 185], [1046, 156], [1046, 178], [880, 207]]},
+            {'text': 'Z8492014', 'confidence': 99.99, 'page': 1, 'box': [[885, 205], [1072, 180], [1072, 205], [885, 230]]},
+            {'text': '2TTRG TURTU / REPUBLIC OF INDIA', 'confidence': 89.8, 'page': 1, 'box': [[384, 305], [833, 186], [833, 212], [384, 330]]},
+            {'text': 'Code / Code', 'confidence': 94.91, 'page': 1, 'box': [[566, 291], [657, 292], [657, 310], [566, 309]]},
+            {'text': 'IND', 'confidence': 99.99, 'page': 1, 'box': [[594, 307], [643, 323], [643, 340], [594, 324]]},
+            {'text': 'q / Surmame', 'confidence': 76.26, 'page': 1, 'box': [[498, 371], [621, 359], [621, 380], [498, 392]]},
+            {'text': 'KUMAR', 'confidence': 99.98, 'page': 1, 'box': [[506, 396], [600, 398], [600, 418], [506, 416]]},
+            {'text': 'Sex / Sex', 'confidence': 96.99, 'page': 1, 'box': [[771, 408], [846, 413], [846, 430], [771, 425]]},
+            {'text': 'M', 'confidence': 99.86, 'page': 1, 'box': [[801, 426], [827, 453], [827, 470], [801, 443]]},
+            {'text': '/ Given Names', 'confidence': 91.83, 'page': 1, 'box': [[517, 429], [705, 394], [705, 418], [517, 452]]},
+            {'text': 'AARAV G', 'confidence': 93.41, 'page': 1, 'box': [[527, 456], [649, 445], [649, 468], [527, 478]]},
+            {'text': '/ Date of Birth', 'confidence': 93.05, 'page': 1, 'box': [[537, 489], [693, 464], [693, 485], [537, 510]]},
+            {'text': '24/05/1985', 'confidence': 100.0, 'page': 1, 'box': [[546, 514], [713, 491], [713, 513], [546, 535]]},
+            {'text': 'err of fef / Dale of Exsiry', 'confidence': 81.76, 'page': 1, 'box': [[955, 542], [1164, 504], [1164, 526], [955, 563]]},
+            {'text': 'stet / Place of Birth', 'confidence': 86.62, 'page': 1, 'box': [[555, 548], [723, 520], [723, 542], [555, 569]]},
+            {'text': '01/01/2025', 'confidence': 100.0, 'page': 1, 'box': [[985, 561], [1155, 537], [1155, 559], [985, 583]]},
+            {'text': 'MUMBAI, MAHARASHTRA', 'confidence': 99.91, 'page': 1, 'box': [[564, 575], [876, 501], [876, 524], [564, 597]]},
+            {'text': 'fe/ Date of Issue', 'confidence': 83.59, 'page': 1, 'box': [[595, 666], [813, 624], [813, 646], [595, 688]]},
+            {'text': '01/01/2015', 'confidence': 100.0, 'page': 1, 'box': [[605, 692], [776, 668], [776, 690], [605, 714]]},
+            {'text': 'R/INDIAN', 'confidence': 93.86, 'page': 1, 'box': [[696, 270], [855, 249], [855, 272], [696, 293]]},
+            {'text': 'Z8492014<1IND8505246M2501014<<<<<<<<<<<<<<<<4', 'confidence': 99.85, 'page': 1, 'box': [[356, 919], [1237, 655], [1237, 682], [356, 945]]},
+        ]
+        partial_mrz = parse_mrz(tilted_lines)
+        self.assertTrue(partial_mrz['detected'])
+        self.assertTrue(partial_mrz['incomplete'])
+        self.assertFalse(partial_mrz['valid'])  # Never mark incomplete MRZ as valid
+        self.assertEqual(partial_mrz['format'], 'TD3_PARTIAL')
+        self.assertEqual(partial_mrz['document_number'], 'Z8492014')
+        self.assertEqual(partial_mrz['date_of_birth'], '1985-05-24')
+        self.assertEqual(partial_mrz['expiry_date'], '2025-01-01')
+
+        ext = extract_structured_fields(DocumentType.PASSPORT, tilted_lines, partial_mrz, 'en')
+        by_key = {f['field_name']: f for f in ext}
+        self.assertEqual(by_key['surname']['extracted_value'], 'KUMAR')
+        self.assertEqual(by_key['given_names']['extracted_value'], 'AARAV G')
+        self.assertEqual(by_key['full_name']['extracted_value'], 'AARAV G KUMAR')
+        self.assertEqual(by_key['document_number']['extracted_value'], 'Z8492014')
+        self.assertEqual(by_key['nationality']['extracted_value'], 'INDIAN')
+        self.assertEqual(by_key['date_of_birth']['extracted_value'], '24/05/1985')
+        self.assertEqual(by_key['place_of_birth']['extracted_value'], 'MUMBAI, MAHARASHTRA')
+        self.assertEqual(by_key['sex']['extracted_value'], 'Male')
+        self.assertEqual(by_key['issue_date']['extracted_value'], '01/01/2015')
+        self.assertEqual(by_key['expiry_date']['extracted_value'], '01/01/2025')
+        self.assertEqual(by_key['issuing_country']['extracted_value'], 'IND')
+
+        # Test OCR confusion normalization (O->0 in numeric DOB position) while preserving raw line
+        doc_raw = 'Z8492014<'
+        doc_cd = compute_mrz_check_digit(doc_raw)
+        dob_clean = '850524'
+        dob_cd = compute_mrz_check_digit(dob_clean)
+        exp_clean = '250101'
+        exp_cd = compute_mrz_check_digit(exp_clean)
+        opt_part = '<<<<<<<<<<<<<<'
+        opt_cd = '<'
+        comp_cd = compute_mrz_check_digit(f'{doc_raw}{doc_cd}{dob_clean}{dob_cd}{exp_clean}{exp_cd}{opt_part}{opt_cd}')
+        raw_l1 = 'P<INDKUMAR<<AARAV<G<<<<<<<<<<<<<<<<<<<<<<<<<'
+        raw_l2 = f'{doc_raw}{doc_cd}IND85O524{dob_cd}M{exp_clean}{exp_cd}{opt_part}{opt_cd}{comp_cd}'  # 'O' instead of '0' in DOB
+        self.assertEqual(len(raw_l2), 44)
+        norm_mrz = parse_mrz([{'text': raw_l1, 'confidence': 95.0, 'page': 1}, {'text': raw_l2, 'confidence': 95.0, 'page': 1}])
+        self.assertTrue(norm_mrz['detected'])
+        self.assertTrue(norm_mrz['ocr_normalized'])
+        self.assertEqual(norm_mrz['raw_lines'][1], raw_l2)  # Raw untouched
+        self.assertEqual(norm_mrz['date_of_birth'], '1985-05-24')  # Normalized parsed
+        self.assertTrue(norm_mrz['valid'])

@@ -170,6 +170,7 @@ def _run_rapidocr_v3(
     lang_rec: LangRec,
     det_ocr_version: OCRVersion = OCRVersion.PPOCRV4,
     lang_det: LangDet = LangDet.CH,
+    use_cls: bool = True,
 ) -> tuple[list[dict], float]:
     engine = get_rapidocr_v3(
         ocr_version=ocr_version,
@@ -177,9 +178,27 @@ def _run_rapidocr_v3(
         det_ocr_version=det_ocr_version,
         lang_det=lang_det,
     )
-    out = engine(bgr_image)
+    out = engine(bgr_image, use_cls=use_cls)
     lines = _parse_rapidv3_output(out, page_num)
+
+    # Guard against ch_ppocr_mobile_v2.0_cls flipping horizontal MRZ/text lines 180 degrees ('>>>∀λ')
+    if use_cls and any(_has_inverted_mrz_artifact(ln.get('text', '')) for ln in lines):
+        out_nocls = engine(bgr_image, use_cls=False)
+        nocls_lines = _parse_rapidv3_output(out_nocls, page_num)
+        if nocls_lines:
+            inv_cls = sum(1 for ln in lines if _has_inverted_mrz_artifact(ln.get('text', '')))
+            inv_nocls = sum(1 for ln in nocls_lines if _has_inverted_mrz_artifact(ln.get('text', '')))
+            if inv_nocls < inv_cls or (inv_nocls == inv_cls and _avg_conf(nocls_lines) >= _avg_conf(lines)):
+                lines = nocls_lines
+
     return lines, _avg_conf(lines)
+
+
+def _has_inverted_mrz_artifact(text: str) -> bool:
+    """Detect upside-down MRZ / glyph artifacts emitted when the 180-deg line classifier misfires."""
+    if not text:
+        return False
+    return bool(re.search(r'>{4,}|[∀λ∨∠∑∏]', text))
 
 
 def _run_tesseract(bgr_image, page_num: int, lang_spec: str, psm: int = 6) -> tuple[list[dict], float]:
