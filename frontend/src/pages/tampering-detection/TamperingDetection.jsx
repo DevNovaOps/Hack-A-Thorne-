@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Database,
   Download,
   Eye,
   FileCheck,
@@ -25,6 +26,16 @@ import { fetchForensicEvidenceBlobUrl } from '../../services/forensicsService';
 import { downloadJson, triggerPrintPdf } from '../../common/scripts/common';
 import './TamperingDetection.css';
 
+const EVIDENCE_TAB_ORDER = [
+  'ela_heatmap',
+  'integrity_heatmap',
+  'copy_move_overlay',
+  'text_overlay',
+  'portrait_overlay',
+  'stamp_overlay',
+  'metadata_panel',
+];
+
 const EVIDENCE_LABELS = {
   ela_heatmap: 'ELA Heatmap',
   integrity_heatmap: 'Noise Integrity',
@@ -32,6 +43,7 @@ const EVIDENCE_LABELS = {
   text_overlay: 'Text Regions',
   portrait_overlay: 'Portrait Box',
   stamp_overlay: 'Stamp / Ink',
+  metadata_panel: 'Metadata',
 };
 
 const MODULE_LABELS = {
@@ -42,6 +54,16 @@ const MODULE_LABELS = {
   TEXT_REGION: 'Text-Region Analysis',
   PORTRAIT: 'Portrait Localization',
   STAMP_SIGNATURE: 'Stamp & Ink Analysis',
+};
+
+const DETECTION_TO_DEFAULT_KEY = {
+  ELA: 'ela_heatmap',
+  IMAGE_INTEGRITY: 'integrity_heatmap',
+  COPY_MOVE: 'copy_move_overlay',
+  TEXT_REGION: 'text_overlay',
+  PORTRAIT: 'portrait_overlay',
+  STAMP_SIGNATURE: 'stamp_overlay',
+  METADATA: 'metadata_panel',
 };
 
 function statusBannerMeta(status) {
@@ -77,6 +99,71 @@ function statusBannerMeta(status) {
   }
 }
 
+function formatEvidenceError(err) {
+  const httpStatus = err?.status || err?.response?.status;
+  if (httpStatus === 401) return 'Session expired (401). Please sign in again to view private forensic evidence.';
+  if (httpStatus === 403) return 'Access denied (403). You do not have permission to view this evidence artifact.';
+  if (httpStatus === 404) return 'Evidence image not found (404) for this analysis run.';
+  return err?.message || 'Unable to load private forensic evidence image from the server.';
+}
+
+function renderValue(val) {
+  if (val === null || val === undefined || val === '') return '—';
+  if (typeof val === 'boolean') return val ? 'Yes' : 'No';
+  if (typeof val === 'object') return JSON.stringify(val);
+  return String(val);
+}
+
+function MetadataPanel({ finding }) {
+  const data = finding?.algorithm_output || {};
+  const primaryRows = [
+    ['Metadata Status', data.metadata_status || 'UNKNOWN'],
+    ['Format / MIME', [data.format, data.mime_type].filter(Boolean).join(' · ') || '—'],
+    [
+      'Dimensions',
+      data.dimensions ? `${data.dimensions.width} × ${data.dimensions.height} px` : '—',
+    ],
+    ['Color Mode / ICC', [data.mode, data.has_icc_profile != null ? `ICC: ${data.has_icc_profile ? 'Yes' : 'No'}` : ''].filter(Boolean).join(' · ') || '—'],
+    ['Software / Creator', data.software || [data.creator, data.producer].filter(Boolean).join(' | ') || 'Not present'],
+    ['Created Timestamp', data.created_timestamp || 'Not present'],
+    ['Modified Timestamp', data.modified_timestamp || 'Not present'],
+    ['EXIF Tags / Container', data.exif_tag_count != null ? `${data.exif_tag_count} EXIF / ${data.info_tag_count ?? 0} info` : '—'],
+    ['PDF Revisions (%%EOF)', data.eof_marker_count != null ? String(data.eof_marker_count) : 'N/A'],
+    ['ExifTool Used', data.exiftool_used ? 'Yes' : 'No (Pillow / PyMuPDF fallback)'],
+  ];
+  const exifEntries = Object.entries(data.exif_fields || {});
+
+  return (
+    <div className="vs-tamper-meta" data-testid="metadata-inspection-panel">
+      <div className="vs-tamper-meta__head">
+        <Database size={15} aria-hidden="true" />
+        <strong>Structured Metadata Inspection (No image artifact generated)</strong>
+      </div>
+      <dl className="vs-tamper-meta__grid">
+        {primaryRows.map(([label, value]) => (
+          <div key={label} className="vs-tamper-meta__row">
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {exifEntries.length > 0 && (
+        <div className="vs-tamper-meta__sub">
+          <h4>Embedded EXIF Fields</h4>
+          <dl className="vs-tamper-meta__grid">
+            {exifEntries.map(([k, v]) => (
+              <div key={k} className="vs-tamper-meta__row">
+                <dt>{k}</dt>
+                <dd>{renderValue(v)}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function TamperingDetection() {
   const navigate = useNavigate();
   const { workflowData, uploadedFile, runForensicsForDocument } = useScreening();
@@ -85,20 +172,68 @@ export default function TamperingDetection() {
   const [errorMsg, setErrorMsg] = useState('');
   const [activeEvidenceKey, setActiveEvidenceKey] = useState('');
   const [evidenceUrls, setEvidenceUrls] = useState({});
-  const [evidenceLoading, setEvidenceLoading] = useState(false);
+  const [evidenceErrors, setEvidenceErrors] = useState({});
+  const [evidenceLoadingKey, setEvidenceLoadingKey] = useState('');
   const [showOverlays, setShowOverlays] = useState(true);
   const [selectedFinding, setSelectedFinding] = useState(null);
 
-  const blobUrlsRef = useRef([]);
-  const documentId = uploadedFile?.documentId || workflowData.id;
-  const analysis = workflowData.forensicAnalysis;
-  const findings = workflowData.forensicFindings || [];
-  const summary = workflowData.forensicSummary || analysis?.summary || null;
+  const blobRegistryRef = useRef(new Map());
+  const inFlightKeysRef = useRef(new Set());
+  const activeAnalysisIdRef = useRef(null);
 
-  const availableEvidenceKeys = useMemo(() => {
-    const keys = Object.keys(analysis?.evidence_urls || {});
-    return keys.filter((k) => EVIDENCE_LABELS[k]);
+  const documentId = uploadedFile?.documentId || workflowData.id;
+  const analysis =
+    workflowData.forensicAnalysis &&
+    (!documentId || workflowData.forensicAnalysis.document_id === documentId)
+      ? workflowData.forensicAnalysis
+      : null;
+  const findings = useMemo(
+    () => (analysis ? workflowData.forensicFindings || analysis.findings || [] : []),
+    [analysis, workflowData.forensicFindings]
+  );
+  const summary = analysis ? workflowData.forensicSummary || analysis.summary || null : null;
+
+  const metadataFinding = useMemo(
+    () => findings.find((f) => f.detection_type === 'METADATA') || null,
+    [findings]
+  );
+
+  const availableImageKeys = useMemo(() => {
+    const rawKeys = Object.keys(analysis?.evidence_urls || {});
+    return rawKeys.filter((k) => Boolean(EVIDENCE_LABELS[k]));
   }, [analysis]);
+
+  const allTabKeys = useMemo(() => {
+    const set = new Set(availableImageKeys);
+    if (metadataFinding) set.add('metadata_panel');
+    return EVIDENCE_TAB_ORDER.filter((k) => set.has(k));
+  }, [availableImageKeys, metadataFinding]);
+
+  // Revoke only stale blobs when switching to a different analysis or document
+  const revokeAllBlobs = useCallback(() => {
+    blobRegistryRef.current.forEach((url) => URL.revokeObjectURL(url));
+    blobRegistryRef.current.clear();
+    inFlightKeysRef.current.clear();
+  }, []);
+
+  useEffect(() => {
+    const nextAnalysisId = analysis?.id || null;
+    if (activeAnalysisIdRef.current && activeAnalysisIdRef.current !== nextAnalysisId) {
+      revokeAllBlobs();
+      setEvidenceUrls({});
+      setEvidenceErrors({});
+      setEvidenceLoadingKey('');
+      setActiveEvidenceKey('');
+      setSelectedFinding(null);
+    }
+    activeAnalysisIdRef.current = nextAnalysisId;
+  }, [analysis?.id, revokeAllBlobs]);
+
+  useEffect(() => {
+    return () => {
+      revokeAllBlobs();
+    };
+  }, [revokeAllBlobs]);
 
   const executeForensics = useCallback(
     async ({ force = false } = {}) => {
@@ -123,53 +258,101 @@ export default function TamperingDetection() {
   }, [documentId, analysis, executeForensics]);
 
   useEffect(() => {
-    if (availableEvidenceKeys.length > 0 && !availableEvidenceKeys.includes(activeEvidenceKey)) {
-      const preferred = availableEvidenceKeys.includes('ela_heatmap')
-        ? 'ela_heatmap'
-        : availableEvidenceKeys[0];
+    if (allTabKeys.length > 0 && !allTabKeys.includes(activeEvidenceKey)) {
+      const preferred = allTabKeys.includes('ela_heatmap') ? 'ela_heatmap' : allTabKeys[0];
       setActiveEvidenceKey(preferred);
     }
-  }, [availableEvidenceKeys, activeEvidenceKey]);
+  }, [allTabKeys, activeEvidenceKey]);
 
-  // Revoke object URLs whenever analysis changes or component unmounts
-  useEffect(() => {
-    return () => {
-      blobUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
-      blobUrlsRef.current = [];
-    };
-  }, []);
+  const loadEvidenceKey = useCallback(
+    async (targetAnalysisId, key) => {
+      if (!targetAnalysisId || !key || key === 'metadata_panel') return;
+      if (!availableImageKeys.includes(key)) return;
+      const cacheKey = `${targetAnalysisId}:${key}`;
+      if (blobRegistryRef.current.has(cacheKey) || inFlightKeysRef.current.has(cacheKey)) {
+        return;
+      }
 
-  // Load selected private evidence image via JWT-authenticated Axios request
-  useEffect(() => {
-    if (!analysis?.id || !activeEvidenceKey) return;
-    const cacheKey = `${analysis.id}:${activeEvidenceKey}`;
-    if (evidenceUrls[cacheKey]) return;
+      inFlightKeysRef.current.add(cacheKey);
+      setEvidenceLoadingKey(cacheKey);
+      setEvidenceErrors((prev) => {
+        if (!prev[cacheKey]) return prev;
+        const copy = { ...prev };
+        delete copy[cacheKey];
+        return copy;
+      });
 
-    let cancelled = false;
-    (async () => {
       try {
-        setEvidenceLoading(true);
-        const blobUrl = await fetchForensicEvidenceBlobUrl(analysis.id, activeEvidenceKey);
-        if (cancelled) {
+        const blobUrl = await fetchForensicEvidenceBlobUrl(targetAnalysisId, key);
+        // Guard against stale async completion after user switched documents/analyses
+        if (activeAnalysisIdRef.current !== targetAnalysisId) {
           URL.revokeObjectURL(blobUrl);
           return;
         }
-        blobUrlsRef.current.push(blobUrl);
+        blobRegistryRef.current.set(cacheKey, blobUrl);
         setEvidenceUrls((prev) => ({ ...prev, [cacheKey]: blobUrl }));
-      } catch {
-        // Leave missing cleanly without inventing fallback imagery
+      } catch (err) {
+        if (activeAnalysisIdRef.current === targetAnalysisId) {
+          setEvidenceErrors((prev) => ({ ...prev, [cacheKey]: formatEvidenceError(err) }));
+        }
       } finally {
-        if (!cancelled) setEvidenceLoading(false);
+        inFlightKeysRef.current.delete(cacheKey);
+        setEvidenceLoadingKey((curr) => (curr === cacheKey ? '' : curr));
       }
-    })();
+    },
+    [availableImageKeys]
+  );
 
-    return () => {
-      cancelled = true;
-    };
-  }, [analysis?.id, activeEvidenceKey, evidenceUrls]);
+  useEffect(() => {
+    if (analysis?.id && activeEvidenceKey && activeEvidenceKey !== 'metadata_panel') {
+      loadEvidenceKey(analysis.id, activeEvidenceKey);
+    }
+  }, [analysis?.id, activeEvidenceKey, loadEvidenceKey]);
 
-  const activeEvidenceUrl =
-    analysis?.id && activeEvidenceKey ? evidenceUrls[`${analysis.id}:${activeEvidenceKey}`] : '';
+  const handleInspectFinding = useCallback(
+    (finding) => {
+      if (!finding) return;
+      const mappedKey =
+        finding.detection_type === 'METADATA'
+          ? 'metadata_panel'
+          : finding.evidence_reference && availableImageKeys.includes(finding.evidence_reference)
+            ? finding.evidence_reference
+            : DETECTION_TO_DEFAULT_KEY[finding.detection_type] || '';
+
+      if (mappedKey === 'metadata_panel' || availableImageKeys.includes(mappedKey)) {
+        setActiveEvidenceKey(mappedKey);
+        if (analysis?.id && mappedKey !== 'metadata_panel') {
+          loadEvidenceKey(analysis.id, mappedKey);
+        }
+      }
+      setSelectedFinding(finding);
+    },
+    [analysis?.id, availableImageKeys, loadEvidenceKey]
+  );
+
+  const activeCacheKey =
+    analysis?.id && activeEvidenceKey && activeEvidenceKey !== 'metadata_panel'
+      ? `${analysis.id}:${activeEvidenceKey}`
+      : '';
+  const activeEvidenceUrl = activeCacheKey ? evidenceUrls[activeCacheKey] || '' : '';
+  const activeEvidenceError = activeCacheKey ? evidenceErrors[activeCacheKey] || '' : '';
+  const isActiveEvidenceLoading = Boolean(activeCacheKey && evidenceLoadingKey === activeCacheKey);
+
+  const selectedModalImageKey =
+    selectedFinding &&
+    selectedFinding.detection_type !== 'METADATA' &&
+    selectedFinding.evidence_reference &&
+    availableImageKeys.includes(selectedFinding.evidence_reference)
+      ? selectedFinding.evidence_reference
+      : '';
+  const selectedModalImageUrl =
+    analysis?.id && selectedModalImageKey
+      ? evidenceUrls[`${analysis.id}:${selectedModalImageKey}`] || ''
+      : '';
+  const selectedModalImageError =
+    analysis?.id && selectedModalImageKey
+      ? evidenceErrors[`${analysis.id}:${selectedModalImageKey}`] || ''
+      : '';
 
   const overlayBoxes = useMemo(() => {
     if (!showOverlays) return [];
@@ -304,9 +487,12 @@ export default function TamperingDetection() {
             </div>
           )}
 
-          <div className="vs-tamper__grid">
-            {/* Left Dual Forensic Viewer */}
-            <section className="vs-card vs-card--glow-blue vs-tamper__compare-card">
+          <div className="vs-tamper__grid" data-testid="forensics-workspace-grid">
+            {/* Left Sticky Forensic Evidence Viewer */}
+            <section
+              className="vs-card vs-card--glow-blue vs-tamper__compare-card"
+              data-testid="forensic-evidence-viewer"
+            >
               <div className="vs-card-head">
                 <div className="vs-card-head__title">
                   <Layers size={18} aria-hidden="true" />
@@ -322,9 +508,9 @@ export default function TamperingDetection() {
                 </label>
               </div>
 
-              {availableEvidenceKeys.length > 0 && (
+              {allTabKeys.length > 0 && (
                 <div className="vs-tamper__tabs" role="tablist" aria-label="Forensic evidence layers">
-                  {availableEvidenceKeys.map((key) => (
+                  {allTabKeys.map((key) => (
                     <button
                       key={key}
                       type="button"
@@ -339,98 +525,118 @@ export default function TamperingDetection() {
                 </div>
               )}
 
-              <div className="vs-tamper__dual">
-                <div className="vs-tamper__pane">
-                  <span className="vs-tamper__pane-tag">Original document</span>
-                  {uploadedFile?.isImage && uploadedFile?.previewUrl ? (
-                    <div className="vs-tamper__img-wrap">
-                      <img
-                        src={uploadedFile.previewUrl}
-                        alt={uploadedFile.name || 'Original uploaded document'}
-                        className="vs-tamper__img"
-                      />
-                      {overlayBoxes.map((item) => (
-                        <div
-                          key={item.id}
-                          className={`vs-tamper__bbox ${
-                            item.status === 'POTENTIAL_ANOMALY' ? 'is-danger' : 'is-warn'
-                          }`}
-                          style={{
-                            left: `${item.box.nx1 * 100}%`,
-                            top: `${item.box.ny1 * 100}%`,
-                            width: `${Math.max(1, (item.box.nx2 - item.box.nx1) * 100)}%`,
-                            height: `${Math.max(1, (item.box.ny2 - item.box.ny1) * 100)}%`,
-                          }}
-                          title={item.label}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="vs-tamper__placeholder">
-                      <Info size={18} aria-hidden="true" />
-                      <span>
-                        {uploadedFile?.isPdf
-                          ? 'PDF container inspected on page 1. View generated forensic overlays on the right.'
-                          : 'Original preview unavailable for this session.'}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="vs-tamper__pane">
-                  <span className="vs-tamper__pane-tag">
-                    {EVIDENCE_LABELS[activeEvidenceKey] || 'Evidence artifact'}
-                  </span>
-                  {evidenceLoading ? (
-                    <div className="vs-tamper__placeholder">
-                      <span>Loading private evidence image...</span>
-                    </div>
-                  ) : activeEvidenceUrl ? (
-                    <div className="vs-tamper__heat-row">
+              {activeEvidenceKey === 'metadata_panel' ? (
+                <MetadataPanel finding={metadataFinding} />
+              ) : (
+                <div className="vs-tamper__dual">
+                  <div className="vs-tamper__pane">
+                    <span className="vs-tamper__pane-tag">Original document</span>
+                    {uploadedFile?.isImage && uploadedFile?.previewUrl ? (
                       <div className="vs-tamper__img-wrap">
                         <img
-                          src={activeEvidenceUrl}
-                          alt={EVIDENCE_LABELS[activeEvidenceKey] || 'Forensic evidence visualization'}
+                          src={uploadedFile.previewUrl}
+                          alt={uploadedFile.name || 'Original uploaded document'}
                           className="vs-tamper__img"
                         />
+                        {overlayBoxes.map((item) => (
+                          <div
+                            key={item.id}
+                            className={`vs-tamper__bbox ${
+                              item.status === 'POTENTIAL_ANOMALY' ? 'is-danger' : 'is-warn'
+                            }`}
+                            style={{
+                              left: `${item.box.nx1 * 100}%`,
+                              top: `${item.box.ny1 * 100}%`,
+                              width: `${Math.max(1, (item.box.nx2 - item.box.nx1) * 100)}%`,
+                              height: `${Math.max(1, (item.box.ny2 - item.box.ny1) * 100)}%`,
+                            }}
+                            title={item.label}
+                          />
+                        ))}
                       </div>
-                      {activeEvidenceKey === 'ela_heatmap' && (
-                        <div className="vs-tamper__spectrum" aria-hidden="true">
-                          <span>Hi</span>
-                          <div className="bar" />
-                          <span>Lo</span>
+                    ) : (
+                      <div className="vs-tamper__placeholder">
+                        <Info size={18} aria-hidden="true" />
+                        <span>
+                          {uploadedFile?.isPdf
+                            ? 'PDF container inspected on page 1. View generated forensic overlays on the right.'
+                            : 'Original preview unavailable for this session.'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="vs-tamper__pane">
+                    <span className="vs-tamper__pane-tag">
+                      {EVIDENCE_LABELS[activeEvidenceKey] || 'Evidence artifact'}
+                    </span>
+                    {isActiveEvidenceLoading ? (
+                      <div className="vs-tamper__placeholder">
+                        <span>Loading private evidence image...</span>
+                      </div>
+                    ) : activeEvidenceError ? (
+                      <div className="vs-tamper__placeholder is-error" role="alert">
+                        <AlertTriangle size={18} aria-hidden="true" />
+                        <span>{activeEvidenceError}</span>
+                      </div>
+                    ) : activeEvidenceUrl ? (
+                      <div className="vs-tamper__heat-row">
+                        <div className="vs-tamper__img-wrap">
+                          <img
+                            src={activeEvidenceUrl}
+                            alt={EVIDENCE_LABELS[activeEvidenceKey] || 'Forensic evidence visualization'}
+                            className="vs-tamper__img"
+                          />
                         </div>
-                      )}
-                    </div>
-                  ) : (
-                    <div className="vs-tamper__placeholder">
-                      <MinusCircle size={18} aria-hidden="true" />
-                      <span>
-                        No image artifact generated for this layer (e.g., ELA is JPEG-only).
-                      </span>
-                    </div>
-                  )}
+                        {activeEvidenceKey === 'ela_heatmap' && (
+                          <div className="vs-tamper__spectrum" aria-hidden="true">
+                            <span>Hi</span>
+                            <div className="bar" />
+                            <span>Lo</span>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="vs-tamper__placeholder">
+                        <MinusCircle size={18} aria-hidden="true" />
+                        <span>
+                          No image artifact generated for this layer (e.g., ELA is JPEG-only, or no clone cluster was detected).
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
               <p className="vs-tamper__disclaimer">
                 Note: Original files are never overwritten. Evidence visualizations are streamed privately to the authenticated document owner.
               </p>
             </section>
 
-            {/* Right Module Findings */}
-            <section className="vs-card vs-card--glow-purple vs-tamper__findings-card">
-              <div className="vs-card-head__title">
-                <ShieldAlert size={18} aria-hidden="true" />
-                <h2>Forensic module findings ({findings.length})</h2>
+            {/* Right Independently Scrollable Module Findings Panel */}
+            <section
+              className="vs-card vs-card--glow-purple vs-tamper__findings-card"
+              data-testid="forensic-findings-panel"
+            >
+              <div className="vs-tamper__findings-head">
+                <div className="vs-card-head__title">
+                  <ShieldAlert size={18} aria-hidden="true" />
+                  <h2>Forensic module findings ({findings.length})</h2>
+                </div>
+                <span className="vs-tamper__scroll-hint">Scroll to inspect all 7 modules</span>
               </div>
 
-              <div className="vs-tamper__list">
+              <div className="vs-tamper__list" data-testid="forensic-findings-list">
                 {findings.length === 0 ? (
                   <p className="vs-tamper__empty-note">No forensic findings recorded yet.</p>
                 ) : (
                   findings.map((finding) => (
-                    <article key={finding.id} className="vs-tamper__mod-card">
+                    <article
+                      key={finding.id}
+                      className={`vs-tamper__mod-card ${
+                        selectedFinding?.id === finding.id ? 'is-selected' : ''
+                      }`}
+                    >
                       <div className="vs-tamper__mod-top">
                         <strong>{MODULE_LABELS[finding.detection_type] || finding.detection_type}</strong>
                         <RiskBadge level={finding.status} label={finding.status.replaceAll('_', ' ')} />
@@ -445,15 +651,13 @@ export default function TamperingDetection() {
                         <button
                           type="button"
                           className="vs-tamper__ev-btn"
-                          onClick={() => {
-                            if (finding.evidence_reference && availableEvidenceKeys.includes(finding.evidence_reference)) {
-                              setActiveEvidenceKey(finding.evidence_reference);
-                            }
-                            setSelectedFinding(finding);
-                          }}
+                          data-testid={`inspect-evidence-${finding.detection_type}`}
+                          onClick={() => handleInspectFinding(finding)}
                         >
                           <Eye size={13} aria-hidden="true" />
-                          <span>Inspect evidence</span>
+                          <span>
+                            {finding.detection_type === 'METADATA' ? 'Inspect metadata' : 'Inspect evidence'}
+                          </span>
                         </button>
                       </div>
                     </article>
@@ -466,12 +670,13 @@ export default function TamperingDetection() {
       )}
 
       <Modal
-        open={Boolean(selectedFinding)}
+        isOpen={Boolean(selectedFinding)}
         onClose={() => setSelectedFinding(null)}
         title={selectedFinding?.title || 'Forensic Finding Details'}
+        maxWidth="760px"
       >
         {selectedFinding && (
-          <div className="vs-tamper-modal">
+          <div className="vs-tamper-modal" data-testid="forensic-evidence-modal">
             <div className="vs-tamper-modal__row">
               <RiskBadge
                 level={selectedFinding.status}
@@ -483,6 +688,37 @@ export default function TamperingDetection() {
               </span>
             </div>
             <p className="vs-tamper-modal__desc">{selectedFinding.description}</p>
+
+            {selectedFinding.detection_type === 'METADATA' ? (
+              <MetadataPanel finding={selectedFinding} />
+            ) : selectedModalImageKey ? (
+              selectedModalImageError ? (
+                <div className="vs-tamper__placeholder is-error" role="alert">
+                  <AlertTriangle size={18} aria-hidden="true" />
+                  <span>{selectedModalImageError}</span>
+                </div>
+              ) : selectedModalImageUrl ? (
+                <div className="vs-tamper-modal__img-wrap">
+                  <img
+                    src={selectedModalImageUrl}
+                    alt={`${MODULE_LABELS[selectedFinding.detection_type] || selectedFinding.detection_type} evidence`}
+                    className="vs-tamper__img"
+                  />
+                </div>
+              ) : (
+                <div className="vs-tamper__placeholder">
+                  <span>Loading private evidence image...</span>
+                </div>
+              )
+            ) : (
+              <div className="vs-tamper__placeholder">
+                <MinusCircle size={18} aria-hidden="true" />
+                <span>
+                  No visual evidence artifact was generated for this finding. Review the structured algorithm output below.
+                </span>
+              </div>
+            )}
+
             {selectedFinding.algorithm_output && Object.keys(selectedFinding.algorithm_output).length > 0 && (
               <pre className="vs-tamper-modal__json">
                 {JSON.stringify(selectedFinding.algorithm_output, null, 2)}

@@ -1,8 +1,9 @@
 .vs-tamper__grid {
   display: grid;
-  grid-template-columns: 1.35fr 1fr;
+  grid-template-columns: minmax(0, 1.32fr) minmax(320px, 1fr);
   gap: 20px;
   align-items: start;
+  min-height: 0;
 }
 
 .vs-tamper__compare-card,
@@ -11,31 +12,76 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
+  min-height: 0;
 }
 
-.vs-tamper__controls {
-  display: inline-flex;
+/* Keep evidence viewer visible while findings panel scrolls independently on desktop */
+@media (min-width: 1121px) {
+  .vs-tamper__compare-card {
+    position: sticky;
+    top: calc(var(--topbar-height) + 16px);
+    max-height: calc(100dvh - var(--topbar-height) - 32px);
+    overflow-y: auto;
+  }
+
+  .vs-tamper__findings-card {
+    height: calc(100dvh - var(--topbar-height) - 32px);
+    max-height: calc(100dvh - var(--topbar-height) - 32px);
+    overflow: hidden;
+  }
+
+  .vs-tamper__list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 8px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(56, 189, 248, 0.45) rgba(15, 23, 42, 0.35);
+  }
+
+  .vs-tamper__list::-webkit-scrollbar,
+  .vs-tamper__compare-card::-webkit-scrollbar {
+    width: 7px;
+  }
+
+  .vs-tamper__list::-webkit-scrollbar-track,
+  .vs-tamper__compare-card::-webkit-scrollbar-track {
+    background: rgba(15, 23, 42, 0.35);
+    border-radius: 999px;
+  }
+
+  .vs-tamper__list::-webkit-scrollbar-thumb,
+  .vs-tamper__compare-card::-webkit-scrollbar-thumb {
+    background: rgba(56, 189, 248, 0.42);
+    border-radius: 999px;
+  }
+
+  .vs-tamper__list::-webkit-scrollbar-thumb:hover,
+  .vs-tamper__compare-card::-webkit-scrollbar-thumb:hover {
+    background: rgba(56, 189, 248, 0.68);
+  }
+}
+
+.vs-tamper__findings-head {
+  display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
-  background: var(--card-surface-alt);
-  font-size: 0.78rem;
-  font-weight: 700;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
 }
 
-.vs-tamper__controls button {
-  border: none;
-  background: transparent;
-  display: grid;
-  place-items: center;
+.vs-tamper__scroll-hint {
+  font-size: 0.72rem;
+  color: var(--muted-text);
+  white-space: nowrap;
 }
 
 .vs-tamper__dual {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+  min-width: 0;
 }
 
 .vs-tamper__pane {
@@ -45,7 +91,8 @@
   padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+  min-width: 0;
 }
 
 .vs-tamper__pane-tag {
@@ -62,10 +109,12 @@
   display: flex;
   align-items: stretch;
   gap: 8px;
+  min-width: 0;
 }
 
 .vs-tamper__heat-row > :first-child {
   flex: 1;
+  min-width: 0;
 }
 
 .vs-tamper__spectrum {
@@ -87,26 +136,28 @@
   background: linear-gradient(180deg, #ff4d5e 0%, #ffb020 45%, #22c985 72%, #2589ff 100%);
 }
 
-.vs-tamper__toggles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-}
-
 .vs-tamper__list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  min-height: 0;
 }
 
 .vs-tamper__mod-card {
-  padding: 13px;
+  padding: 14px;
   border-radius: 12px;
   border: 1px solid var(--border-subtle);
   background: var(--card-surface-alt);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  flex-shrink: 0;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.vs-tamper__mod-card.is-selected {
+  border-color: var(--primary-blue);
+  box-shadow: 0 0 0 1px rgba(37, 137, 255, 0.25);
 }
 
 .vs-tamper__mod-top {
@@ -115,37 +166,19 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 0.88rem;
+  flex-wrap: wrap;
 }
 
 .vs-tamper__mod-card p {
   font-size: 0.8rem;
+  line-height: 1.5;
 }
 
 .vs-tamper__mod-foot {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-.vs-tamper__conf-bar {
-  flex: 1;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--border-subtle);
-  overflow: hidden;
-}
-
-.vs-tamper__conf-bar div {
-  height: 100%;
-  border-radius: 999px;
-}
-
-.vs-tamper__conf-bar .ok {
-  background: var(--success);
-}
-
-.vs-tamper__conf-bar .warn {
-  background: var(--warning);
+  flex-wrap: wrap;
 }
 
 .vs-tamper__conf-val {
@@ -158,12 +191,14 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 5px 10px;
+  padding: 6px 11px;
   border-radius: 8px;
   border: 1px solid var(--border-color);
   background: var(--card-background);
+  color: var(--primary-text);
   font-size: 0.75rem;
   font-weight: 600;
+  cursor: pointer;
 }
 
 .vs-tamper__ev-btn:hover {
@@ -175,17 +210,29 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  max-height: 75dvh;
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .vs-tamper-modal__row {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .vs-tamper-modal__desc {
   font-size: 0.88rem;
   line-height: 1.55;
+}
+
+.vs-tamper-modal__img-wrap {
+  width: 100%;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: #0b1120;
 }
 
 .vs-tamper-modal__note {
@@ -309,6 +356,7 @@
   display: block;
   width: 100%;
   height: auto;
+  max-height: 56dvh;
   object-fit: contain;
 }
 
@@ -340,6 +388,68 @@
   padding: 16px;
   color: var(--secondary-text);
   font-size: 0.8rem;
+}
+
+.vs-tamper__placeholder.is-error {
+  color: #ff8a95;
+  border: 1px solid rgba(255, 77, 94, 0.35);
+  border-radius: 8px;
+  background: rgba(255, 77, 94, 0.08);
+}
+
+.vs-tamper-meta {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--card-surface-alt);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vs-tamper-meta__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  color: var(--primary-text);
+}
+
+.vs-tamper-meta__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px 14px;
+  margin: 0;
+}
+
+.vs-tamper-meta__row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.38);
+  border: 1px solid var(--border-subtle);
+}
+
+.vs-tamper-meta__row dt {
+  font-size: 0.7rem;
+  color: var(--muted-text);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.vs-tamper-meta__row dd {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--primary-text);
+  word-break: break-word;
+}
+
+.vs-tamper-meta__sub h4 {
+  font-size: 0.78rem;
+  margin: 4px 0 8px;
+  color: var(--secondary-text);
 }
 
 .vs-tamper__disclaimer,
@@ -375,6 +485,10 @@
 @media (max-width: 1120px) {
   .vs-tamper__grid {
     grid-template-columns: 1fr;
+  }
+
+  .vs-tamper__scroll-hint {
+    display: none;
   }
 }
 
