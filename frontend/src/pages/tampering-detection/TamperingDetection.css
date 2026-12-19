@@ -197,6 +197,181 @@
   color: var(--muted-text);
 }
 
+.vs-tamper__empty,
+.vs-tamper__error-card {
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  align-items: center;
+  text-align: center;
+}
+
+.vs-tamper__loading {
+  padding: 40px;
+  display: grid;
+  place-items: center;
+}
+
+.vs-tamper__banner {
+  margin-bottom: 18px;
+}
+
+.vs-tamper__banner.is-ok {
+  border-color: rgba(34, 201, 133, 0.35);
+  background: rgba(34, 201, 133, 0.08);
+}
+
+.vs-tamper__banner.is-danger {
+  border-color: rgba(255, 77, 94, 0.38);
+  background: rgba(255, 77, 94, 0.09);
+}
+
+.vs-tamper__banner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vs-tamper__summary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.vs-tamper__chip {
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-color);
+  background: var(--card-surface-alt);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--secondary-text);
+}
+
+.vs-tamper__chip.is-ok {
+  color: var(--success);
+  border-color: rgba(34, 201, 133, 0.35);
+}
+
+.vs-tamper__chip.is-danger {
+  color: #ff6b78;
+  border-color: rgba(255, 77, 94, 0.35);
+}
+
+.vs-tamper__chip.is-warn {
+  color: var(--warning);
+  border-color: rgba(255, 176, 32, 0.35);
+}
+
+.vs-tamper__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vs-tamper__tab {
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--card-surface-alt);
+  color: var(--secondary-text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vs-tamper__tab.is-active {
+  border-color: var(--primary-blue);
+  color: var(--primary-text);
+  background: rgba(37, 137, 255, 0.14);
+}
+
+.vs-tamper__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.78rem;
+  color: var(--secondary-text);
+  cursor: pointer;
+}
+
+.vs-tamper__img-wrap {
+  position: relative;
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0b1120;
+}
+
+.vs-tamper__img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+
+.vs-tamper__bbox {
+  position: absolute;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.vs-tamper__bbox.is-danger {
+  border: 2px solid #ff4d5e;
+  box-shadow: 0 0 0 1px rgba(255, 77, 94, 0.35);
+  background: rgba(255, 77, 94, 0.08);
+}
+
+.vs-tamper__bbox.is-warn {
+  border: 2px dashed #ffb020;
+  background: rgba(255, 176, 32, 0.06);
+}
+
+.vs-tamper__placeholder {
+  min-height: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 16px;
+  color: var(--secondary-text);
+  font-size: 0.8rem;
+}
+
+.vs-tamper__disclaimer,
+.vs-tamper__empty-note {
+  font-size: 0.76rem;
+  color: var(--muted-text);
+}
+
+.vs-tamper__mod-title {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--primary-text);
+}
+
+.vs-tamper__sev {
+  font-size: 0.74rem;
+  color: var(--secondary-text);
+  margin-right: auto;
+}
+
+.vs-tamper-modal__json {
+  max-height: 240px;
+  overflow: auto;
+  padding: 12px;
+  border-radius: 10px;
+  background: #0a101d;
+  border: 1px solid var(--border-subtle);
+  color: #cbd5e1;
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
 @media (max-width: 1120px) {
   .vs-tamper__grid {
     grid-template-columns: 1fr;

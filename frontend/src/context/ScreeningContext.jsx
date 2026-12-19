@@ -10,6 +10,10 @@ import {
   fetchDocumentValidationResults,
   runDocumentValidation,
 } from '../services/validationService';
+import {
+  fetchDocumentForensicResults,
+  runForensicAnalysis,
+} from '../services/forensicsService';
 
 export const ScreeningContext = createContext(null);
 
@@ -34,6 +38,9 @@ const EMPTY_WORKFLOW_DATA = {
   validationChecks: [],
   validationSummary: null,
   tamperingModules: [],
+  forensicAnalysis: null,
+  forensicFindings: [],
+  forensicSummary: null,
   faceVerification: {
     similarity: null,
     verdict: 'Not Implemented',
@@ -177,6 +184,7 @@ export function ScreeningProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const inFlightOcrRef = useRef(new Map());
   const inFlightValidationRef = useRef(new Map());
+  const inFlightForensicsRef = useRef(new Map());
 
   const addToast = useCallback(({ title, message, type = 'info' }) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -384,6 +392,42 @@ export function ScreeningProvider({ children }) {
     }
   }, [refreshCases]);
 
+  const runForensicsForDocument = useCallback(async (documentId, { force = false, page = 1 } = {}) => {
+    if (!documentId) return null;
+    if (!force && inFlightForensicsRef.current.has(documentId)) {
+      return inFlightForensicsRef.current.get(documentId);
+    }
+
+    const forensicPromise = (async () => {
+      let payload = null;
+      if (!force) {
+        const existing = await fetchDocumentForensicResults(documentId);
+        if (existing?.analysis) {
+          payload = existing;
+        }
+      }
+      if (!payload) {
+        payload = await runForensicAnalysis(documentId, { page });
+      }
+      setWorkflowData((prev) => ({
+        ...prev,
+        forensicAnalysis: payload?.analysis || null,
+        forensicFindings: payload?.findings || payload?.analysis?.findings || [],
+        forensicSummary: payload?.summary || payload?.analysis?.summary || null,
+      }));
+      return payload;
+    })();
+
+    inFlightForensicsRef.current.set(documentId, forensicPromise);
+    try {
+      return await forensicPromise;
+    } finally {
+      if (inFlightForensicsRef.current.get(documentId) === forensicPromise) {
+        inFlightForensicsRef.current.delete(documentId);
+      }
+    }
+  }, []);
+
   const updateLiveCapture = useCallback((url) => {
     setWorkflowData((prev) => ({
       ...prev,
@@ -459,6 +503,7 @@ export function ScreeningProvider({ children }) {
       updateOcrField,
       persistEditedOcrFields,
       runValidationForDocument,
+      runForensicsForDocument,
       updateLiveCapture,
       saveDecisionDraft,
       recordOfficerDecision,
@@ -486,6 +531,7 @@ export function ScreeningProvider({ children }) {
       updateOcrField,
       persistEditedOcrFields,
       runValidationForDocument,
+      runForensicsForDocument,
       updateLiveCapture,
       saveDecisionDraft,
       recordOfficerDecision,

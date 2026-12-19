@@ -6,13 +6,23 @@ export default function RiskBadge({ level = 'Low', label }) {
   let variant = 'neutral';
   let Icon = MinusCircle;
 
-  if (['low', 'cleared', 'passed', 'approve', 'approved', 'matched', 'authentic', 'valid'].includes(normalized)) {
+  if (
+    ['low', 'cleared', 'passed', 'approve', 'approved', 'matched', 'authentic', 'valid', 'no_anomaly_detected'].includes(
+      normalized
+    )
+  ) {
     variant = 'success';
     Icon = CheckCircle2;
-  } else if (['medium', 'flagged', 'review', 'needs review', 'pending'].includes(normalized)) {
+  } else if (
+    ['medium', 'flagged', 'review', 'needs review', 'needs_review', 'pending'].includes(normalized)
+  ) {
     variant = 'warning';
     Icon = AlertTriangle;
-  } else if (['high', 'high risk', 'reject', 'rejected', 'failed', 'mismatch'].includes(normalized)) {
+  } else if (
+    ['high', 'high risk', 'reject', 'rejected', 'failed', 'mismatch', 'potential_anomaly', 'analysis_failed'].includes(
+      normalized
+    )
+  ) {
     variant = 'danger';
     Icon = Flag;
   }
