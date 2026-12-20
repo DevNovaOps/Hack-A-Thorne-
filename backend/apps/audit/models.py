@@ -36,6 +36,8 @@ class AuditEventType(models.TextChoices):
     FACE_VERIFICATION_COMPLETED = 'FACE_VERIFICATION_COMPLETED', 'Face Verification Completed'
     FACE_VERIFICATION_FAILED = 'FACE_VERIFICATION_FAILED', 'Face Verification Failed'
     FACE_VERIFICATION_REVIEWED = 'FACE_VERIFICATION_REVIEWED', 'Face Verification Reviewed'
+    RISK_ASSESSMENT_CALCULATED = 'RISK_ASSESSMENT_CALCULATED', 'Risk Assessment Calculated'
+    RISK_ASSESSMENT_REVIEWED = 'RISK_ASSESSMENT_REVIEWED', 'Risk Assessment Reviewed'
 
 
 class AuditLog(models.Model):
