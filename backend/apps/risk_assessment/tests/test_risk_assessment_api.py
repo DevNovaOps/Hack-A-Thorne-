@@ -186,7 +186,7 @@ class RiskAssessmentAPITests(APITestCase):
         self.assertEqual(a['evidence_coverage'], 100.0)
         self.assertEqual(a['risk_index'], 0.0)
         self.assertEqual(a['risk_classification'], RiskClassification.LOW)
-        self.assertEqual(a['recommendation'], 'ROUTINE REVIEW')
+        self.assertEqual(a['recommendation'], 'STANDARD REVIEW')
         self.assertEqual(len(a['findings']), 0)
         self.assertTrue(AuditLog.objects.filter(event_type=AuditEventType.RISK_ASSESSMENT_CALCULATED, entity_id=a['id']).exists())
 
@@ -227,8 +227,9 @@ class RiskAssessmentAPITests(APITestCase):
 
         res = self.client.post(f'/api/risk-assessment/screenings/{self.screening.id}/calculate/')
         a = res.data['data']['assessment']
-        self.assertEqual(a['assessment_status'], AssessmentStatus.COMPLETE)
+        self.assertEqual(a['assessment_status'], AssessmentStatus.PARTIAL_ASSESSMENT)
         self.assertEqual(a['risk_index'], 0.0)
+        self.assertLess(a['evidence_coverage'], 100.0)
         self.assertEqual(len(a['findings']), 0)
         # Verify honest limitations recorded
         all_lims = ' '.join(lim for c in a['component_breakdown'] for lim in c['limitations'])

@@ -1,4 +1,14 @@
-"""Transactional, versioned Phase 6 composite risk calculation engine."""
+"""Transactional, versioned Phase 6/7 composite risk calculation engine.
+
+Honest evidence coverage factors:
+  - Fully evaluated eligible module:    1.00 * configured_weight
+  - Partially evaluated eligible module: 0.70 * configured_weight (e.g. unverified static liveness
+                                         or only traditional forensics without AI model)
+  - Not run / unavailable / failed:      0.00 * configured_weight (excluded from denominator)
+
+Composite risk formula (deterministic, reproducible, bounded [0, 100]):
+  risk_index = sum(score_i * configured_weight_i for i in eligible) / sum(configured_weight_i for i in eligible)
+"""
 
 from __future__ import annotations
 
@@ -26,6 +36,27 @@ from .evidence_collector import collect_screening_evidence
 from .forensic_risk import score_forensic_risk
 from .risk_explanation import generate_recommendation_and_explanation
 from .validation_risk import score_validation_risk
+
+PARTIAL_COVERAGE_FACTOR = 0.70
+
+
+def _severity_breakdown(findings: list[dict[str, Any]]) -> dict[str, int]:
+    counts = {'CRITICAL': 0, 'HIGH': 0, 'MEDIUM': 0, 'LOW': 0, 'INFO': 0}
+    for f in findings:
+        sev = str(f.get('severity') or 'INFO').upper()
+        if sev in counts:
+            counts[sev] += 1
+    return counts
+
+
+def _completeness_label(comp: dict[str, Any]) -> str:
+    if not comp['eligible']:
+        if comp.get('evidence_status') == 'PROCESSING_FAILED':
+            return 'FAILED'
+        return 'NOT_EVALUATED'
+    if comp.get('coverage_state') == 'partial':
+        return 'PARTIALLY_EVALUATED'
+    return 'FULLY_EVALUATED'
 
 
 def calculate_risk_assessment(
@@ -57,13 +88,20 @@ def calculate_risk_assessment(
             global_keys.add(key)
             deduped_findings.append(f)
 
-    # Normalize composite risk score strictly across eligible components with usable evidence
+    # Score denominator uses configured weight of eligible modules;
+    # evidence_coverage honestly credits partial evaluation at 0.70 instead of claiming 100%!
     eligible_comps = [c for c in components if c['eligible'] and c['score'] is not None]
     eligible_weight = sum(c['weight'] for c in eligible_comps)
     total_weight = sum(COMPONENT_WEIGHTS.values())
-    coverage_pct = round((eligible_weight / total_weight) * 100.0, 2) if total_weight > 0 else 0.0
 
-    # Store clean component breakdown JSON without embedding huge duplicate finding arrays
+    weighted_coverage_units = 0.0
+    for c in eligible_comps:
+        factor = PARTIAL_COVERAGE_FACTOR if c.get('coverage_state') == 'partial' else 1.0
+        weighted_coverage_units += c['weight'] * factor
+    coverage_pct = round((weighted_coverage_units / total_weight) * 100.0, 2) if total_weight > 0 else 0.0
+    fully_evaluated_count = sum(1 for c in eligible_comps if c.get('coverage_state') == 'completed')
+
+    # Build rich, explainable per-component breakdown JSON (zero duplicate finding blobs)
     breakdown_json: list[dict[str, Any]] = []
     for c in components:
         eff_weight = (
@@ -76,6 +114,16 @@ def calculate_risk_assessment(
             if c['eligible'] and c['score'] is not None and eligible_weight > 0
             else None
         )
+        penalty_reasons = [
+            f"{f['title']} (+{float(f['risk_contribution']):.1f} pts)"
+            for f in c['findings']
+            if float(f.get('risk_contribution') or 0) > 0
+        ]
+        zero_reasons: list[str] = []
+        if not c['eligible']:
+            zero_reasons.append(f"Excluded from calculation ({c['evidence_status']}).")
+        elif float(c['score'] or 0) == 0.0:
+            zero_reasons.append('No risk-contributing anomalies or failures triggered in evaluated evidence.')
         breakdown_json.append({
             'component': c['component'],
             'label': c['label'],
@@ -85,8 +133,12 @@ def calculate_risk_assessment(
             'weighted_contribution': weighted_contrib,
             'eligible': c['eligible'],
             'evidence_status': c['evidence_status'],
+            'evidence_completeness': _completeness_label(c),
             'coverage_state': c['coverage_state'],
             'finding_count': len(c['findings']),
+            'severity_breakdown': _severity_breakdown(c['findings']),
+            'reasons_for_penalties': penalty_reasons,
+            'reasons_for_zero_contribution': zero_reasons,
             'source_record_ids': c['source_record_ids'],
             'explanation': c['explanation'],
             'limitations': c['limitations'],
@@ -102,11 +154,11 @@ def calculate_risk_assessment(
         risk_classification = classify_risk_index(risk_index)
         assessment_status = (
             AssessmentStatus.COMPLETE
-            if len(eligible_comps) == ALL_MODULES_COUNT
+            if fully_evaluated_count == ALL_MODULES_COUNT
             else AssessmentStatus.PARTIAL_ASSESSMENT
         )
 
-    rec, rec_expl, expl = generate_recommendation_and_explanation(
+    rec, rec_expl, expl, rec_triggers = generate_recommendation_and_explanation(
         risk_index=risk_index,
         risk_classification=risk_classification,
         assessment_status=assessment_status,
@@ -115,14 +167,26 @@ def calculate_risk_assessment(
         findings=deduped_findings,
     )
 
+    overall_sev = _severity_breakdown(deduped_findings)
     evidence_summary = {
         'total_modules': ALL_MODULES_COUNT,
         'eligible_modules': len(eligible_comps),
+        'fully_evaluated_modules': fully_evaluated_count,
         'coverage_percent': coverage_pct,
+        'coverage_definition': (
+            'Weighted completion ratio across Validation (25%), OCR (20%), Forensics (35%), '
+            'and Biometrics (20%). Fully evaluated modules earn 100% of their weight; partially '
+            'evaluated modules (e.g. unverified static liveness or missing AI forensic pass) '
+            'earn 70%; unrun, unavailable, or failed modules earn 0%.'
+        ),
+        'formula': 'risk_index = sum(score_i * weight_i) / sum(weight_i) over eligible modules with usable evidence',
+        'severity_breakdown': overall_sev,
+        'recommendation_triggers': rec_triggers,
         'modules': {
             c['component']: {
                 'label': c['label'],
                 'evidence_status': c['evidence_status'],
+                'evidence_completeness': _completeness_label(c),
                 'coverage_state': c['coverage_state'],
                 'eligible': c['eligible'],
             }
@@ -174,7 +238,6 @@ def calculate_risk_assessment(
                 for f in deduped_findings
             ])
 
-        # Mirror computed screening.risk_score (nullable when insufficient evidence) without touching module records
         locked.risk_score = assessment.risk_index
         locked.save(update_fields=['risk_score', 'updated_at'])
 
