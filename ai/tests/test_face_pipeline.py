@@ -67,14 +67,14 @@ class TestFacePipeline(unittest.TestCase):
         ), patch('ai.face_verification.pipeline.assess_face_quality', return_value={'usable': True, 'overall_status': 'GOOD', 'issues': [], 'metrics': {}}):
             out = pipe.verify_bytes(blank, blank, capture_source='upload')
         self.assertAlmostEqual(out['similarity_score'], 1.0, places=4)
-        self.assertEqual(out['presentation_status'], 'REVIEW REQUIRED')
-        self.assertEqual(out['similarity_interpretation'], 'HIGH RAW SIMILARITY (EXPERIMENTAL)')
+        self.assertEqual(out['presentation_status'], 'HIGH SIMILARITY DETECTED')
+        self.assertEqual(out['similarity_interpretation'], 'HIGH SIMILARITY DETECTED (EXPERIMENTAL)')
         self.assertEqual(out['liveness']['status'], 'LIVENESS_NOT_VERIFIED')
         self.assertEqual(len(out['stages']), 9)
         stage_map = {s['stage']: s['status'] for s in out['stages']}
         self.assertEqual(stage_map['face_alignment'], 'COMPLETED')
         self.assertEqual(stage_map['embedding_generation'], 'COMPLETED')
-        self.assertEqual(stage_map['similarity_analysis'], 'REVIEW_REQUIRED')
+        self.assertEqual(stage_map['similarity_analysis'], 'HIGH_SIMILARITY_DETECTED')
         self.assertEqual(stage_map['officer_review'], 'PENDING')
         # Raw 128-D embedding vectors MUST never appear anywhere in the returned payload
         self.assertNotIn('embedding', out)
@@ -107,6 +107,31 @@ class TestFacePipeline(unittest.TestCase):
         self.assertAlmostEqual(mapped['normalized_bbox']['ny1'], 80 / 400, places=3)
         self.assertEqual(mapped['normalized_bbox']['image_width'], 800)
         self.assertEqual(mapped['normalized_bbox']['image_height'], 400)
+
+    def test_aspect_preserving_fallback_alignment_and_document_high_res(self):
+        from ai.face_verification.alignment import align_face_for_sface
+
+        # Tall rectangular portrait bbox (100x160) should be padded to square, never stretched
+        canvas = np.zeros((300, 300, 3), dtype=np.uint8)
+        canvas[70:230, 100:200] = (40, 180, 90)
+        aligned = align_face_for_sface(canvas, {'bbox': [100, 70, 200, 230]}, recognizer=None, apply_color_norm=False)
+        self.assertEqual(aligned.shape, (112, 112, 3))
+        # Side margins contain zero-padded columns -> proves aspect ratio preserved
+        self.assertEqual(int(aligned[56, 5].mean()), 0)
+        self.assertGreater(int(aligned[56, 56].mean()), 80)
+
+        # High-res 2200x1500 passport scan MUST NOT be downscaled to 1600px
+        pipe = FaceVerificationPipeline()
+        hi_doc = _png_bytes(np.full((1500, 2200, 3), 185, dtype=np.uint8))
+        selfie = _png_bytes(np.full((400, 400, 3), 185, dtype=np.uint8))
+        fake_face = {'bbox': [100, 100, 240, 280], 'normalized_bbox': {'nx1': 0.04, 'ny1': 0.06, 'nx2': 0.11, 'ny2': 0.19, 'image_width': 2200, 'image_height': 1500}, 'landmarks': [[140, 160], [200, 160], [170, 200], [145, 240], [195, 240]], 'detection_score': 0.97, 'area': 25200}
+        v_same = np.ones(128, dtype=np.float32) / np.sqrt(128.0)
+        with patch.object(pipe.detector, 'detect', return_value=[fake_face]), patch.object(
+            pipe.embedder, 'extract_embedding', side_effect=[(np.zeros((112, 112, 3), dtype=np.uint8), v_same), (np.zeros((112, 112, 3), dtype=np.uint8), v_same)]
+        ), patch('ai.face_verification.pipeline.assess_face_quality', return_value={'usable': True, 'quality_tier': 'GOOD', 'overall_status': 'GOOD', 'issues': [], 'metrics': {}}):
+            out = pipe.verify_bytes(hi_doc, selfie, capture_source='upload')
+        self.assertEqual(out['document_image_meta']['working_size'], [2200, 1500])
+        self.assertEqual(out['document_image_meta']['scale'], 1.0)
 
 
 if __name__ == '__main__':

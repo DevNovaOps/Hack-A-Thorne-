@@ -1,4 +1,4 @@
-"""One-to-one cosine similarity comparison with uncalibrated-threshold guardrails.
+"""One-to-one cosine similarity comparison with quality-aware, uncalibrated-threshold guardrails.
 
 IMPORTANT:
   Cosine similarity in [-1, 1] is NOT a calibrated probability of identity.
@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 
 from .configuration import FaceEngineConfig, SFACE_MODEL_NAME, SFACE_MODEL_VERSION
+from .quality import resolve_quality_tier
 
 
 def cosine_similarity(emb_a: np.ndarray, emb_b: np.ndarray) -> float:
@@ -28,14 +29,21 @@ def cosine_similarity(emb_a: np.ndarray, emb_b: np.ndarray) -> float:
     return float(np.clip(sim, -1.0, 1.0))
 
 
-def interpret_raw_similarity(raw_cosine: float, cfg: FaceEngineConfig | None = None) -> str:
+def interpret_raw_similarity(
+    raw_cosine: float,
+    cfg: FaceEngineConfig | None = None,
+    *,
+    degraded: bool = False,
+) -> str:
     """Return an experimental, non-probabilistic label for a raw cosine similarity score."""
     config = cfg or FaceEngineConfig()
     sim = float(raw_cosine)
     if sim >= config.cosine_match_threshold:
-        return 'HIGH RAW SIMILARITY (EXPERIMENTAL)'
+        if degraded:
+            return 'HIGH SIMILARITY – MANUAL REVIEW (EXPERIMENTAL)'
+        return 'HIGH SIMILARITY DETECTED (EXPERIMENTAL)'
     if sim <= config.cosine_no_match_threshold:
-        return 'LOW RAW SIMILARITY (EXPERIMENTAL)'
+        return 'LOW SIMILARITY DETECTED (EXPERIMENTAL)'
     return 'BORDERLINE RAW SIMILARITY (EXPERIMENTAL)'
 
 
@@ -50,14 +58,17 @@ def evaluate_similarity_outcome(
     config = cfg or FaceEngineConfig()
     sim = round(float(raw_cosine), 5)
 
-    doc_usable = bool(doc_quality.get('usable', False))
-    selfie_usable = bool(selfie_quality.get('usable', False))
+    doc_tier = resolve_quality_tier(doc_quality, cfg=config)
+    selfie_tier = resolve_quality_tier(selfie_quality, cfg=config)
+    unusable = (doc_tier == 'UNUSABLE') or (selfie_tier == 'UNUSABLE')
+    degraded = (not unusable) and ((doc_tier == 'DEGRADED') or (selfie_tier == 'DEGRADED'))
+
     disclaimer = (
         'Cosine similarity is an uncalibrated embedding distance metric in [-1, 1], '
         'NOT a percentage probability of identity.'
     )
 
-    if not doc_usable or not selfie_usable:
+    if unusable:
         return {
             'similarity_metric': 'cosine',
             'similarity_score': sim,
@@ -73,40 +84,56 @@ def evaluate_similarity_outcome(
             'outcome': 'INCONCLUSIVE',
             'manual_review_required': True,
             'explanation': (
-                'Image quality degradation detected on document portrait and/or selfie. '
+                'Severe image quality degradation detected on document portrait and/or selfie '
+                '(such as extreme blur, tiny crop, blackout/whiteout, or extreme pose). '
                 'Available evidence is insufficient to establish identity or confirm a mismatch.'
             ),
             'probability_disclaimer': disclaimer,
         }
 
     if not config.threshold_calibrated:
-        interpretation = interpret_raw_similarity(sim, config)
+        interpretation = interpret_raw_similarity(sim, config, degraded=degraded)
         if sim >= config.cosine_match_threshold:
-            explanation = (
-                'A high facial embedding similarity was observed between the document portrait and '
-                'submitted selfie. However, the matching threshold has not been calibrated using an '
-                'authorized identity-verification dataset. This result cannot independently establish '
-                'identity. Manual officer verification is required.'
-            )
+            if degraded:
+                presentation_status = 'HIGH SIMILARITY – MANUAL REVIEW'
+                explanation = (
+                    'A high facial embedding similarity was observed between the document portrait '
+                    'and submitted selfie despite moderate image quality degradation on a usable '
+                    'face crop. Because the matching threshold has not been calibrated using an '
+                    'authorized identity-verification dataset, this experimental result cannot '
+                    'independently establish identity. Manual officer review is required.'
+                )
+            else:
+                presentation_status = 'HIGH SIMILARITY DETECTED'
+                explanation = (
+                    'A high facial embedding similarity was observed between the document portrait '
+                    'and submitted selfie with usable image quality. However, the matching threshold '
+                    'has not been calibrated using an authorized identity-verification dataset. '
+                    'This experimental result cannot independently establish identity. '
+                    'Manual officer verification is required.'
+                )
         elif sim <= config.cosine_no_match_threshold:
+            presentation_status = 'LOW SIMILARITY DETECTED'
             explanation = (
                 'A low facial embedding similarity was observed between the document portrait and '
-                'submitted selfie. However, the matching threshold has not been calibrated using an '
-                'authorized identity-verification dataset. This result cannot independently establish '
-                'identity or confirm a mismatch. Manual officer verification is required.'
+                'submitted selfie on usable face crops. However, the matching threshold has not '
+                'been calibrated using an authorized identity-verification dataset. This '
+                'experimental result cannot independently establish identity or confirm a mismatch. '
+                'Manual officer verification is required.'
             )
         else:
+            presentation_status = 'REVIEW REQUIRED'
             explanation = (
                 'A borderline facial embedding similarity was observed between the document portrait '
                 'and submitted selfie. However, the matching threshold has not been calibrated using '
-                'an authorized identity-verification dataset. This result cannot independently '
-                'establish identity. Manual officer verification is required.'
+                'an authorized identity-verification dataset. This experimental result cannot '
+                'independently establish identity. Manual officer verification is required.'
             )
         return {
             'similarity_metric': 'cosine',
             'similarity_score': sim,
             'similarity_interpretation': interpretation,
-            'presentation_status': 'REVIEW REQUIRED',
+            'presentation_status': presentation_status,
             'calibration_status': 'UNCALIBRATED',
             'threshold_version': config.threshold_version,
             'threshold_calibrated': False,
@@ -124,11 +151,15 @@ def evaluate_similarity_outcome(
         outcome = 'MATCH'
         presentation_status = 'MATCH THRESHOLD CALIBRATED'
         interpretation = 'ABOVE CALIBRATED MATCH THRESHOLD'
-        manual = False
+        manual = degraded
         explanation = (
             f'Cosine similarity {sim:.4f} meets the calibrated match threshold '
-            f'({config.cosine_match_threshold:.2f}). Final acceptance remains subject to liveness '
-            'and document checks.'
+            f'({config.cosine_match_threshold:.2f}). '
+            + (
+                'Moderate image quality degradation noted — manual officer review required.'
+                if degraded
+                else 'Final acceptance remains subject to liveness and document checks.'
+            )
         )
     elif sim <= config.cosine_no_match_threshold:
         outcome = 'NO_MATCH'

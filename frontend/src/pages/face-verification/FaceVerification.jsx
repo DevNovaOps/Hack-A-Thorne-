@@ -44,6 +44,28 @@ function formatFaceError(err, fallback) {
  * validated negative outcomes/errors, and unavailable/insufficient evidence.
  * Green is NEVER used to imply uncalibrated identity verification.
  */
+function bannerHeadlineFor(assessmentStatus) {
+  const s = String(assessmentStatus || '').toUpperCase();
+  if (s === 'HIGH SIMILARITY DETECTED') return 'HIGH FACIAL SIMILARITY DETECTED';
+  return assessmentStatus || 'REVIEW REQUIRED';
+}
+
+function qualityPillTone(tier, legacyUsable) {
+  const t = String(tier || '').toUpperCase();
+  if (t === 'GOOD') return 'success';
+  if (t === 'DEGRADED') return 'warning';
+  if (t === 'UNUSABLE') return 'neutral';
+  return legacyUsable ? 'success' : 'neutral';
+}
+
+function formatQualityPillText(quality, tier) {
+  const t = String(tier || '').toUpperCase();
+  if (t === 'GOOD') return 'Q: GOOD';
+  if (t === 'DEGRADED') return 'Q: DEGRADED (usable)';
+  if (t === 'UNUSABLE') return `Q: ${quality?.overall_status || 'UNUSABLE'}`;
+  return `Q: ${quality?.overall_status || 'UNKNOWN'}`;
+}
+
 function toneForAssessment(assessmentStatus) {
   const s = String(assessmentStatus || '').toUpperCase();
   if (s === 'MATCH THRESHOLD CALIBRATED') return 'success';
@@ -570,8 +592,8 @@ export default function FaceVerification() {
                         : 'Pending detection'}
                   </span>
                   {verification?.document_quality?.overall_status && (
-                    <span className={`vs-face__mini-pill is-${verification.document_quality.usable ? 'success' : 'neutral'}`}>
-                      Q: {verification.document_quality.overall_status}
+                    <span className={`vs-face__mini-pill is-${qualityPillTone(verification.document_quality_tier, verification.document_quality.usable)}`}>
+                      {formatQualityPillText(verification.document_quality, verification.document_quality_tier)}
                     </span>
                   )}
                 </div>
@@ -629,8 +651,8 @@ export default function FaceVerification() {
                         : 'Pending capture'}
                   </span>
                   {verification?.selfie_quality?.overall_status && (
-                    <span className={`vs-face__mini-pill is-${verification.selfie_quality.usable ? 'success' : 'neutral'}`}>
-                      Q: {verification.selfie_quality.overall_status}
+                    <span className={`vs-face__mini-pill is-${qualityPillTone(verification.selfie_quality_tier, verification.selfie_quality.usable)}`}>
+                      {formatQualityPillText(verification.selfie_quality, verification.selfie_quality_tier)}
                     </span>
                   )}
                 </div>
@@ -741,13 +763,33 @@ export default function FaceVerification() {
                 <div className="vs-face__assessment-label">Biometric Assessment</div>
                 <div className="vs-face__assessment-status">
                   <StageIcon tone={assessmentTone} />
-                  <span>{assessmentStatus}</span>
+                  <span>{bannerHeadlineFor(assessmentStatus)}</span>
                 </div>
-                {verification.threshold_calibrated === false && assessmentStatus === 'REVIEW REQUIRED' && (
-                  <small>
-                    AI assessment cannot independently establish or reject identity without a calibrated threshold.
-                  </small>
-                )}
+                <dl className="vs-face__summary-dl">
+                  <div>
+                    <dt>Raw cosine similarity</dt>
+                    <dd>{hasSimScore ? Number(verification.similarity_score).toFixed(4) : 'N/A'}</dd>
+                  </div>
+                  <div>
+                    <dt>Image quality</dt>
+                    <dd>
+                      {verification.image_quality_summary ||
+                        `Document: ${verification.document_quality?.overall_status || 'UNKNOWN'} · Selfie: ${verification.selfie_quality?.overall_status || 'UNKNOWN'}`}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Calibration</dt>
+                    <dd>
+                      {verification.threshold_calibrated
+                        ? 'CALIBRATED'
+                        : 'UNCALIBRATED (EXPERIMENTAL)'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Decision</dt>
+                    <dd>{verification.decision_label || 'OFFICER REVIEW REQUIRED'}</dd>
+                  </div>
+                </dl>
               </div>
 
               {/* A. FACE SIMILARITY */}

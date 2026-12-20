@@ -46,13 +46,24 @@ class FaceEngineConfig:
     detect_score_threshold: float = 0.65
     detect_nms_threshold: float = 0.30
     max_input_dim: int = 1600
+    # Preserve higher native resolution for document scans containing small passport portraits
+    max_document_input_dim: int = 2400
 
-    # Quality thresholds
+    # Quality thresholds (two-tier: soft = DEGRADED/usable with review, severe = UNUSABLE)
     min_face_size_px: int = 48
+    severe_min_face_size_px: int = 32
     min_sharpness_laplacian: float = 45.0
+    severe_min_sharpness_laplacian: float = 15.0
     min_brightness: float = 45.0
+    severe_min_brightness: float = 25.0
     max_brightness: float = 215.0
+    severe_max_brightness: float = 240.0
+    max_overexposed_ratio: float = 0.20
+    severe_overexposed_ratio: float = 0.60
+    max_underexposed_ratio: float = 0.25
+    severe_underexposed_ratio: float = 0.60
     max_yaw_ratio: float = 0.42
+    severe_max_yaw_ratio: float = 0.65
 
     # Similarity thresholds (cosine in [-1, 1]; NOT a probability of identity!)
     cosine_match_threshold: float = 0.40

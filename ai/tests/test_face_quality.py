@@ -31,7 +31,39 @@ class TestFaceQuality(unittest.TestCase):
 
         low = assess_face_quality(sharp, {'bbox': [10, 10, 40, 40]})
         self.assertFalse(low['usable'])
+        self.assertEqual(low['quality_tier'], 'UNUSABLE')
         self.assertTrue(any('Low face resolution' in i for i in low['issues']))
+
+    def test_degraded_but_usable_passport_portrait_metrics(self):
+        from ai.face_verification.quality import classify_quality_metrics
+
+        # Typical scanned passport portrait: adequate size, slightly soft/bright/glare -> DEGRADED but usable
+        passport_metrics = {
+            'face_width': 110,
+            'face_height': 142,
+            'sharpness_laplacian': 28.5,
+            'mean_brightness': 224.0,
+            'overexposed_ratio': 0.24,
+            'underexposed_ratio': 0.0,
+            'yaw_ratio': 0.12,
+        }
+        res = classify_quality_metrics(passport_metrics)
+        self.assertTrue(res['usable'])
+        self.assertTrue(res['degraded'])
+        self.assertEqual(res['quality_tier'], 'DEGRADED')
+        self.assertEqual(res['overall_status'], 'DEGRADED')
+        self.assertEqual(len(res['severe_issues']), 0)
+        self.assertGreater(len(res['soft_issues']), 0)
+
+        # Slightly small but usable passport portrait (40x52 px)
+        small_usable = classify_quality_metrics({'face_width': 40, 'face_height': 52, 'sharpness_laplacian': 60.0, 'mean_brightness': 130.0})
+        self.assertTrue(small_usable['usable'])
+        self.assertEqual(small_usable['quality_tier'], 'DEGRADED')
+
+        # Moderate different lighting (slightly dark: mean_brightness=38) remains usable
+        dim_usable = classify_quality_metrics({'face_width': 120, 'face_height': 140, 'sharpness_laplacian': 80.0, 'mean_brightness': 38.0, 'underexposed_ratio': 0.30})
+        self.assertTrue(dim_usable['usable'])
+        self.assertEqual(dim_usable['quality_tier'], 'DEGRADED')
 
     def test_extreme_yaw_and_overexposure_flagged(self):
         bright = np.full((240, 240, 3), 248, dtype=np.uint8)

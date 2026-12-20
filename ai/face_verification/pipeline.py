@@ -66,8 +66,9 @@ class FaceVerificationPipeline:
         t0 = time.perf_counter()
         stages: list[dict[str, Any]] = []
 
-        # Stage 1: Decode inputs
-        doc_bgr, doc_meta = decode_image_bytes_to_bgr(document_bytes, max_dim=self.cfg.max_input_dim)
+        # Stage 1: Decode inputs (preserve higher native resolution for document scans containing small portraits)
+        doc_max_dim = max(self.cfg.max_input_dim, self.cfg.max_document_input_dim)
+        doc_bgr, doc_meta = decode_image_bytes_to_bgr(document_bytes, max_dim=doc_max_dim)
         selfie_bgr, selfie_meta = decode_image_bytes_to_bgr(selfie_bytes, max_dim=self.cfg.max_input_dim)
 
         # Stage 2: Optional crop around Phase 4 portrait region hint to reduce ghost-photo confusion
@@ -138,18 +139,20 @@ class FaceVerificationPipeline:
         doc_face_local = doc_faces[0] if doc_faces else None
         selfie_face = selfie_faces[0] if selfie_faces else None
 
-        # Stage 4: Quality checks (independent per source)
+        # Stage 4: Quality checks (independent per source: GOOD / DEGRADED (usable) / UNUSABLE)
         doc_quality = assess_face_quality(doc_search_bgr, doc_face_local, cfg=self.cfg)
         selfie_quality = assess_face_quality(selfie_bgr, selfie_face, cfg=self.cfg)
+        doc_tier = doc_quality.get('quality_tier', 'UNUSABLE')
+        selfie_tier = selfie_quality.get('quality_tier', 'UNUSABLE')
         doc_q_stage = (
             'NO_FACE_DETECTED'
             if doc_face_local is None
-            else ('COMPLETED' if doc_quality.get('usable') else 'INSUFFICIENT_EVIDENCE')
+            else ('COMPLETED' if doc_tier == 'GOOD' else ('DEGRADED_USABLE' if doc_tier == 'DEGRADED' else 'INSUFFICIENT_EVIDENCE'))
         )
         selfie_q_stage = (
             'NO_FACE_DETECTED'
             if selfie_face is None
-            else ('COMPLETED' if selfie_quality.get('usable') else 'INSUFFICIENT_EVIDENCE')
+            else ('COMPLETED' if selfie_tier == 'GOOD' else ('DEGRADED_USABLE' if selfie_tier == 'DEGRADED' else 'INSUFFICIENT_EVIDENCE'))
         )
         stages.append({
             'stage': 'document_image_quality_assessment',

@@ -26,23 +26,51 @@ class TestFaceSimilarity(unittest.TestCase):
             cosine_similarity(np.zeros(4), np.ones(4))
 
     def test_uncalibrated_threshold_returns_inconclusive(self):
-        good_q = {'usable': True, 'overall_status': 'GOOD'}
+        good_q = {'usable': True, 'quality_tier': 'GOOD', 'overall_status': 'GOOD'}
+        degraded_usable_q = {
+            'usable': False,  # Simulate legacy persisted DEGRADED record
+            'overall_status': 'DEGRADED',
+            'metrics': {
+                'face_width': 110,
+                'face_height': 140,
+                'sharpness_laplacian': 30.0,
+                'mean_brightness': 222.0,
+                'overexposed_ratio': 0.25,
+                'underexposed_ratio': 0.0,
+                'yaw_ratio': 0.1,
+            },
+        }
+        severe_unusable_q = {'usable': False, 'quality_tier': 'UNUSABLE', 'overall_status': 'UNUSABLE'}
         cfg = FaceEngineConfig(threshold_calibrated=False, cosine_match_threshold=0.40, cosine_no_match_threshold=0.25)
 
         high = evaluate_similarity_outcome(0.8842, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
         self.assertEqual(high['outcome'], 'INCONCLUSIVE')
-        self.assertEqual(high['presentation_status'], 'REVIEW REQUIRED')
-        self.assertEqual(high['similarity_interpretation'], 'HIGH RAW SIMILARITY (EXPERIMENTAL)')
+        self.assertEqual(high['presentation_status'], 'HIGH SIMILARITY DETECTED')
+        self.assertEqual(high['similarity_interpretation'], 'HIGH SIMILARITY DETECTED (EXPERIMENTAL)')
         self.assertEqual(high['calibration_status'], 'UNCALIBRATED')
         self.assertTrue(high['manual_review_required'])
         self.assertIn('cannot independently establish identity', high['explanation'])
         self.assertIn('NOT a percentage probability', high['probability_disclaimer'])
         self.assertNotIn('88.42%', high['explanation'])
 
+        # Core reported defect: 0.9261 on degraded-but-usable passport portrait MUST NOT return INSUFFICIENT EVIDENCE
+        deg = evaluate_similarity_outcome(0.9261, doc_quality=degraded_usable_q, selfie_quality=good_q, cfg=cfg)
+        self.assertEqual(deg['outcome'], 'INCONCLUSIVE')
+        self.assertEqual(deg['presentation_status'], 'HIGH SIMILARITY – MANUAL REVIEW')
+        self.assertEqual(deg['similarity_interpretation'], 'HIGH SIMILARITY – MANUAL REVIEW (EXPERIMENTAL)')
+        self.assertEqual(deg['calibration_status'], 'UNCALIBRATED')
+        self.assertTrue(deg['manual_review_required'])
+
+        # Severe unusable crop STILL returns INSUFFICIENT EVIDENCE even with high raw similarity
+        sev = evaluate_similarity_outcome(0.9261, doc_quality=severe_unusable_q, selfie_quality=good_q, cfg=cfg)
+        self.assertEqual(sev['outcome'], 'INCONCLUSIVE')
+        self.assertEqual(sev['presentation_status'], 'INSUFFICIENT EVIDENCE')
+        self.assertEqual(sev['similarity_interpretation'], 'INSUFFICIENT IMAGE QUALITY')
+
         low = evaluate_similarity_outcome(0.12, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
         self.assertEqual(low['outcome'], 'INCONCLUSIVE')
-        self.assertEqual(low['presentation_status'], 'REVIEW REQUIRED')
-        self.assertEqual(low['similarity_interpretation'], 'LOW RAW SIMILARITY (EXPERIMENTAL)')
+        self.assertEqual(low['presentation_status'], 'LOW SIMILARITY DETECTED')
+        self.assertEqual(low['similarity_interpretation'], 'LOW SIMILARITY DETECTED (EXPERIMENTAL)')
         self.assertEqual(low['calibration_status'], 'UNCALIBRATED')
         self.assertTrue(low['manual_review_required'])
 
@@ -52,8 +80,8 @@ class TestFaceSimilarity(unittest.TestCase):
         self.assertEqual(mid['similarity_interpretation'], 'BORDERLINE RAW SIMILARITY (EXPERIMENTAL)')
 
     def test_calibrated_threshold_boundaries(self):
-        good_q = {'usable': True, 'overall_status': 'GOOD'}
-        bad_q = {'usable': False, 'overall_status': 'DEGRADED'}
+        good_q = {'usable': True, 'quality_tier': 'GOOD', 'overall_status': 'GOOD'}
+        bad_q = {'usable': False, 'quality_tier': 'UNUSABLE', 'overall_status': 'UNUSABLE'}
         cfg = FaceEngineConfig(threshold_calibrated=True, cosine_match_threshold=0.40, cosine_no_match_threshold=0.25)
 
         m = evaluate_similarity_outcome(0.40, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)

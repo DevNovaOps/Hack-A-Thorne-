@@ -289,9 +289,10 @@ class FaceVerificationAPITests(APITestCase):
         )
         self.assertEqual(high_res.status_code, status.HTTP_201_CREATED)
         hv = high_res.data['data']['verification']
-        self.assertEqual(hv['assessment_status'], 'REVIEW REQUIRED')
-        self.assertEqual(hv['similarity_interpretation'], 'HIGH RAW SIMILARITY (EXPERIMENTAL)')
+        self.assertEqual(hv['assessment_status'], 'HIGH SIMILARITY DETECTED')
+        self.assertEqual(hv['similarity_interpretation'], 'HIGH SIMILARITY DETECTED (EXPERIMENTAL)')
         self.assertEqual(hv['calibration_status'], 'UNCALIBRATED')
+        self.assertEqual(hv['decision_label'], 'OFFICER REVIEW REQUIRED')
         self.assertAlmostEqual(hv['similarity_score'], 0.8842, places=4)
         self.assertIn('high facial embedding similarity', hv['assessment_explanation'].lower())
         self.assertIn('cannot independently establish identity', hv['assessment_explanation'])
@@ -323,7 +324,7 @@ class FaceVerificationAPITests(APITestCase):
         ov = ok_rev.data['data']['verification']
         self.assertEqual(ov['officer_review_decision'], 'APPROVED')
         self.assertEqual(ov['verification_status'], FaceVerificationStatus.INCONCLUSIVE)
-        self.assertEqual(ov['assessment_status'], 'REVIEW REQUIRED')
+        self.assertEqual(ov['assessment_status'], 'HIGH SIMILARITY DETECTED')
         self.assertAlmostEqual(ov['similarity_score'], 0.8842, places=4)
         self.assertEqual(ov['reviewed_by_email'], self.user_a.email)
         audit = AuditLog.objects.filter(
@@ -333,7 +334,7 @@ class FaceVerificationAPITests(APITestCase):
         self.assertEqual(audit.metadata['original_verification_status'], FaceVerificationStatus.INCONCLUSIVE)
         self.assertFalse(audit.metadata['original_threshold_calibrated'])
 
-        # 2. Low raw similarity (0.1123) with uncalibrated threshold MUST stay REVIEW REQUIRED (never NO MATCH)
+        # 2. Low raw similarity (0.1123) with uncalibrated threshold MUST stay LOW SIMILARITY DETECTED (never NO MATCH)
         low_res = self._run_mocked_verify(
             sim=0.1123, calibrated=False,
             ver_status=FaceVerificationStatus.INCONCLUSIVE,
@@ -341,9 +342,92 @@ class FaceVerificationAPITests(APITestCase):
             capture_source='upload',
         )
         lv = low_res.data['data']['verification']
-        self.assertEqual(lv['assessment_status'], 'REVIEW REQUIRED')
-        self.assertEqual(lv['similarity_interpretation'], 'LOW RAW SIMILARITY (EXPERIMENTAL)')
+        self.assertEqual(lv['assessment_status'], 'LOW SIMILARITY DETECTED')
+        self.assertEqual(lv['similarity_interpretation'], 'LOW SIMILARITY DETECTED (EXPERIMENTAL)')
         self.assertEqual(lv['calibration_status'], 'UNCALIBRATED')
+
+    def test_high_similarity_quality_tier_matrix(self):
+        # A. Core reported bug: 0.9261 on legacy DEGRADED passport portrait (usable=False in old JSON,
+        #    moderate metrics only) MUST present HIGH SIMILARITY – MANUAL REVIEW, NOT INSUFFICIENT EVIDENCE
+        legacy_degraded_doc = {
+            'usable': False,
+            'overall_status': 'DEGRADED',
+            'issues': ['Moderate brightness/glare on face region.'],
+            'metrics': {
+                'face_width': 112,
+                'face_height': 148,
+                'sharpness_laplacian': 31.2,
+                'mean_brightness': 222.0,
+                'overexposed_ratio': 0.24,
+                'underexposed_ratio': 0.0,
+                'yaw_ratio': 0.11,
+            },
+        }
+        good_selfie = {
+            'usable': True,
+            'quality_tier': 'GOOD',
+            'overall_status': 'GOOD',
+            'issues': [],
+            'metrics': {'face_width': 240, 'face_height': 290, 'sharpness_laplacian': 120.0, 'mean_brightness': 128.0, 'overexposed_ratio': 0.0, 'underexposed_ratio': 0.0, 'yaw_ratio': 0.05},
+        }
+
+        fake_pipe = MagicMock()
+        fake_pipe.verify_bytes.return_value = {
+            'verification_status': FaceVerificationStatus.INCONCLUSIVE,
+            'model_name': 'face_recognition_sface_2021dec',
+            'model_version': '2021dec',
+            'detector_model': 'face_detection_yunet_2023mar',
+            'similarity_metric': 'cosine',
+            'similarity_score': 0.9261,
+            'threshold_version': 'sface-cosine-exp-0.1-uncalibrated',
+            'threshold_calibrated': False,
+            'document_face': {'detected': True, 'face_count': 1, 'normalized_bbox': {'nx1': 0.1, 'ny1': 0.2, 'nx2': 0.3, 'ny2': 0.5}},
+            'selfie_face': {'detected': True, 'face_count': 1, 'normalized_bbox': {'nx1': 0.2, 'ny1': 0.2, 'nx2': 0.6, 'ny2': 0.7}},
+            'document_quality': legacy_degraded_doc,
+            'selfie_quality': good_selfie,
+            'liveness': {'status': LivenessStatus.LIVENESS_NOT_VERIFIED, 'advisory_only': True, 'validated_liveness': False},
+            'manual_review_required': True,
+            'explanation': 'High similarity observed.',
+            'probability_disclaimer': 'Cosine similarity is NOT a percentage probability of identity.',
+            'stages': [],
+            'processing_time_ms': 38,
+        }
+        with patch('ai.face_verification.get_face_pipeline', return_value=fake_pipe):
+            s = SimpleUploadedFile('same_person.jpg', _make_img_bytes('JPEG'), content_type='image/jpeg')
+            res = self.client.post(
+                f'/api/face-verification/screenings/{self.screening_id}/verify/',
+                {'selfie': s, 'consent_given': 'true', 'capture_source': 'upload'},
+                format='multipart',
+            )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        ver = res.data['data']['verification']
+        self.assertEqual(ver['assessment_status'], 'HIGH SIMILARITY – MANUAL REVIEW')
+        self.assertEqual(ver['similarity_interpretation'], 'HIGH SIMILARITY – MANUAL REVIEW (EXPERIMENTAL)')
+        self.assertEqual(ver['document_quality_tier'], 'DEGRADED')
+        self.assertEqual(ver['selfie_quality_tier'], 'GOOD')
+        self.assertEqual(ver['decision_label'], 'OFFICER REVIEW REQUIRED')
+        self.assertEqual(ver['verification_status'], FaceVerificationStatus.INCONCLUSIVE)
+        self.assertAlmostEqual(ver['similarity_score'], 0.9261, places=4)
+        self.assertEqual(ver['calibration_status'], 'UNCALIBRATED')
+
+        # B. Severely blurred or tiny portrait (< 32px) MUST still return INSUFFICIENT EVIDENCE
+        fake_pipe.verify_bytes.return_value['document_quality'] = {
+            'usable': False,
+            'quality_tier': 'UNUSABLE',
+            'overall_status': 'UNUSABLE',
+            'metrics': {'face_width': 26, 'face_height': 30, 'sharpness_laplacian': 6.0, 'mean_brightness': 125.0},
+        }
+        with patch('ai.face_verification.get_face_pipeline', return_value=fake_pipe):
+            s2 = SimpleUploadedFile('tiny_doc.jpg', _make_img_bytes('JPEG'), content_type='image/jpeg')
+            res2 = self.client.post(
+                f'/api/face-verification/screenings/{self.screening_id}/verify/',
+                {'selfie': s2, 'consent_given': 'true', 'capture_source': 'upload'},
+                format='multipart',
+            )
+        ver2 = res2.data['data']['verification']
+        self.assertEqual(ver2['assessment_status'], 'INSUFFICIENT EVIDENCE')
+        self.assertEqual(ver2['similarity_interpretation'], 'INSUFFICIENT IMAGE QUALITY')
+        self.assertEqual(ver2['document_quality_tier'], 'UNUSABLE')
 
     def test_calibrated_thresholds_and_live_camera_evidence(self):
         m_res = self._run_mocked_verify(

@@ -129,7 +129,8 @@ def _render_document_bytes_for_page(document: Document, page_num: int) -> bytes:
             oriented.save(out, format='PNG')
             return out.getvalue()
 
-    max_dim = int(getattr(settings, 'FORENSICS_MAX_IMAGE_DIM', 2200))
+    # Preserve native dpi=180 scan detail for small passport portraits (never JPEG-recompress)
+    max_dim = max(2400, int(getattr(settings, 'FORENSICS_MAX_IMAGE_DIM', 2200)))
     with pymupdf.open(stream=raw, filetype='pdf') as pdf_doc:
         if page_num < 1 or page_num > pdf_doc.page_count:
             raise ValueError(f'Requested page {page_num} is out of range (1–{pdf_doc.page_count}).')
