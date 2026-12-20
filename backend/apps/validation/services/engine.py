@@ -10,7 +10,7 @@ from apps.audit.models import AuditEventType
 from apps.audit.services import record_audit_event
 from apps.documents.models import Document, DocumentType
 from apps.ocr.models import ClassificationStatus, ExtractedField, FieldExtractionStatus, FieldValidationStatus, OCRResult
-from apps.ocr.services.mrz import nationality_matches_mrz_code
+from apps.ocr.services.nationality import compare_nationalities
 from apps.screenings.models import Screening, ScreeningStatus
 from apps.validation.models import DocumentValidationResult, ValidationSeverity, ValidationStatus
 
@@ -412,10 +412,43 @@ def validate_document_ocr(document, user, ocr_result: OCRResult | None = None, r
             ('CROSS_FIELD_MRZ_NAME', 'Visual vs MRZ Name', 'full_name', fields_by_name.get('full_name').extracted_value if fields_by_name.get('full_name') else '', mrz.get('full_name', ''), lambda vis, mrz_v: _normalize_name(vis) == _normalize_name(mrz_v), bool),
             ('CROSS_FIELD_MRZ_DOC_NUMBER', 'Visual vs MRZ Document Number', 'document_number', fields_by_name.get('document_number').extracted_value if fields_by_name.get('document_number') else '', mrz.get('document_number', ''), lambda vis, mrz_v: _normalize_doc_num(vis) == _normalize_doc_num(mrz_v), _normalize_doc_num),
             ('CROSS_FIELD_MRZ_DOB', 'Visual vs MRZ Date of Birth', 'date_of_birth', fields_by_name.get('date_of_birth').extracted_value if fields_by_name.get('date_of_birth') else '', mrz.get('date_of_birth', ''), lambda vis, mrz_v: (parse_flexible_date(vis) is not None and parse_flexible_date(vis) == parse_flexible_date(mrz_v)), lambda v: parse_flexible_date(v).isoformat() if parse_flexible_date(v) else ''),
-            ('CROSS_FIELD_MRZ_NATIONALITY', 'Visual vs MRZ Nationality', 'nationality', fields_by_name.get('nationality').extracted_value if fields_by_name.get('nationality') else '', mrz.get('nationality', ''), nationality_matches_mrz_code, lambda v: re.sub(r'[^A-Z]', '', str(v or '').upper())),
             ('CROSS_FIELD_MRZ_SEX', 'Visual vs MRZ Sex', 'sex', (fields_by_name.get('sex').normalized_value or fields_by_name.get('sex').extracted_value) if fields_by_name.get('sex') else '', mrz.get('sex', ''), lambda vis, mrz_v: bool(_normalize_sex(vis) and _normalize_sex(vis) == _normalize_sex(mrz_v)), _normalize_sex),
             ('CROSS_FIELD_MRZ_EXPIRY', 'Visual vs MRZ Expiry Date', 'expiry_date', fields_by_name.get('expiry_date').extracted_value if fields_by_name.get('expiry_date') else '', mrz.get('expiry_date', ''), lambda vis, mrz_v: (parse_flexible_date(vis) is not None and parse_flexible_date(vis) == parse_flexible_date(mrz_v)), lambda v: parse_flexible_date(v).isoformat() if parse_flexible_date(v) else ''),
         ]
+        # Dedicated ISO 3166-1 alpha-3 OCR-tolerant nationality comparison (preserves original OCR value)
+        vis_nat = fields_by_name.get('nationality').extracted_value if fields_by_name.get('nationality') else ''
+        mrz_nat = mrz.get('nationality', '')
+        nat_cmp = compare_nationalities(vis_nat, mrz_nat)
+        if nat_cmp['result'] == 'PASS':
+            nat_status = ValidationStatus.PASS
+            nat_sev = ValidationSeverity.LOW
+        elif nat_cmp['result'] == 'FAIL':
+            nat_status = ValidationStatus.FAIL
+            nat_sev = ValidationSeverity.HIGH
+        else:
+            nat_status = ValidationStatus.NEEDS_REVIEW
+            nat_sev = ValidationSeverity.LOW
+        findings.append(
+            {
+                'rule_id': 'CROSS_FIELD_MRZ_NATIONALITY',
+                'rule_label': 'Visual vs MRZ Nationality',
+                'validation_status': nat_status,
+                'severity': nat_sev,
+                'explanation': nat_cmp['explanation'],
+                'related_field': 'nationality',
+                'evidence': {
+                    'visual': vis_nat,
+                    'mrz': mrz_nat,
+                    'normalized_visual': nat_cmp['visual'].get('canonical_name'),
+                    'normalized_visual_code': nat_cmp['visual'].get('normalized_code'),
+                    'normalized_mrz': nat_cmp['mrz'].get('canonical_name'),
+                    'normalized_mrz_code': nat_cmp['mrz'].get('normalized_code'),
+                    'comparison_outcome': nat_cmp['result'],
+                    'ocr_noise_warning': nat_cmp['ocr_noise_warning'],
+                    'noise_tokens': nat_cmp['visual'].get('noise_tokens', []),
+                },
+            }
+        )
         for rule_id, rule_label, rel_field, vis_val, mrz_val, match_fn, norm_fn in comparisons:
             vis_present = bool(norm_fn(vis_val)) if norm_fn is not bool else bool(_normalize_name(vis_val))
             mrz_present = bool(norm_fn(mrz_val)) if norm_fn is not bool else bool(_normalize_name(mrz_val))

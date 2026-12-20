@@ -43,20 +43,11 @@ MRZ_COUNTRY_NATIONALITY_MAP = {
 
 
 def nationality_matches_mrz_code(visual_nationality: str, mrz_code: str) -> bool:
-    """Compare a visual nationality string (e.g. 'INDIAN' or 'IND') against a 3-letter MRZ code."""
-    vis = re.sub(r'[^A-Z]', '', str(visual_nationality or '').upper())
-    code = re.sub(r'[^A-Z]', '', str(mrz_code or '').upper())
-    if not vis or not code:
-        return False
-    if vis == code:
-        return True
-    mapped = MRZ_COUNTRY_NATIONALITY_MAP.get(code)
-    if mapped and re.sub(r'[^A-Z]', '', mapped) == vis:
-        return True
-    # Support prefix match (e.g. INDIA vs IND) only when >= 3 chars and same ISO root
-    if len(code) == 3 and vis.startswith(code) and len(vis) <= 8:
-        return True
-    return False
+    """Compare a visual nationality string (e.g. 'INDIAN', 'भारतीय', 'HRA/INDIAN') against an MRZ code."""
+    from .nationality import compare_nationalities
+
+    cmp_res = compare_nationalities(visual_nationality, mrz_code)
+    return cmp_res['result'] == 'PASS'
 
 
 def _char_value(ch: str) -> int:
