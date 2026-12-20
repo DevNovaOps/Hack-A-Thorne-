@@ -34,7 +34,6 @@
   <a href="#api-reference"><img src="https://img.shields.io/badge/API-0A1628?style=flat-square&logo=fastapi&logoColor=00D9FF" alt="API"/></a>
   <a href="#security-privacy"><img src="https://img.shields.io/badge/Security-0A1628?style=flat-square&logo=shield&logoColor=A855F7" alt="Security"/></a>
   <a href="#testing-verification"><img src="https://img.shields.io/badge/Tests-0A1628?style=flat-square&logo=pytest&logoColor=22C55E" alt="Tests"/></a>
-  <a href="#roadmap"><img src="https://img.shields.io/badge/Roadmap-0A1628?style=flat-square&logo=rocket&logoColor=F97316" alt="Roadmap"/></a>
 </p>
 
 <!-- Row 1 — Platform Stack -->
@@ -626,26 +625,6 @@ All routes are mounted under `/api/` in `backend/config/urls.py`. Protected endp
 | **Frontend Lint &amp; Production Build** | `npx oxlint src` · `npm run build` (after `5c344cc`) | **0 errors · `981ms`** |
 
 > **Honest Note:** No frontend unit or E2E test runner (Playwright/Cypress) is currently configured. Full backend regression has not yet been re-run since the two latest targeted feature commits (`effdffc`, `5c344cc`).
-
-<p align="center">
-  <img src="docs/assets/divider-neon.svg" width="100%" alt="Animated neon divider"/>
-</p>
-
-<!-- ═══════════════════════════════════════════════════════════════════════════════ -->
-<!--                                   ROADMAP                                       -->
-<!-- ═══════════════════════════════════════════════════════════════════════════════ -->
-
-<a id="roadmap"></a>
-
-## 🗺️ &nbsp; Roadmap (Future Enhancements)
-
-- [ ] Empirical threshold &amp; risk-weight calibration on an authorized, labeled dataset
-- [ ] Active multi-frame challenge–response liveness capture alongside webcam input
-- [ ] Full CAT-Net v2 weight licensing review &amp; secondary localization integration
-- [ ] Async Celery / Redis background queue for high-volume multi-page screening batches
-- [ ] Role-based access control (RBAC) for officers, supervisors, and auditors
-- [ ] Automated frontend component &amp; Playwright E2E screening tests
-- [ ] Encrypted S3-compatible object storage adapter with automated retention policies
 
 <br/>
 
