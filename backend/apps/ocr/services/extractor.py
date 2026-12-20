@@ -47,6 +47,7 @@ FIELD_SCHEMAS = {
         ('issue_date', 'Issue Date'),
         ('expiry_date', 'Expiry Date'),
         ('entries', 'Number of Entries'),
+        ('stay_duration', 'Stay Duration'),
         ('issuing_country', 'Issuing Country'),
     ],
     DocumentType.NATIONAL_ID: [
@@ -254,6 +255,24 @@ LABEL_PATTERNS = {
     ],
     'visa_category': [r'\bvisa\s*(?:type|category|class)\b', r'\bcategory\b', r'\bcat[ée]gorie\b'],
     'entries': [r'\b(?:number\s*of\s*)?entries\b', r'\bnombre\s*d[\'’]?entr[ée]es\b'],
+    'stay_duration': [
+        r'\bduration\s*of\s*stay\b',
+        r'\bstay\s*duration\b',
+        r'\bperiod\s*of\s*stay\b',
+        r'\blength\s*of\s*stay\b',
+        r'\bmax(?:imum)?\s*stay\b',
+        r'\bauthorized\s*stay\b',
+        r'\bauthorised\s*stay\b',
+        r'\bvalidity\s*of\s*stay\b',
+        r'\bdur[ée]e\s*d[eu]\s*s[ée]jour\b',
+        r'\bduraci[óo]n\s*de\s*(?:la\s*)?estancia\b',
+        r'\baufenthaltsdauer\b',
+        r'(?:प्रवास\s*की\s*अवधि|ठहरने\s*की\s*अवधि)',
+        r'(?:રોકાણનો\s*સમયગાળો)',
+        r'(?:مدة\s*الإقامة)',
+        r'(?:停留期限|停留期|滞在期間)',
+        r'\bсрок\s*пребывания\b',
+    ],
     'address': [
         r'\baddress\b',
         r'\badd(?:r)?\.?(?=\s*[:：])',
@@ -289,6 +308,8 @@ KNOWN_LABEL_ONLY_WORDS = {
     'country code', 'type', 'place of birth', 'place of issue', 'signature', 'address',
     'visa', 'passport', 'aadhaar', 'driving licence', 'driving license', 'permit',
     'no of entries', 'number of entries', 'place of expiry', 'visa type',
+    'duration of stay', 'stay duration', 'period of stay', 'length of stay',
+    'max stay', 'maximum stay', 'authorized stay', 'authorised stay',
     'doi', 'doe', 'cov', 'valid till', 'dl no', 'add', 'bg',
     'लिंग', 'જાતિ', 'الجنس', 'النوع', '性别', '性別', 'пол',
     'राष्ट्रीयता', 'રાષ્ટ્રીયતા', 'الجنسية', '国籍', 'гражданство', 'पता', 'नाम', 'पूरा नाम', 'जन्म तिथि',
@@ -301,6 +322,11 @@ KNOWN_NATIONALITY_DEMONYMS = set(MRZ_COUNTRY_NATIONALITY_MAP.values()) | {
 
 DATE_VALUE_REGEX = re.compile(
     r'(\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}[./-]\d{1,2}[./-]\d{1,2}|\d{1,2}\s+[A-Z]{2,9}\s+\d{2,4}|[A-Z]{3,9}\s+\d{1,2}\s+\d{2,4}|(?:19|20)\d{2})',
+    re.IGNORECASE,
+)
+
+STAY_DURATION_VALUE_REGEX = re.compile(
+    r'\b((?:UP\s+TO\s+|MAX(?:IMUM)?\s+)?\d{1,3}\s*(?:DAYS?|MONTHS?|YEARS?|WEEKS?))\b',
     re.IGNORECASE,
 )
 
@@ -556,6 +582,8 @@ def _find_associated_line(label_idx: int, label_line: dict, visual_lines: list[d
                 continue
             if field_key == 'issuing_country' and not re.match(r'^[A-Z]{2,20}$', cand_text.upper().strip()):
                 continue
+            if field_key == 'stay_duration' and not (STAY_DURATION_VALUE_REGEX.search(cand_text) or re.fullmatch(r'\d{1,3}', cand_text.strip())):
+                continue
 
             cbox = _box_metrics(cand.get('box'))
             if cbox is None:
@@ -630,6 +658,15 @@ def _is_valid_field_value(field_key: str, val: str) -> bool:
         # Reject placeholder templates like '(MY/MY/YYYY)' or '(DD/MM/YYYY)' — require at least 4 digits
         if not DATE_VALUE_REGEX.search(val) or len(re.findall(r'\d', val)) < 4:
             return False
+    if field_key == 'stay_duration':
+        # Accept explicit duration phrases (e.g. '90 DAYS', '6 MONTHS', 'UP TO 30 DAYS') or bare day counts 1-365
+        if DATE_VALUE_REGEX.fullmatch(val.strip()) and not STAY_DURATION_VALUE_REGEX.search(val):
+            return False
+        if STAY_DURATION_VALUE_REGEX.search(val):
+            return True
+        if re.fullmatch(r'\d{1,3}', val.strip()) and 1 <= int(val.strip()) <= 365:
+            return True
+        return False
     return True
 
 
@@ -645,6 +682,15 @@ def _clean_extracted_value(field_key: str, raw_val: str) -> tuple[str, str]:
         if m:
             val = m.group(1).strip()
             return val, val
+        return '', ''
+    if field_key == 'stay_duration':
+        m = STAY_DURATION_VALUE_REGEX.search(cleaned)
+        if m:
+            val = re.sub(r'\s+', ' ', m.group(1)).strip()
+            return val, val.upper()
+        if re.fullmatch(r'\d{1,3}', cleaned.strip()) and 1 <= int(cleaned.strip()) <= 365:
+            num = cleaned.strip()
+            return num, f'{num} DAYS'
         return '', ''
     return cleaned, cleaned
 
@@ -910,6 +956,25 @@ def extract_structured_fields(
                         'source_language': 'en',
                         'confidence': conf,
                         'field_confidence': round(float(conf) * 0.95, 2) if conf is not None else None,
+                        'source_page': ln.get('page', 1),
+                        'bounding_box': ln.get('box'),
+                    }
+                    break
+
+        # 3b) Standalone Stay Duration ('90 DAYS', 'UP TO 30 DAYS', '6 MONTHS', '1 YEAR')
+        if 'stay_duration' not in extracted_map:
+            for ln in visual_lines:
+                txt = normalize_identity_value(ln.get('text', ''))
+                m = STAY_DURATION_VALUE_REGEX.search(txt)
+                if m:
+                    val = re.sub(r'\s+', ' ', m.group(1)).strip()
+                    conf = ln.get('confidence')
+                    extracted_map['stay_duration'] = {
+                        'value': val,
+                        'normalized_value': val.upper(),
+                        'source_language': 'en',
+                        'confidence': conf,
+                        'field_confidence': round(float(conf) * 0.94, 2) if conf is not None else None,
                         'source_page': ln.get('page', 1),
                         'bounding_box': ln.get('box'),
                     }
