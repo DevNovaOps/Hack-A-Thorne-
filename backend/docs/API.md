@@ -97,4 +97,43 @@ All endpoints return standardized envelopes:
 - **`POST /api/face-verification/{verification_id}/review/`** — `{ "decision": "APPROVED"|"REJECTED"|"ESCALATED", "notes": "..." }` records explicit human officer review.
 
 ### Phase 5 Database Schema
-- **`face_verifications`**: `id (UUID PK)`, `screening_id (FK)`, `document_id (FK)`, `user_id (FK)`, `version`, `source_page`, `capture_source`, `consent_given`, `consent_timestamp`, `selfie_storage_path`, `verification_status`, `model_name`, `model_version`, `detector_model`, `similarity_metric`, `similarity_score (nullable)`, `threshold_version`, `threshold_calibrated`, `document_face (JSON)`, `selfie_face (JSON)`, `document_quality (JSON)`, `selfie_quality (JSON)`, `liveness_status`, `liveness_details (JSON)`, `stages (JSON)`, `explanation`, `probability_disclaimer`, `error_message`, `processing_time_ms`, `manual_review_required`, `officer_review_decision`, `officer_review_notes`, `reviewed_at`, `created_at`, `updated_at`. *(No raw facial embeddings stored.)*
+- **`face_verifications`**: `id (UUID PK)`, `screening_id (FK)`, `document_id (FK)`, `user_id (FK)`, `version`, `source_page`, `capture_source`, `consent_given`, `consent_timestamp`, `selfie_storage_path`, `verification_status`, `model_name`, `model_version`, `detector_model`, `similarity_metric`, `similarity_score (nullable)`, `threshold_version`, `threshold_calibrated`, `document_face (JSON)`, `selfie_face (JSON)`, `document_quality (JSON)`, `selfie_quality (JSON)`, `liveness_status`, `liveness_details (JSON)`, `stages (JSON)`, `explanation`, `probability_disclaimer`, `error_message`, `processing_time_ms`, `manual_review_required`, `officer_review_decision`, `officer_review_notes`, `reviewed_by_id (FK nullable)`, `reviewed_at`, `created_at`, `updated_at`. *(No raw facial embeddings stored.)*
+
+---
+
+## Phase 6/7 — Explainable Composite Risk Assessment (`/api/risk-assessment/`)
+
+All endpoints require JWT authentication and enforce screening ownership (`401`/`403`).
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `POST` | `/api/risk-assessment/screenings/{screening_id}/calculate/` | Compute and persist a new versioned `RiskAssessment` from real Phase 3–5 records |
+| `GET` | `/api/risk-assessment/screenings/{screening_id}/` | Retrieve latest assessment and version history |
+| `GET` | `/api/risk-assessment/{assessment_id}/` | Retrieve a single assessment with deduplicated findings |
+| `GET` | `/api/risk-assessment/{assessment_id}/breakdown/` | Component breakdown, weights, completeness, and formula |
+| `GET` | `/api/risk-assessment/{assessment_id}/findings/` | Deduplicated risk-contributing findings |
+| `POST` | `/api/risk-assessment/{assessment_id}/review/` | Record officer decision (`APPROVED`, `ESCALATED`, `REJECTED`) with mandatory written notes (never mutates `risk_index`) |
+
+### Provisional Methodology & Limitations
+- **Weights** (`SCORING_VERSION = verishield-risk-v1.0-provisional`): Document Validation `25%`, OCR & Identity Consistency `20%`, Forensic Tampering Analysis `35%`, Biometric Verification `20%`.
+- **Formula**: `risk_index = sum(score_i * weight_i) / sum(weight_i)` strictly over eligible modules with usable evidence (bounded `[0, 100]`).
+- **Evidence coverage**: Fully evaluated modules earn `100%` of their weight; partially evaluated modules (e.g., static-image unverified liveness or traditional forensics without AI model) earn `70%`; unrun/unavailable/failed modules earn `0%`.
+- **Bands**: `0–19.99 LOW`, `20–39.99 MODERATE`, `40–69.99 HIGH`, `70–100 CRITICAL`, or `INSUFFICIENT_EVIDENCE` (`risk_index = null`).
+- **Honesty rules**: Physical damage is never penalized as digital tampering; missing metadata adds zero penalty; TruFor raw output is never treated as fraud probability; uncalibrated biometric similarity & static-image liveness remain review limitations, not spoof/mismatch penalties.
+
+---
+
+## Phase 8 — Screening Report, Enterprise PDF & JSON Export (`/api/reports/`)
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/api/reports/screenings/{screening_id}/` | Single-source-of-truth unified screening report JSON across all 8 stages |
+| `GET` | `/api/reports/screenings/{screening_id}/pdf/` | Generate and download server-side ReportLab PDF (`application/pdf`, `VeriShield_Screening_Report_<CASE>.pdf`) |
+| `GET` | `/api/reports/screenings/{screening_id}/export/` | Export masked, structured JSON report |
+| `GET` | `/api/reports/screenings/{screening_id}/history/` | List generated/exported report versions |
+| `GET` | `/api/reports/{report_record_id}/download/` | Re-download report pinned to its linked risk assessment version |
+
+### PDF & Privacy Architecture
+- Generated in memory via **ReportLab 4.x** (cover page with vector VeriShield emblem, executive summary with vector semicircular risk gauge + coverage bar, auto-paginating tables with `repeatRows=1`, running headers/footers with `Page X of Y`).
+- Sensitive identifiers (passport/document numbers, Aadhaar numbers, MRZ lines) are masked before rendering to web, PDF, or JSON.
+- Private filesystem paths, raw facial embeddings, and unauthenticated URLs are never exposed (`Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff`).
