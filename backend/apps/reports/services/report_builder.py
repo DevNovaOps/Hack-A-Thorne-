@@ -25,7 +25,7 @@ from apps.audit.models import AuditLog
 from apps.documents.models import Document
 from apps.face_verification.models import FaceVerification, FaceVerificationStatus, LivenessStatus
 from apps.face_verification.presentation import build_presentation
-from apps.forensics.models import AIForensicAnalysis, AIForensicStatus, ForensicAnalysis, ForensicAnalysisStatus
+from apps.forensics.models import AIForensicAnalysis, AIForensicAssessment, AIForensicStatus, ForensicAnalysis, ForensicAnalysisStatus
 from apps.ocr.models import ExtractedField, OCRJob, OCRJobStatus, OCRResult
 from apps.risk_assessment.models import RiskAssessment
 from apps.risk_assessment.services.configuration import RISK_DISCLAIMER, SCORING_VERSION, WEIGHTING_LIMITATION
@@ -239,6 +239,7 @@ def build_screening_report(
         ForensicAnalysisStatus.ANALYSIS_FAILED,
     )
     ai_ready = ai_forensic is not None and ai_forensic.status == AIForensicStatus.COMPLETED
+    ai_signal_count = 0
     if forensic_analysis is None and ai_forensic is None:
         for_status = 'NOT_STARTED'
         for_metric = 'Forensic analysis not started'
@@ -249,9 +250,28 @@ def build_screening_report(
         for_status = 'FAILED' if for_failed else 'INSUFFICIENT_EVIDENCE'
         for_metric = 'Forensic processing failed' if for_failed else 'Forensic evidence unavailable'
     else:
+        trad_count = len(forensic_findings)
         anom_cnt = sum(1 for f in forensic_findings if f.status == 'POTENTIAL_ANOMALY')
         for_status = 'COMPLETED' if (trad_ready and ai_ready) else 'PARTIALLY_COMPLETED'
-        for_metric = f'{len(forensic_findings)} modules · {anom_cnt} anomaly indicator(s)' + (' · AI ready' if ai_ready else '')
+        metric_parts: list[str] = []
+        if trad_ready:
+            check_word = 'check' if trad_count == 1 else 'checks'
+            ind_word = 'indicator' if anom_cnt == 1 else 'indicators'
+            metric_parts.append(f'{trad_count} traditional forensic {check_word}')
+            metric_parts.append(f'{anom_cnt} traditional anomaly {ind_word}')
+        if ai_ready and ai_forensic is not None:
+            if ai_forensic.assessment == AIForensicAssessment.POTENTIAL_ANOMALY:
+                ai_signal_count = 1
+                metric_parts.append('1 uncalibrated AI localization signal')
+            elif ai_forensic.assessment == AIForensicAssessment.NEEDS_REVIEW:
+                ai_signal_count = 1
+                metric_parts.append('1 uncalibrated AI review signal')
+            else:
+                ai_signal_count = 0
+                metric_parts.append('0 uncalibrated AI localization signals')
+        else:
+            ai_signal_count = 0
+        for_metric = ' · '.join(metric_parts) if metric_parts else 'Forensic evidence recorded'
 
     if face_ver is None:
         bio_status = 'NOT_STARTED'
@@ -286,7 +306,7 @@ def build_screening_report(
         {'stage': 2, 'key': 'preview', 'label': 'Document Preview', 'status': preview_status, 'timestamp': _iso(doc.created_at), 'output': 'Private document staged', 'findings_count': 0, 'route': '/screening/preview'},
         {'stage': 3, 'key': 'ocr', 'label': 'OCR Extraction', 'status': ocr_status, 'timestamp': _iso(ocr_result.created_at if ocr_result else (ocr_job.completed_at if ocr_job else None)), 'output': ocr_metric, 'findings_count': sum(1 for f in ocr_fields if f.extraction_status in ('REQUIRES_REVIEW', 'UNREADABLE')), 'route': '/screening/ocr'},
         {'stage': 4, 'key': 'validation', 'label': 'Document Validation', 'status': val_status, 'timestamp': _iso(val_results[0].created_at if val_results else None), 'output': val_metric, 'findings_count': val_summary['failed'] + val_summary['needs_review'], 'route': '/screening/validation'},
-        {'stage': 5, 'key': 'forensics', 'label': 'Forensic Tampering Analysis', 'status': for_status, 'timestamp': _iso(forensic_analysis.completed_at if forensic_analysis else (ai_forensic.created_at if ai_forensic else None)), 'output': for_metric, 'findings_count': sum(1 for f in forensic_findings if f.status in ('POTENTIAL_ANOMALY', 'NEEDS_REVIEW')), 'route': '/screening/tampering'},
+        {'stage': 5, 'key': 'forensics', 'label': 'Forensic Tampering Analysis', 'status': for_status, 'timestamp': _iso(forensic_analysis.completed_at if forensic_analysis else (ai_forensic.created_at if ai_forensic else None)), 'output': for_metric, 'findings_count': sum(1 for f in forensic_findings if f.status in ('POTENTIAL_ANOMALY', 'NEEDS_REVIEW')) + ai_signal_count, 'route': '/screening/tampering'},
         {'stage': 6, 'key': 'biometrics', 'label': 'Face Verification', 'status': bio_status, 'timestamp': _iso(face_ver.created_at if face_ver else None), 'output': bio_metric, 'findings_count': 1 if (face_ver and face_ver.manual_review_required) else 0, 'route': '/screening/face-verification'},
         {'stage': 7, 'key': 'risk', 'label': 'AI Risk Assessment', 'status': risk_stage_status, 'timestamp': _iso(risk.created_at if risk else None), 'output': risk_metric, 'findings_count': len(risk_findings), 'route': '/screening/risk-assessment'},
         {'stage': 8, 'key': 'report', 'label': 'Screening Report', 'status': 'COMPLETED', 'timestamp': _iso(generated_at), 'output': 'Aggregated from persisted records', 'findings_count': 0, 'route': '/screening/report'},
@@ -571,33 +591,39 @@ def build_screening_report(
         biometric_section['check_breakdown'] = []
         biometric_section['why_partial'] = []
 
-    # Primary officer decision shown in Section 10 (risk review preferred, else biometric review)
+    # Overall Screening Decision — ONLY from an explicit case-level RiskAssessment decision!
+    # NEVER derive overall case approval/rejection/escalation from biometric-only review.
+    biometric_decision_info = {
+        'decision': face_ver.officer_review_decision if face_ver is not None else 'NOT_STARTED',
+        'reviewed_by_name': face_ver.reviewed_by.full_name if (face_ver is not None and face_ver.reviewed_by_id and face_ver.reviewed_by) else None,
+        'reviewed_by_email': face_ver.reviewed_by.email if (face_ver is not None and face_ver.reviewed_by_id and face_ver.reviewed_by) else None,
+        'notes': face_ver.officer_review_notes if face_ver is not None else '',
+        'timestamp': _iso(face_ver.reviewed_at) if face_ver is not None else None,
+    }
+
     if risk is not None and risk.officer_review_decision != 'PENDING':
         final_decision = {
             'source': 'RISK_ASSESSMENT',
             'decision': risk.officer_review_decision,
+            'overall_decision': risk.officer_review_decision,
+            'overall_decision_recorded': True,
             'reviewed_by_name': risk.reviewed_by.full_name if risk.reviewed_by else None,
             'reviewed_by_email': risk.reviewed_by.email if risk.reviewed_by else None,
             'notes': risk.officer_review_notes,
             'timestamp': _iso(risk.reviewed_at),
-        }
-    elif face_ver is not None and face_ver.officer_review_decision != 'PENDING':
-        final_decision = {
-            'source': 'FACE_VERIFICATION',
-            'decision': face_ver.officer_review_decision,
-            'reviewed_by_name': face_ver.reviewed_by.full_name if face_ver.reviewed_by else None,
-            'reviewed_by_email': face_ver.reviewed_by.email if face_ver.reviewed_by else None,
-            'notes': face_ver.officer_review_notes,
-            'timestamp': _iso(face_ver.reviewed_at),
+            'biometric_review': biometric_decision_info,
         }
     else:
         final_decision = {
             'source': 'NONE',
-            'decision': 'PENDING',
+            'decision': 'PENDING HUMAN REVIEW',
+            'overall_decision': 'PENDING HUMAN REVIEW',
+            'overall_decision_recorded': False,
             'reviewed_by_name': None,
             'reviewed_by_email': None,
             'notes': '',
             'timestamp': None,
+            'biometric_review': biometric_decision_info,
         }
 
     ver_num = report_version or 1

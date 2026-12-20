@@ -628,15 +628,26 @@ export default function ScreeningReport() {
           <section className="vs-card vs-rep__section">
             <div className="vs-rep__sec-head">
               <h3>9. Officer Decision &amp; Audit Trail</h3>
-              <span className={`vs-rep__pill is-${toneForStatus(decision.decision)}`}>
-                {decision.decision || 'PENDING'}
+              <span className={`vs-rep__pill is-${toneForStatus(decision.overall_decision || decision.decision)}`}>
+                {decision.overall_decision || decision.decision || 'PENDING HUMAN REVIEW'}
               </span>
             </div>
             <div className="vs-rep__kv-grid">
-              <div><span>Decision Source</span><strong>{decision.source || 'NONE'}</strong></div>
-              <div><span>Reviewing Officer</span><strong>{decision.reviewed_by_name || 'Pending review'}</strong></div>
-              <div><span>Timestamp</span><strong>{decision.timestamp ? new Date(decision.timestamp).toLocaleString() : '—'}</strong></div>
-              <div><span>Review Notes</span><strong>{decision.notes || 'None recorded'}</strong></div>
+              <div>
+                <span>Overall Screening Decision</span>
+                <strong>{decision.overall_decision || decision.decision || 'PENDING HUMAN REVIEW'}</strong>
+              </div>
+              <div>
+                <span>Biometric Officer Review Decision</span>
+                <strong>
+                  {decision.biometric_review?.decision || bio.officer_decision || 'NOT STARTED'}
+                  {decision.biometric_review?.reviewed_by_name ? ` (${decision.biometric_review.reviewed_by_name})` : ''}
+                </strong>
+              </div>
+              <div><span>Case Reviewing Officer</span><strong>{decision.reviewed_by_name || 'Pending human review'}</strong></div>
+              <div><span>Case Decision Timestamp</span><strong>{decision.timestamp ? new Date(decision.timestamp).toLocaleString() : '—'}</strong></div>
+              <div><span>Case Review Notes</span><strong>{decision.notes || 'None recorded'}</strong></div>
+              <div><span>Decision Source</span><strong>{decision.overall_decision_recorded ? decision.source : 'Case-level review pending'}</strong></div>
             </div>
             <div className="vs-table-wrap" style={{ marginTop: '12px' }}>
               <table className="vs-table">

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import sys
 from decimal import Decimal
 from pathlib import Path
@@ -336,19 +337,48 @@ class ScreeningReportsAndPDFTests(APITestCase):
         self.assertEqual(fresh_json['metadata']['risk_calculation_status'], 'CALCULATED')
         self.assertEqual(fresh_json['metadata']['screening_assessment_status'], 'PARTIAL_ASSESSMENT')
         self.assertEqual(fresh_json['metadata']['report_generation_status'], 'GENERATED')
-        self.assertEqual(fresh_json['metadata']['officer_decision_status'], 'APPROVED')
+        # Biometric approval MUST NOT become overall case-level approval automatically!
+        self.assertEqual(fresh_json['metadata']['officer_decision_status'], 'PENDING HUMAN REVIEW')
+        self.assertEqual(fresh_json['officer_decision']['overall_decision'], 'PENDING HUMAN REVIEW')
+        self.assertFalse(fresh_json['officer_decision']['overall_decision_recorded'])
+        self.assertEqual(fresh_json['officer_decision']['biometric_review']['decision'], 'APPROVED')
         self.assertFalse(fresh_json['metadata']['is_stale'])
 
+        # Forensic pipeline must separate traditional checks from uncalibrated AI localization signal!
+        for_stage = next(p for p in fresh_json['pipeline'] if p['key'] == 'forensics')
+        self.assertIn('traditional forensic check', for_stage['output'])
+        self.assertIn('0 traditional anomaly indicator', for_stage['output'])
+        self.assertIn('1 uncalibrated AI localization signal', for_stage['output'])
+        self.assertNotIn('AI ready', for_stage['output'])
+
         with pymupdf.open(stream=fresh_pdf_res.content, filetype='pdf') as pdf_doc:
-            full_text = '\n'.join(p.get_text() for p in pdf_doc)
+            full_text = re.sub(r'\s+', ' ', ' '.join(p.get_text() for p in pdf_doc))
         self.assertIn('verishield-risk-v1.1-provisional', full_text)
         self.assertIn('94.0%', full_text)
         self.assertIn('FORENSIC REVIEW REQUIRED', full_text)
         self.assertIn('RULE_MANDATORY_FORENSIC_REVIEW', full_text)
         self.assertIn('PARTIAL ASSESSMENT', full_text)
         self.assertIn('GENERATED', full_text)
+        self.assertIn('PENDING HUMAN REVIEW', full_text)
+        self.assertIn('Biometric Officer Review Decision', full_text)
+        self.assertIn('1 uncalibrated AI localization signal', full_text)
+        self.assertNotIn('Source: FACE_VERIFICATION', full_text)
         self.assertNotIn('verishield-risk-v1.0-provisional', full_text)
         self.assertNotIn('+28.0', full_text)
+
+        # Verify explicit case-level officer approval updates ONLY overall screening decision
+        rev_res = self.client.post(
+            f'/api/risk-assessment/{new_risk.id}/review/',
+            {'decision': 'APPROVED', 'notes': 'Case-level review completed by supervisor.'},
+            format='json',
+        )
+        self.assertEqual(rev_res.status_code, status.HTTP_200_OK)
+        approved_json = self.client.get(f'/api/reports/screenings/{self.screening.id}/').data['data']['report']
+        self.assertEqual(approved_json['metadata']['officer_decision_status'], 'APPROVED')
+        self.assertEqual(approved_json['officer_decision']['overall_decision'], 'APPROVED')
+        self.assertEqual(approved_json['officer_decision']['source'], 'RISK_ASSESSMENT')
+        self.assertTrue(approved_json['officer_decision']['overall_decision_recorded'])
+        self.assertEqual(approved_json['officer_decision']['biometric_review']['decision'], 'APPROVED')
 
         # Verify historical report v1 STILL preserves its original v1.0 snapshot untouched!
         redl_res = self.client.get(f'/api/reports/{rec_v1.id}/download/')

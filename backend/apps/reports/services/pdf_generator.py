@@ -918,7 +918,7 @@ def generate_screening_report_pdf(
             [Paragraph('<b>Similarity Interpretation</b>', st['td_bold']), Paragraph(f"<b>{_esc(bio.get('similarity_interpretation'))}</b>", st['td'])],
             [Paragraph('<b>Image Quality</b>', st['td_bold']), Paragraph(f"Document: {_esc(bio.get('document_quality_label'))} &nbsp;|&nbsp; Selfie: {_esc(bio.get('selfie_quality_label'))}", st['td'])],
             [Paragraph('<b>Liveness / Anti-Spoofing</b>', st['td_bold']), Paragraph(f"<b>{_esc(bio.get('liveness_display_status'))}</b> — {_esc(bio.get('liveness_explanation'))}", st['td'])],
-            [Paragraph('<b>Officer Review Decision</b>', st['td_bold']), Paragraph(f"<b>{_esc(bio.get('officer_decision_label'))}</b>" + (f" by {_esc(bio.get('reviewed_by_name'))}" if bio.get('reviewed_by_name') else ''), st['td'])],
+            [Paragraph('<b>Biometric Officer Review Decision</b>', st['td_bold']), Paragraph(f"<b>{_esc(bio.get('officer_decision_label'))}</b>" + (f" by {_esc(bio.get('reviewed_by_name'))}" if bio.get('reviewed_by_name') else ''), st['td'])],
         ]
         btbl = Table(b_rows, colWidths=[50 * mm, CONTENT_W - 50 * mm])
         btbl.setStyle(TableStyle([
@@ -1001,17 +1001,23 @@ def generate_screening_report_pdf(
 
     # ===================== FINAL PAGE(S): DECISION, AUDIT TRAIL & DISCLAIMERS =====================
     story.append(_section_heading('09', 'Officer Decision & Audit Trail', st))
+    bio_rev = decision.get('biometric_review') or {}
+    bio_rev_dec = bio_rev.get('decision') or 'NOT_STARTED'
+    bio_rev_actor = f" by {bio_rev.get('reviewed_by_name')}" if bio_rev.get('reviewed_by_name') else ''
+    overall_dec_txt = decision.get('overall_decision') or decision.get('decision') or 'PENDING HUMAN REVIEW'
+    overall_src_txt = f" (Source: {decision.get('source', 'NONE')})" if decision.get('overall_decision_recorded') else ' (No case-level officer decision recorded)'
     dec_rows = [
-        [Paragraph('<b>Final Decision</b>', st['td_bold']), Paragraph(f"<b>{_esc(decision.get('decision', 'PENDING'))}</b> (Source: {_esc(decision.get('source', 'NONE'))})", st['td'])],
-        [Paragraph('<b>Reviewing Officer</b>', st['td_bold']), Paragraph(_esc(decision.get('reviewed_by_name') or 'Pending officer review'), st['td'])],
-        [Paragraph('<b>Timestamp</b>', st['td_bold']), Paragraph(_esc(str(decision.get('timestamp') or '—').replace('T', ' ')[:19]), st['td'])],
-        [Paragraph('<b>Review Notes</b>', st['td_bold']), Paragraph(_esc_unicode(decision.get('notes') or 'No officer notes recorded.'), st['td'])],
+        [Paragraph('<b>Overall Screening Decision</b>', st['td_bold']), Paragraph(f"<b>{_esc(overall_dec_txt)}</b>{_esc(overall_src_txt)}", st['td'])],
+        [Paragraph('<b>Biometric Officer Review Decision</b>', st['td_bold']), Paragraph(f"<b>{_esc(bio_rev_dec)}</b>{_esc(bio_rev_actor)}" + (f" — {_esc_unicode(bio_rev.get('notes'))}" if bio_rev.get('notes') else ''), st['td'])],
+        [Paragraph('<b>Case Reviewing Officer</b>', st['td_bold']), Paragraph(_esc(decision.get('reviewed_by_name') or 'Pending human review'), st['td'])],
+        [Paragraph('<b>Case Decision Timestamp</b>', st['td_bold']), Paragraph(_esc(str(decision.get('timestamp') or '—').replace('T', ' ')[:19]), st['td'])],
+        [Paragraph('<b>Case Review Notes</b>', st['td_bold']), Paragraph(_esc_unicode(decision.get('notes') or 'No case-level officer notes recorded.'), st['td'])],
     ]
-    dtbl = Table(dec_rows, colWidths=[42 * mm, CONTENT_W - 42 * mm])
+    dtbl = Table(dec_rows, colWidths=[56 * mm, CONTENT_W - 56 * mm])
     dtbl.setStyle(TableStyle([
         ('ROWBACKGROUNDS', (0, 0), (-1, -1), [SLATE_LIGHT, WHITE]),
         ('GRID', (0, 0), (-1, -1), 0.35, BORDER),
-        ('PADDING', (0, 0), (-1, -1), 4.5),
+        ('PADDING', (0, 0), (-1, -1), 4.0),
     ]))
     story.append(dtbl)
     story.append(Spacer(1, 4 * mm))
