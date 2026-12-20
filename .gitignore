@@ -23,6 +23,7 @@ venv/
 
 # AI model weights, checkpoints, downloaded archives, and private outputs
 ai/models/**/weights/
+ai/face_verification/weights/
 ai/models/**/*.pth
 ai/models/**/*.pth.tar
 ai/models/**/*.pt
