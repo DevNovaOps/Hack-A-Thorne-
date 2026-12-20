@@ -6,6 +6,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
   FileSearch,
   Layers,
@@ -25,6 +26,7 @@ import {
   fetchLatestRiskAssessment,
   submitRiskAssessmentReview,
 } from '../../services/riskAssessmentService';
+import { downloadScreeningReportPdf } from '../../services/reportService';
 import './RiskAssessment.css';
 
 const MODULE_ROUTES = {
@@ -126,6 +128,8 @@ export default function RiskAssessment() {
   const [reviewMessage, setReviewMessage] = useState('');
   const [reviewError, setReviewError] = useState('');
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfNotice, setPdfNotice] = useState('');
 
   const loadLatest = useCallback(async () => {
     if (!screeningId) return;
@@ -193,6 +197,22 @@ export default function RiskAssessment() {
     }
   };
 
+  const handleDownloadPdf = async () => {
+    if (!screeningId) return;
+    setPdfBusy(true);
+    setErrorMsg('');
+    setPdfNotice('');
+    try {
+      const result = await downloadScreeningReportPdf(screeningId, assessment?.case_number);
+      const shortHash = result.sha256 ? ` · SHA-256: ${result.sha256.slice(0, 12)}…` : '';
+      setPdfNotice(`Downloaded ${result.filename} (${(result.size / 1024).toFixed(1)} KB)${shortHash}`);
+    } catch (err) {
+      setErrorMsg(formatRiskError(err, 'Failed to download PDF report.'));
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
   const components = Array.isArray(assessment?.component_breakdown) ? assessment.component_breakdown : [];
   const findings = Array.isArray(assessment?.findings) ? assessment.findings : [];
   const hasIndex = assessment?.risk_index !== null && assessment?.risk_index !== undefined;
@@ -244,6 +264,15 @@ export default function RiskAssessment() {
           <Button
             variant="secondary"
             size="sm"
+            onClick={handleDownloadPdf}
+            disabled={pdfBusy || !assessment}
+          >
+            <Download size={14} aria-hidden="true" />
+            <span>{pdfBusy ? 'Generating PDF...' : 'Download PDF'}</span>
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={() => setDetailsOpen(true)}
             disabled={!assessment}
           >
@@ -268,6 +297,22 @@ export default function RiskAssessment() {
         <div className="vs-status-banner is-error" role="alert" style={{ marginBottom: '16px' }}>
           <AlertTriangle size={18} aria-hidden="true" />
           <span>{errorMsg}</span>
+        </div>
+      )}
+      {pdfNotice && (
+        <div className="vs-status-banner is-success" role="status" style={{ marginBottom: '16px' }}>
+          <CheckCircle2 size={18} aria-hidden="true" />
+          <span>{pdfNotice}</span>
+        </div>
+      )}
+      {assessment && (assessment.is_outdated_methodology || assessment.is_stale) && (
+        <div className="vs-status-banner is-warning" role="alert" style={{ marginBottom: '16px' }}>
+          <AlertTriangle size={18} aria-hidden="true" />
+          <span>
+            {assessment.is_outdated_methodology
+              ? `This assessment used an earlier scoring methodology (${assessment.scoring_version}). Click Recalculate Assessment to update coverage & rules to ${assessment.current_scoring_version}.`
+              : 'One or more screening modules were updated after this assessment was calculated. Click Recalculate Assessment for the latest result.'}
+          </span>
         </div>
       )}
 
@@ -367,12 +412,33 @@ export default function RiskAssessment() {
                 <div className="vs-risk__head-row">
                   <h2>Officer Recommendation</h2>
                   <span className={`vs-risk__pill is-${classTone === 'neutral' ? 'warning' : classTone}`}>
-                    Rule-Driven
+                    Decoupled Rules
                   </span>
                 </div>
-                <div className={`vs-risk__rec-banner is-${classTone}`}>
+                <div className="vs-risk__meta-grid" style={{ gridTemplateColumns: '1fr', gap: '8px' }}>
+                  <div>
+                    <span>1. Numerical Risk Category</span>
+                    <strong>
+                      {String(assessment.risk_classification || '').replaceAll('_', ' ')}
+                      {hasIndex ? ` (${riskIndexValue.toFixed(1)}/100)` : ''}
+                    </strong>
+                  </div>
+                  <div>
+                    <span>2. Mandatory Review Triggers</span>
+                    {(assessment.evidence_summary?.recommendation_triggers || []).length > 0 ? (
+                      <ul className="vs-risk__limitations" style={{ marginTop: '4px' }}>
+                        {assessment.evidence_summary.recommendation_triggers.map((t, i) => (
+                          <li key={i}>{t}</li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <strong>None triggered across evaluated modules</strong>
+                    )}
+                  </div>
+                </div>
+                <div className={`vs-risk__rec-banner is-${assessment.recommendation === 'STANDARD REVIEW' ? 'success' : String(assessment.recommendation || '').includes('SECONDARY') ? 'danger' : 'warning'}`}>
                   <ShieldAlert size={18} aria-hidden="true" />
-                  <strong>{assessment.recommendation || 'ROUTINE REVIEW'}</strong>
+                  <strong>{assessment.recommendation || 'STANDARD REVIEW'}</strong>
                 </div>
                 <p className="vs-risk__explanation">{assessment.recommendation_explanation}</p>
                 <p className="vs-risk__rec-note">
@@ -386,7 +452,9 @@ export default function RiskAssessment() {
                     <Layers size={16} aria-hidden="true" /> Evidence Coverage
                   </h2>
                   <span className="vs-risk__pill is-neutral">
-                    {assessment.evidence_summary?.eligible_modules ?? 0} / {assessment.evidence_summary?.total_modules ?? 4} eligible
+                    {assessment.evidence_summary?.coverage_numerator !== undefined
+                      ? `${Number(assessment.evidence_summary.coverage_numerator).toFixed(2)} / ${Number(assessment.evidence_summary.coverage_denominator || 1).toFixed(2)} wt`
+                      : `${assessment.evidence_summary?.eligible_modules ?? 0} / ${assessment.evidence_summary?.total_modules ?? 4} eligible`}
                   </span>
                 </div>
                 <div className="vs-risk__coverage-bar">
@@ -395,6 +463,13 @@ export default function RiskAssessment() {
                     style={{ width: `${Math.max(0, Math.min(100, Number(assessment.evidence_coverage || 0)))}%` }}
                   />
                 </div>
+                {(assessment.evidence_summary?.coverage_why_partial || []).length > 0 && (
+                  <ul className="vs-risk__limitations">
+                    {assessment.evidence_summary.coverage_why_partial.map((reason, idx) => (
+                      <li key={idx}>{reason}</li>
+                    ))}
+                  </ul>
+                )}
                 <ul className="vs-risk__coverage-list">
                   {components.map((comp) => {
                     const tone = toneForCoverage(comp.coverage_state);

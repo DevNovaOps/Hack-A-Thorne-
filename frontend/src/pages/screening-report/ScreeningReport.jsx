@@ -103,8 +103,9 @@ export default function ScreeningReport() {
     setErrorMsg('');
     setNoticeMsg('');
     try {
-      const size = await downloadScreeningReportPdf(screeningId, report?.metadata?.case_number);
-      setNoticeMsg(`Enterprise PDF downloaded successfully (${(size / 1024).toFixed(1)} KB).`);
+      const result = await downloadScreeningReportPdf(screeningId, report?.metadata?.case_number);
+      const hashNote = result.sha256 ? ` · SHA-256: ${result.sha256.slice(0, 14)}…` : '';
+      setNoticeMsg(`Downloaded ${result.filename} (${(result.size / 1024).toFixed(1)} KB)${hashNote}`);
       loadReport();
     } catch (err) {
       setErrorMsg(formatErr(err, 'Failed to generate PDF report.'));
@@ -119,8 +120,9 @@ export default function ScreeningReport() {
     setErrorMsg('');
     setNoticeMsg('');
     try {
-      const size = await downloadScreeningReportJson(screeningId, report?.metadata?.case_number);
-      setNoticeMsg(`Structured JSON report exported (${(size / 1024).toFixed(1)} KB).`);
+      const result = await downloadScreeningReportJson(screeningId, report?.metadata?.case_number);
+      const hashNote = result.sha256 ? ` · SHA-256: ${result.sha256.slice(0, 14)}…` : '';
+      setNoticeMsg(`Exported ${result.filename} (${(result.size / 1024).toFixed(1)} KB)${hashNote}`);
       loadReport();
     } catch (err) {
       setErrorMsg(formatErr(err, 'Failed to export JSON report.'));
@@ -132,8 +134,8 @@ export default function ScreeningReport() {
   const handleRedownload = async (rec) => {
     try {
       setErrorMsg('');
-      await redownloadReportRecord(rec.id, rec.report_format, report?.metadata?.case_number);
-      setNoticeMsg(`Re-downloaded report ${rec.report_id} (${rec.report_format}).`);
+      const result = await redownloadReportRecord(rec.id, rec.report_format, report?.metadata?.case_number, rec.version);
+      setNoticeMsg(`Re-downloaded ${result.filename || rec.filename || rec.report_id} (${rec.report_format}).`);
     } catch (err) {
       setErrorMsg(formatErr(err, 'Unable to re-download report record.'));
     }
@@ -231,6 +233,15 @@ export default function ScreeningReport() {
           <span>{noticeMsg}</span>
         </div>
       )}
+      {report && meta.is_stale && (
+        <div className="vs-status-banner is-warning no-print" role="alert" style={{ marginBottom: '16px' }}>
+          <AlertTriangle size={18} aria-hidden="true" />
+          <span>
+            <strong>Outdated / Stale Report:</strong>{' '}
+            {(meta.stale_reasons || []).join(' ')}
+          </span>
+        </div>
+      )}
 
       {loading && !report ? (
         <section className="vs-card vs-rep__empty">
@@ -260,8 +271,13 @@ export default function ScreeningReport() {
                 <span>Generated</span>
                 <strong><Clock size={12} aria-hidden="true" /> {new Date(meta.generated_at).toLocaleString()}</strong>
               </div>
-              <div><span>Schema</span><strong>{meta.schema_version}</strong></div>
+              <div><span>Schema / Filename</span><strong>{meta.schema_version} · {meta.pdf_filename}</strong></div>
             </div>
+            {meta.content_sha256 && (
+              <p className="vs-rep__disclaimer" style={{ marginTop: '10px' }}>
+                <strong>Payload SHA-256:</strong> <code>{meta.content_sha256}</code> — verifies generated report snapshot integrity only (not document authenticity).
+              </p>
+            )}
           </section>
 
           {/* 2. Executive Summary */}
@@ -277,13 +293,27 @@ export default function ScreeningReport() {
                   {exec.risk_index !== null && exec.risk_index !== undefined && <small>/100</small>}
                 </strong>
                 <span className={`vs-rep__pill is-${riskTone}`}>
-                  {String(exec.risk_classification || '').replaceAll('_', ' ')}
+                  {String(exec.numerical_risk_category || exec.risk_classification || '').replaceAll('_', ' ')}
                 </span>
               </div>
               <div className="vs-rep__exec-body">
+                <div className="vs-rep__kv-grid" style={{ gridTemplateColumns: '1fr', gap: '6px', marginBottom: '8px' }}>
+                  <div>
+                    <span>1. Numerical Risk Category</span>
+                    <strong>{String(exec.numerical_risk_category || exec.risk_classification || '').replaceAll('_', ' ')}</strong>
+                  </div>
+                  <div>
+                    <span>2. Mandatory Review Triggers</span>
+                    <strong>
+                      {(exec.mandatory_review_triggers || exec.recommendation_triggers || []).length > 0
+                        ? (exec.mandatory_review_triggers || exec.recommendation_triggers).join(' • ')
+                        : 'None triggered'}
+                    </strong>
+                  </div>
+                </div>
                 <div className="vs-rep__rec-row">
                   <ShieldAlert size={18} aria-hidden="true" />
-                  <strong>{exec.recommendation}</strong>
+                  <strong>3. {exec.final_recommendation || exec.recommendation}</strong>
                 </div>
                 <p>{exec.recommendation_explanation}</p>
                 <div className="vs-rep__sev-strip">
@@ -294,6 +324,11 @@ export default function ScreeningReport() {
                   <span>Coverage: <strong>{Number(exec.evidence_coverage || 0).toFixed(1)}%</strong></span>
                   <span>Completeness: <strong>{String(exec.assessment_status || '').replaceAll('_', ' ')}</strong></span>
                 </div>
+                {(exec.coverage_why_partial || []).length > 0 && (
+                  <p className="vs-rep__muted" style={{ marginTop: '6px' }}>
+                    <strong>Why coverage is below 100%:</strong> {exec.coverage_why_partial.join(' | ')}
+                  </p>
+                )}
               </div>
             </div>
             <p className="vs-rep__narrative">{exec.narrative}</p>
@@ -511,6 +546,32 @@ export default function ScreeningReport() {
                   <div><span>Liveness / Anti-Spoofing</span><strong>{bio.liveness_display_status}</strong></div>
                   <div><span>Officer Review</span><strong>{bio.officer_decision_label}{bio.reviewed_by_name ? ` (${bio.reviewed_by_name})` : ''}</strong></div>
                 </div>
+                {(bio.check_breakdown || []).length > 0 && (
+                  <div className="vs-table-wrap" style={{ marginTop: '10px' }}>
+                    <table className="vs-table">
+                      <thead>
+                        <tr>
+                          <th>Biometric Check</th>
+                          <th>Status</th>
+                          <th>Detail</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {bio.check_breakdown.map((ch) => (
+                          <tr key={ch.check}>
+                            <td><strong>{ch.label}</strong></td>
+                            <td>
+                              <span className={`vs-rep__pill is-${toneForStatus(ch.status)}`}>
+                                {String(ch.status || '').replaceAll('_', ' ')}
+                              </span>
+                            </td>
+                            <td>{ch.note}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
                 <p className="vs-rep__disclaimer">{bio.probability_disclaimer}</p>
               </>
             )}
@@ -629,6 +690,8 @@ export default function ScreeningReport() {
                 <small>
                   {h.risk_index !== null && h.risk_index !== undefined ? `${h.risk_index}/100` : 'N/A'} · {h.risk_classification} · {new Date(h.created_at).toLocaleString()}
                 </small>
+                {h.filename && <small>File: {h.filename}</small>}
+                {h.pdf_sha256 && <small>SHA-256: <code>{h.pdf_sha256.slice(0, 24)}…</code></small>}
               </div>
               <Button size="sm" variant="secondary" onClick={() => handleRedownload(h)}>
                 <Download size={12} aria-hidden="true" />
