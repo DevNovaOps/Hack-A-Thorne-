@@ -1,7 +1,13 @@
 """Comprehensive tests for unified Screening Reports, Enterprise PDF generation, JSON export, and privacy."""
 
 import json
+import sys
 from decimal import Decimal
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 import pymupdf
 from django.contrib.auth import get_user_model

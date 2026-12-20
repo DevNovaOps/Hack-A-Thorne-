@@ -152,8 +152,8 @@ def _risk_gauge_drawing(risk_index: float | None, classification: str, width: fl
 
     d.add(String(cx, cy + 20, score_text, fontName='Helvetica-Bold', fontSize=24, fillColor=NAVY, textAnchor='middle'))
     d.add(String(cx, cy + 4, '/ 100 RISK INDEX' if risk_index is not None else 'NO ELIGIBLE DATA', fontName='Helvetica', fontSize=6.8, fillColor=MUTED, textAnchor='middle'))
-    d.add(String(cx - r, cy - 11, '0', fontName='Helvetica', fontSize=7, fillColor=MUTED, textAnchor='middle'))
-    d.add(String(cx + r, cy - 11, '100', fontName='Helvetica', fontSize=7, fillColor=MUTED, textAnchor='middle'))
+    d.add(String(cx - r, cy - 16, '0', fontName='Helvetica', fontSize=7, fillColor=MUTED, textAnchor='middle'))
+    d.add(String(cx + r, cy - 16, '100', fontName='Helvetica', fontSize=7, fillColor=MUTED, textAnchor='middle'))
     return d
 
 
@@ -238,7 +238,14 @@ def _styles():
         'th': ParagraphStyle('TH', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=7.4, textColor=WHITE, leading=9.5),
         'td': ParagraphStyle('TD', parent=base['Normal'], fontName='Helvetica', fontSize=7.5, textColor=TEXT, leading=9.8),
         'td_bold': ParagraphStyle('TDBold', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=7.5, textColor=NAVY, leading=9.8),
-        'center': ParagraphStyle('Center', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=8, textColor=NAVY, alignment=TA_CENTER),
+        'center': ParagraphStyle('Center', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=8, textColor=NAVY, alignment=TA_CENTER, leading=11),
+        'kpi_label': ParagraphStyle('KpiLabel', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=7, textColor=MUTED, alignment=TA_CENTER, leading=10, spaceAfter=3),
+        'kpi_hero': ParagraphStyle('KpiHero', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=21, textColor=NAVY, alignment=TA_CENTER, leading=25),
+        'kpi_value': ParagraphStyle('KpiValue', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=12.5, textColor=NAVY, alignment=TA_CENTER, leading=16),
+        'sev_label': ParagraphStyle('SevLabel', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=6.8, textColor=MUTED, alignment=TA_CENTER, leading=9, spaceAfter=2),
+        'sev_value': ParagraphStyle('SevValue', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=14, textColor=NAVY, alignment=TA_CENTER, leading=18),
+        'rec_label': ParagraphStyle('RecLabel', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=7, textColor=MUTED, leading=9, spaceAfter=2),
+        'rec_title': ParagraphStyle('RecTitle', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=10.5, textColor=NAVY, leading=13.5),
         'right': ParagraphStyle('Right', parent=base['Normal'], fontName='Helvetica', fontSize=7.5, textColor=MUTED, alignment=TA_RIGHT),
         'cover_title': ParagraphStyle('CoverTitle', parent=base['Title'], fontName='Helvetica-Bold', fontSize=24, textColor=WHITE, leading=28, alignment=TA_LEFT),
         'cover_sub': ParagraphStyle('CoverSub', parent=base['Normal'], fontName='Helvetica', fontSize=11, textColor=colors.HexColor('#CBD5E1'), leading=15, alignment=TA_LEFT),
@@ -348,15 +355,25 @@ def generate_screening_report_pdf(report: dict[str, Any]) -> bytes:
     story.append(cover_banner)
     story.append(Spacer(1, 12 * mm))
 
-    # Risk Hero Summary Strip on Cover
+    # Risk Hero Summary Strip on Cover (separate stacked Paragraphs prevent vertical overlap)
     r_idx = exec_sum.get('risk_index')
     r_cls = str(exec_sum.get('risk_classification') or 'INSUFFICIENT_EVIDENCE')
     r_fg, r_bg = _risk_colors(r_cls)
+    score_str = f'{r_idx:.1f} / 100' if r_idx is not None else 'N/A'
     cover_risk = Table(
         [[
-            Paragraph(f'<font size="7" color="#64748B">COMPOSITE RISK INDEX</font><br/><font size="22" color="{r_fg.hexval()}"><b>{"%.1f / 100" % r_idx if r_idx is not None else "N/A"}</b></font>', st['center']),
-            Paragraph(f'<font size="7" color="#64748B">RISK CATEGORY</font><br/><font size="12" color="{r_fg.hexval()}"><b>{_esc(r_cls.replace("_", " "))}</b></font>', st['center']),
-            Paragraph(f'<font size="7" color="#64748B">EVIDENCE COVERAGE</font><br/><font size="12" color="#0A1628"><b>{float(exec_sum.get("evidence_coverage") or 0):.1f}%</b></font>', st['center']),
+            [
+                Paragraph('COMPOSITE RISK INDEX', st['kpi_label']),
+                Paragraph(f'<font color="{r_fg.hexval()}">{_esc(score_str)}</font>', st['kpi_hero']),
+            ],
+            [
+                Paragraph('RISK CATEGORY', st['kpi_label']),
+                Paragraph(f'<font color="{r_fg.hexval()}">{_esc(r_cls.replace("_", " "))}</font>', st['kpi_value']),
+            ],
+            [
+                Paragraph('EVIDENCE COVERAGE', st['kpi_label']),
+                Paragraph(f'{float(exec_sum.get("evidence_coverage") or 0):.1f}%', st['kpi_value']),
+            ],
         ]],
         colWidths=[CONTENT_W / 3] * 3,
     )
@@ -406,7 +423,8 @@ def generate_screening_report_pdf(report: dict[str, Any]) -> bytes:
     triggers = exec_sum.get('recommendation_triggers') or []
     trig_html = '<br/>'.join(f'• {_esc(t)}' for t in triggers[:4])
     right_exec = [
-        Paragraph(f'<font size="7" color="#64748B">OFFICER RECOMMENDATION</font><br/><font size="10.5" color="{r_fg.hexval()}"><b>{_esc(rec_text)}</b></font>', st['body']),
+        Paragraph('OFFICER RECOMMENDATION', st['rec_label']),
+        Paragraph(f'<font color="{r_fg.hexval()}">{_esc(rec_text)}</font>', st['rec_title']),
         Spacer(1, 2 * mm),
         Paragraph(_esc(exec_sum.get('recommendation_explanation', '')), st['small']),
         Spacer(1, 3 * mm),
@@ -436,11 +454,11 @@ def generate_screening_report_pdf(report: dict[str, Any]) -> bytes:
     sev = exec_sum.get('severity_breakdown') or {}
     sev_tbl = Table(
         [[
-            Paragraph(f'<font size="6.8" color="#64748B">CRITICAL</font><br/><font size="14" color="#DC2626"><b>{sev.get("CRITICAL", 0)}</b></font>', st['center']),
-            Paragraph(f'<font size="6.8" color="#64748B">HIGH</font><br/><font size="14" color="#F97316"><b>{sev.get("HIGH", 0)}</b></font>', st['center']),
-            Paragraph(f'<font size="6.8" color="#64748B">MEDIUM</font><br/><font size="14" color="#D97706"><b>{sev.get("MEDIUM", 0)}</b></font>', st['center']),
-            Paragraph(f'<font size="6.8" color="#64748B">LOW</font><br/><font size="14" color="#0096C7"><b>{sev.get("LOW", 0)}</b></font>', st['center']),
-            Paragraph(f'<font size="6.8" color="#64748B">TOTAL</font><br/><font size="14" color="#0A1628"><b>{exec_sum.get("total_findings", 0)}</b></font>', st['center']),
+            [Paragraph('CRITICAL', st['sev_label']), Paragraph(f'<font color="#DC2626">{sev.get("CRITICAL", 0)}</font>', st['sev_value'])],
+            [Paragraph('HIGH', st['sev_label']), Paragraph(f'<font color="#F97316">{sev.get("HIGH", 0)}</font>', st['sev_value'])],
+            [Paragraph('MEDIUM', st['sev_label']), Paragraph(f'<font color="#D97706">{sev.get("MEDIUM", 0)}</font>', st['sev_value'])],
+            [Paragraph('LOW', st['sev_label']), Paragraph(f'<font color="#0096C7">{sev.get("LOW", 0)}</font>', st['sev_value'])],
+            [Paragraph('TOTAL', st['sev_label']), Paragraph(f'<font color="#0A1628">{exec_sum.get("total_findings", 0)}</font>', st['sev_value'])],
         ]],
         colWidths=[CONTENT_W / 5] * 5,
     )
