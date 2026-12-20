@@ -23,6 +23,8 @@ class TestLiveness(unittest.TestCase):
         img = np.full((240, 240, 3), 180, dtype=np.uint8)
         out = assessor.assess(img, {'bbox': [40, 40, 180, 180]}, capture_source='upload')
         self.assertEqual(out['status'], 'LIVENESS_NOT_VERIFIED')
+        self.assertTrue(out['advisory_only'])
+        self.assertFalse(out['validated_liveness'])
         self.assertIsNone(out['scores'])
 
     def test_missing_weights_for_camera_returns_unavailable(self):
@@ -39,6 +41,8 @@ class TestLiveness(unittest.TestCase):
         img = rng.integers(30, 220, size=(320, 320, 3), dtype=np.uint8)
         out = assessor.assess(img, {'bbox': [80, 80, 240, 240]}, capture_source='camera')
         self.assertIn(out['status'], {'LIVE_EVIDENCE', 'PRINT_ATTACK_SUSPECTED', 'SCREEN_REPLAY_SUSPECTED', 'LIVENESS_REVIEW'})
+        self.assertTrue(out['advisory_only'])
+        self.assertFalse(out['validated_liveness'])
         self.assertIsNotNone(out['scores'])
         self.assertAlmostEqual(sum(out['scores'].values()), 1.0, places=2)
 

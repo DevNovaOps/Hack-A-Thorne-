@@ -8,6 +8,9 @@ from .models import FaceVerification, OfficerReviewDecision
 class FaceVerificationSerializer(serializers.ModelSerializer):
     similarity_score = serializers.SerializerMethodField()
     selfie_preview_url = serializers.SerializerMethodField()
+    reviewed_by_id = serializers.SerializerMethodField()
+    reviewed_by_name = serializers.SerializerMethodField()
+    reviewed_by_email = serializers.SerializerMethodField()
 
     class Meta:
         model = FaceVerification
@@ -42,6 +45,9 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
             'manual_review_required',
             'officer_review_decision',
             'officer_review_notes',
+            'reviewed_by_id',
+            'reviewed_by_name',
+            'reviewed_by_email',
             'reviewed_at',
             'selfie_preview_url',
             'created_at',
@@ -56,6 +62,15 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
         if not obj.selfie_storage_path:
             return None
         return f'/api/face-verification/{obj.id}/selfie/'
+
+    def get_reviewed_by_id(self, obj: FaceVerification):
+        return str(obj.reviewed_by_id) if obj.reviewed_by_id else None
+
+    def get_reviewed_by_name(self, obj: FaceVerification):
+        return obj.reviewed_by.full_name if obj.reviewed_by_id and obj.reviewed_by else None
+
+    def get_reviewed_by_email(self, obj: FaceVerification):
+        return obj.reviewed_by.email if obj.reviewed_by_id and obj.reviewed_by else None
 
 
 class FaceVerificationReviewSerializer(serializers.Serializer):

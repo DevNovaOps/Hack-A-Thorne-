@@ -67,6 +67,32 @@ class TestFacePipeline(unittest.TestCase):
         self.assertNotIn('selfie_embedding', out)
         self.assertNotIn('embedding_vector', out)
 
+    def test_portrait_hint_crop_maps_bbox_back_to_full_document_coordinates(self):
+        pipe = FaceVerificationPipeline()
+        # Landscape document (800x400) with portrait on left side
+        doc_bytes = _png_bytes(np.full((400, 800, 3), 210, dtype=np.uint8))
+        selfie_bytes = _png_bytes(np.full((300, 300, 3), 180, dtype=np.uint8))
+        hint = {'nx1': 0.10, 'ny1': 0.20, 'nx2': 0.30, 'ny2': 0.70}
+        # Hint padded by 25%: x=[40..280] (w=240), y=[30..330] (h=300)
+        local_face = {
+            'bbox': [40, 50, 140, 180],
+            'normalized_bbox': {'nx1': 40 / 240, 'ny1': 50 / 300, 'nx2': 140 / 240, 'ny2': 180 / 300, 'image_width': 240, 'image_height': 300},
+            'landmarks': [[70, 90], [110, 90], [90, 120], [75, 150], [105, 150]],
+            'detection_score': 0.96,
+            'area': 13000,
+        }
+        v_same = np.ones(128, dtype=np.float32) / np.sqrt(128.0)
+        with patch.object(pipe.detector, 'detect', side_effect=[[local_face], [local_face]]), patch.object(
+            pipe.embedder, 'extract_embedding', side_effect=[(np.zeros((112, 112, 3), dtype=np.uint8), v_same), (np.zeros((112, 112, 3), dtype=np.uint8), v_same)]
+        ), patch('ai.face_verification.pipeline.assess_face_quality', return_value={'usable': True, 'overall_status': 'GOOD', 'issues': [], 'metrics': {}}):
+            out = pipe.verify_bytes(doc_bytes, selfie_bytes, portrait_box_hint=hint, capture_source='upload')
+        mapped = out['document_face']
+        self.assertEqual(mapped['bbox'], [80, 80, 180, 210])
+        self.assertAlmostEqual(mapped['normalized_bbox']['nx1'], 80 / 800, places=3)
+        self.assertAlmostEqual(mapped['normalized_bbox']['ny1'], 80 / 400, places=3)
+        self.assertEqual(mapped['normalized_bbox']['image_width'], 800)
+        self.assertEqual(mapped['normalized_bbox']['image_height'], 400)
+
 
 if __name__ == '__main__':
     unittest.main()

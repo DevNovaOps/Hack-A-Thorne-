@@ -444,10 +444,10 @@ export default function FaceVerification() {
             {/* Document Portrait */}
             <div className="vs-face__portrait-box">
               <span className="vs-face__label">Document Source (P{sourcePage})</span>
-              <div className="vs-face__frame">
+              <div className="vs-face__frame is-fit">
                 {docPreviewUrl ? (
-                  <>
-                    <img src={docPreviewUrl} alt={`Document page ${sourcePage} portrait`} className="vs-face__img" />
+                  <div className="vs-face__img-wrap">
+                    <img src={docPreviewUrl} alt={`Document page ${sourcePage} portrait`} className="vs-face__img-fit" />
                     {docFaceBox && (
                       <div
                         className="vs-face__bbox"
@@ -459,7 +459,7 @@ export default function FaceVerification() {
                         }}
                       />
                     )}
-                  </>
+                  </div>
                 ) : (
                   <div className="vs-face__placeholder">{docPreviewError || 'Loading preview...'}</div>
                 )}
@@ -480,12 +480,12 @@ export default function FaceVerification() {
               <span className="vs-face__label">
                 {captureSource === 'camera' ? 'Live Camera Capture' : 'Submitted Selfie'}
               </span>
-              <div className="vs-face__frame">
+              <div className="vs-face__frame is-fit">
                 {cameraActive ? (
-                  <video ref={videoRef} playsInline muted className="vs-face__img" />
+                  <video ref={videoRef} playsInline muted className="vs-face__img-fit" />
                 ) : displayedSelfieUrl ? (
-                  <>
-                    <img src={displayedSelfieUrl} alt="Submitted selfie preview" className="vs-face__img" />
+                  <div className="vs-face__img-wrap">
+                    <img src={displayedSelfieUrl} alt="Submitted selfie preview" className="vs-face__img-fit" />
                     {selfieFaceBox && (
                       <div
                         className="vs-face__bbox"
@@ -500,7 +500,7 @@ export default function FaceVerification() {
                     <span className={`vs-face__live-pill ${captureSource === 'camera' ? 'is-cam' : 'is-upload'}`}>
                       {captureSource === 'camera' ? 'CAM' : 'UPLOAD'}
                     </span>
-                  </>
+                  </div>
                 ) : (
                   <div className="vs-face__placeholder">No selfie captured yet</div>
                 )}
@@ -604,7 +604,10 @@ export default function FaceVerification() {
                   <li>
                     <Eye size={14} aria-hidden="true" />
                     <span>Liveness / Anti-Spoofing</span>
-                    <strong>{verification.liveness_status}</strong>
+                    <strong>
+                      {verification.liveness_status}
+                      {verification.liveness_details?.advisory_only ? ' (advisory)' : ''}
+                    </strong>
                   </li>
                   <li>
                     <CheckCircle2 size={14} aria-hidden="true" />
@@ -652,6 +655,12 @@ export default function FaceVerification() {
               {/* Explicit Human Officer Review */}
               <div className="vs-face__review-box">
                 <h3>Officer Review ({verification.officer_review_decision})</h3>
+                {verification.reviewed_by_name && (
+                  <span className="vs-face__caption">
+                    Last reviewed by <strong>{verification.reviewed_by_name}</strong> ({verification.reviewed_by_email})
+                    {verification.reviewed_at ? ` at ${new Date(verification.reviewed_at).toLocaleString()}` : ''}
+                  </span>
+                )}
                 <textarea
                   rows={2}
                   className="vs-face__notes"

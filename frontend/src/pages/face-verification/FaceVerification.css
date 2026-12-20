@@ -254,6 +254,27 @@
   background: transparent;
 }
 
+.vs-face__frame.is-fit {
+  aspect-ratio: auto;
+  min-height: 150px;
+  max-width: 260px;
+  display: grid;
+  place-items: center;
+}
+
+.vs-face__img-wrap {
+  position: relative;
+  display: inline-block;
+  width: 100%;
+  line-height: 0;
+}
+
+.vs-face__img-fit {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .vs-face__live-pill.is-upload {
   background: #d97706;
 }

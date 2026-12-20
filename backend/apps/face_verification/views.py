@@ -36,7 +36,7 @@ def _get_owned_screening(screening_id, user) -> Screening:
 
 def _get_owned_verification(verification_id, user) -> FaceVerification:
     try:
-        verification = FaceVerification.objects.select_related('screening', 'document').get(pk=verification_id)
+        verification = FaceVerification.objects.select_related('screening', 'document', 'reviewed_by').get(pk=verification_id)
     except (FaceVerification.DoesNotExist, ValueError) as exc:
         raise NotFound('Face verification record not found.') from exc
     if verification.user_id != user.id:
@@ -130,7 +130,7 @@ class ScreeningFaceResultsView(APIView):
 
     def get(self, request, screening_id):
         screening = _get_owned_screening(screening_id, request.user)
-        qs = FaceVerification.objects.filter(screening=screening).order_by('-created_at')
+        qs = FaceVerification.objects.filter(screening=screening).select_related('reviewed_by').order_by('-created_at')
         latest = qs.first()
         return success_response(
             data={
@@ -176,10 +176,20 @@ class FaceVerificationReviewView(APIView):
         serializer = FaceVerificationReviewSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        # Officer review NEVER mutates original model output (verification_status, similarity_score, etc.)
         verification.officer_review_decision = serializer.validated_data['decision']
         verification.officer_review_notes = serializer.validated_data.get('notes', '')
+        verification.reviewed_by = request.user
         verification.reviewed_at = timezone.now()
-        verification.save(update_fields=['officer_review_decision', 'officer_review_notes', 'reviewed_at', 'updated_at'])
+        verification.save(
+            update_fields=[
+                'officer_review_decision',
+                'officer_review_notes',
+                'reviewed_by',
+                'reviewed_at',
+                'updated_at',
+            ]
+        )
 
         record_audit_event(
             AuditEventType.FACE_VERIFICATION_REVIEWED,

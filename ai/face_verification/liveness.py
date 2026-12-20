@@ -110,6 +110,8 @@ class MiniFASNetLivenessAssessor:
         if src != 'camera':
             return {
                 'status': 'LIVENESS_NOT_VERIFIED',
+                'advisory_only': True,
+                'validated_liveness': False,
                 'model_name': MINIFASNET_MODEL_NAME,
                 'model_version': MINIFASNET_MODEL_VERSION,
                 'license': MINIFASNET_LICENSE,
@@ -124,6 +126,8 @@ class MiniFASNetLivenessAssessor:
         if face_info is None:
             return {
                 'status': 'INSUFFICIENT_EVIDENCE',
+                'advisory_only': True,
+                'validated_liveness': False,
                 'model_name': MINIFASNET_MODEL_NAME,
                 'model_version': MINIFASNET_MODEL_VERSION,
                 'license': MINIFASNET_LICENSE,
@@ -135,6 +139,8 @@ class MiniFASNetLivenessAssessor:
         if not self.is_available():
             return {
                 'status': 'LIVENESS_UNAVAILABLE',
+                'advisory_only': True,
+                'validated_liveness': False,
                 'model_name': MINIFASNET_MODEL_NAME,
                 'model_version': MINIFASNET_MODEL_VERSION,
                 'license': MINIFASNET_LICENSE,
@@ -183,6 +189,8 @@ class MiniFASNetLivenessAssessor:
 
         return {
             'status': status,
+            'advisory_only': True,
+            'validated_liveness': False,
             'model_name': MINIFASNET_MODEL_NAME,
             'model_version': MINIFASNET_MODEL_VERSION,
             'license': MINIFASNET_LICENSE,

@@ -164,15 +164,26 @@ class FaceVerificationAPITests(APITestCase):
         for closer in list(getattr(sf_res, '_resource_closers', [])):
             closer()
 
-        # Officer review recording
-        rev_res = self.client.post(
-            f'/api/face-verification/{vid}/review/',
-            {'decision': 'ESCALATED', 'notes': 'Secondary inspection requested.'},
-            format='json',
-        )
-        self.assertEqual(rev_res.status_code, status.HTTP_200_OK)
-        self.assertEqual(rev_res.data['data']['verification']['officer_review_decision'], 'ESCALATED')
-        self.assertTrue(AuditLog.objects.filter(event_type=AuditEventType.FACE_VERIFICATION_REVIEWED, entity_id=vid).exists())
+        # Officer review recording: test all 3 decisions (APPROVED, ESCALATED, REJECTED),
+        # confirm officer identity/timestamp persist, and original INCONCLUSIVE model output NEVER mutates to MATCH
+        for dec in ('APPROVED', 'ESCALATED', 'REJECTED'):
+            rev_res = self.client.post(
+                f'/api/face-verification/{vid}/review/',
+                {'decision': dec, 'notes': f'Officer decision: {dec}.'},
+                format='json',
+            )
+            self.assertEqual(rev_res.status_code, status.HTTP_200_OK)
+            rver = rev_res.data['data']['verification']
+            self.assertEqual(rver['officer_review_decision'], dec)
+            self.assertEqual(rver['officer_review_notes'], f'Officer decision: {dec}.')
+            self.assertEqual(rver['reviewed_by_id'], str(self.user_a.id))
+            self.assertEqual(rver['reviewed_by_email'], self.user_a.email)
+            self.assertEqual(rver['reviewed_by_name'], self.user_a.full_name)
+            self.assertIsNotNone(rver['reviewed_at'])
+            # Original model output MUST stay preserved & never auto-promote INCONCLUSIVE to MATCH
+            self.assertEqual(rver['verification_status'], FaceVerificationStatus.INCONCLUSIVE)
+            self.assertAlmostEqual(rver['similarity_score'], 0.62341, places=5)
+        self.assertEqual(AuditLog.objects.filter(event_type=AuditEventType.FACE_VERIFICATION_REVIEWED, entity_id=vid).count(), 3)
 
         # Screening results & detail endpoints
         with patch('ai.face_verification.get_face_pipeline', return_value=fake_pipe):
