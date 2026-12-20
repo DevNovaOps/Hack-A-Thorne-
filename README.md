@@ -66,6 +66,15 @@ D:\HackAThrone\
 - **Private Evidence Streaming**: Authenticated, ownership-enforced streaming (`/api/forensics/analyses/{id}/evidence/{key}/`) with `nosniff` and `private, no-store` headers; original uploaded files are never overwritten.
 - **Evidence-Based Statuses**: `NO_ANOMALY_DETECTED`, `POTENTIAL_ANOMALY`, `NEEDS_REVIEW`, `ANALYSIS_FAILED`, `NOT_APPLICABLE` — no random or artificial fraud probability scores.
 
+### Phase 5 — AI-Powered Face Verification
+- **Independent Biometric Engine (`ai/face_verification/`)**:
+  - **OpenCV Zoo YuNet (`2023mar`, MIT)** face detection + 5-point landmarks (`bbox` + multi-face rejection).
+  - **OpenCV Zoo SFace (`2021dec`, Apache 2.0)** landmark alignment + in-memory 128-D deep embeddings + raw cosine similarity (`NOT` a percentage probability of identity).
+  - **Silent-Face `MiniFASNetV2` (`2.7_80x80`, Apache 2.0)** passive presentation-attack detection (runs only for live camera captures; static uploads strictly return `LIVENESS_NOT_VERIFIED`).
+  - Uncalibrated threshold guardrail defaults to `INCONCLUSIVE` until evaluated on an authorized ID-to-selfie corpus.
+- **Backend (`apps/face_verification/`)**: Explicit biometric consent check, ownership-enforced APIs, zero raw embeddings persisted or logged, short-lived private selfie storage with `purge_expired_selfies()` retention cleanup (`FACE_SELFIE_RETENTION_HOURS=24`), and explicit human officer review endpoint.
+- **Frontend (`FaceVerification.jsx`)**: Real consent gate, camera permission + frame capture (`getUserMedia`), upload fallback, PDF page portrait preview with bounding box, real processing stages, honest uncalibrated cosine similarity readout, and officer review controls.
+
 ---
 
 ## Quick Start (Windows PowerShell)
