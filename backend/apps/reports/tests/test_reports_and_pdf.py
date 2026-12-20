@@ -282,3 +282,79 @@ class ScreeningReportsAndPDFTests(APITestCase):
         with pymupdf.open(stream=pdf_res.content, filetype='pdf') as pdf_doc:
             cover_text = pdf_doc[0].get_text()
             self.assertIn('OUTDATED / STALE REPORT NOTICE', cover_text)
+
+    def test_audit_stale_recalculation_historical_preservation_and_status_separation(self):
+        """Covers audit items 1–12: old vs recalculated version, legacy trigger notice, status separation,
+        historical preservation, LOW+mandatory forensic review, and strict PDF/JSON parity."""
+        ocr, fa, fv, old_risk = self._populate_full_case()
+        # Simulate the exact legacy v1.0 DB row observed on SCR-20261220-24CBA7
+        old_risk.scoring_version = 'verishield-risk-v1.0-provisional'
+        old_risk.evidence_coverage = Decimal('100.00')
+        old_risk.assessment_status = 'COMPLETE'
+        old_risk.risk_index = Decimal('9.80')
+        old_risk.risk_classification = 'LOW'
+        old_risk.recommendation = 'FORENSIC REVIEW REQUIRED'
+        old_risk.evidence_summary = {}  # legacy v1.0 had no persisted triggers
+        old_risk.save()
+
+        # Generate historical PDF v1 tied to legacy v1.0 assessment
+        hist_pdf_res = self.client.get(f'/api/reports/screenings/{self.screening.id}/pdf/')
+        self.assertEqual(hist_pdf_res.status_code, status.HTTP_200_OK)
+        rec_v1 = ScreeningReportRecord.objects.get(screening=self.screening, version=1)
+        self.assertEqual(rec_v1.scoring_version, 'verishield-risk-v1.0-provisional')
+        self.assertEqual(float(rec_v1.evidence_coverage), 100.0)
+
+        # Verify legacy report NEVER shows "None" trigger contradiction & separates statuses
+        stale_json = self.client.get(f'/api/reports/screenings/{self.screening.id}/').data['data']['report']
+        self.assertEqual(stale_json['metadata']['risk_calculation_status'], 'STALE_OUTDATED_METHODOLOGY')
+        self.assertEqual(stale_json['metadata']['report_generation_status'], 'GENERATED')
+        self.assertTrue(any('legacy assessment' in t.lower() for t in stale_json['executive_summary']['mandatory_review_triggers']))
+
+        # Remove copy-move HIGH finding so only uncalibrated TruFor POTENTIAL_ANOMALY remains
+        fa.findings.all().delete()
+        # Recalculate under current v1.1 methodology
+        new_risk = calculate_risk_assessment(screening=self.screening, user=self.user_a)
+        self.assertEqual(new_risk.version, 2)
+        self.assertEqual(new_risk.scoring_version, 'verishield-risk-v1.1-provisional')
+        self.assertEqual(new_risk.assessment_status, 'PARTIAL_ASSESSMENT')
+        self.assertAlmostEqual(float(new_risk.evidence_coverage), 94.0, places=2)
+        self.assertEqual(new_risk.recommendation, 'FORENSIC REVIEW REQUIRED')
+        # Confirm TruFor is MEDIUM (+24), NOT HIGH (+28)
+        tf = new_risk.findings.filter(source_module='FORENSICS').first()
+        self.assertIsNotNone(tf)
+        self.assertEqual(tf.severity, 'MEDIUM')
+        self.assertAlmostEqual(float(tf.risk_contribution), 24.0, places=2)
+        # Confirm trigger contains rule ID, source module, reference, and LOW override rationale
+        trigs = new_risk.evidence_summary.get('recommendation_triggers', [])
+        self.assertTrue(any('RULE_MANDATORY_FORENSIC_REVIEW' in t and 'FORENSICS' in t and 'AIForensicAnalysis' in t for t in trigs))
+
+        # Generate new PDF v2 tied to recalculated v1.1 assessment (never mixed with v1!)
+        fresh_json = self.client.get(f'/api/reports/screenings/{self.screening.id}/').data['data']['report']
+        fresh_pdf_res = self.client.get(f'/api/reports/screenings/{self.screening.id}/pdf/')
+        self.assertEqual(fresh_pdf_res.status_code, status.HTTP_200_OK)
+        self.assertIn(f'_v2.pdf', fresh_pdf_res['Content-Disposition'])
+        self.assertEqual(fresh_json['metadata']['risk_calculation_status'], 'CALCULATED')
+        self.assertEqual(fresh_json['metadata']['screening_assessment_status'], 'PARTIAL_ASSESSMENT')
+        self.assertEqual(fresh_json['metadata']['report_generation_status'], 'GENERATED')
+        self.assertEqual(fresh_json['metadata']['officer_decision_status'], 'APPROVED')
+        self.assertFalse(fresh_json['metadata']['is_stale'])
+
+        with pymupdf.open(stream=fresh_pdf_res.content, filetype='pdf') as pdf_doc:
+            full_text = '\n'.join(p.get_text() for p in pdf_doc)
+        self.assertIn('verishield-risk-v1.1-provisional', full_text)
+        self.assertIn('94.0%', full_text)
+        self.assertIn('FORENSIC REVIEW REQUIRED', full_text)
+        self.assertIn('RULE_MANDATORY_FORENSIC_REVIEW', full_text)
+        self.assertIn('PARTIAL ASSESSMENT', full_text)
+        self.assertIn('GENERATED', full_text)
+        self.assertNotIn('verishield-risk-v1.0-provisional', full_text)
+        self.assertNotIn('+28.0', full_text)
+
+        # Verify historical report v1 STILL preserves its original v1.0 snapshot untouched!
+        redl_res = self.client.get(f'/api/reports/{rec_v1.id}/download/')
+        self.assertEqual(redl_res.status_code, status.HTTP_200_OK)
+        with pymupdf.open(stream=redl_res.content, filetype='pdf') as old_pdf:
+            old_text = '\n'.join(p.get_text() for p in old_pdf)
+        self.assertIn('verishield-risk-v1.0-provisional', old_text)
+        self.assertIn('100.0%', old_text)
+        self.assertIn('OUTDATED / STALE REPORT NOTICE', old_text)

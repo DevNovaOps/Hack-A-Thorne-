@@ -26,7 +26,7 @@ def generate_recommendation_and_explanation(
                 'Composite risk index cannot be computed because no eligible screening modules '
                 'have usable evidence. Missing modules are never assigned a score of zero.'
             ),
-            ['Zero eligible screening modules with usable evidence.'],
+            ['RULE_INSUFFICIENT_EVIDENCE: Zero eligible screening modules with usable evidence.'],
         )
 
     forensic_triggers = [
@@ -61,9 +61,14 @@ def generate_recommendation_and_explanation(
             'case for secondary human inspection and corroborating identity checks.'
         )
         if risk_classification == 'CRITICAL':
-            triggers.append(f'Composite risk index {risk_index:.2f}/100 falls in CRITICAL band (70–100).')
+            triggers.append(
+                f'RULE_CRITICAL_BAND: Composite risk index {risk_index:.2f}/100 falls in CRITICAL band (70–100).'
+            )
         for f in (forensic_triggers + high_bio + high_val_or_ocr)[:5]:
-            triggers.append(f"{f['source_module']}: {f['title']} ({f['severity']})")
+            ref = f.get('evidence_reference') or f.get('dedup_key') or 'n/a'
+            triggers.append(
+                f"RULE_CROSS_MODULE_ESCALATION | {f['source_module']}: {f['title']} ({f['severity']}) [Ref: {ref}]"
+            )
     elif forensic_triggers:
         rec = 'FORENSIC REVIEW REQUIRED'
         rec_expl = (
@@ -76,19 +81,27 @@ def generate_recommendation_and_explanation(
                 'evidence overlays and physical-damage context alongside the original document.'
             )
         )
-        triggers = [
-            f"FORENSICS: {f['title']} ({f['severity']}"
-            + (', uncalibrated AI localization' if (f.get('metadata') or {}).get('calibrated') is False else '')
-            + ')'
-            for f in forensic_triggers[:5]
-        ]
+        for f in forensic_triggers[:5]:
+            ref = f.get('evidence_reference') or f.get('dedup_key') or 'n/a'
+            cal_note = ', uncalibrated AI localization' if (f.get('metadata') or {}).get('calibrated') is False else ''
+            override_note = (
+                f' — mandatory despite {risk_classification} ({risk_index:.2f}/100) numerical risk score.'
+                if risk_classification == 'LOW'
+                else '.'
+            )
+            triggers.append(
+                f"RULE_MANDATORY_FORENSIC_REVIEW | {f['source_module']}: {f['title']} "
+                f"({f['severity']}{cal_note}) [Ref: {ref}]{override_note}"
+            )
     elif high_bio:
         rec = 'BIOMETRIC REVIEW REQUIRED'
         rec_expl = (
             'Biometric comparison raised a mismatch or passive anti-spoofing warning. Conduct '
             'in-person or supervised camera verification.'
         )
-        triggers = [f"BIOMETRICS: {f['title']} ({f['severity']})" for f in high_bio[:5]]
+        for f in high_bio[:5]:
+            ref = f.get('evidence_reference') or f.get('dedup_key') or 'n/a'
+            triggers.append(f"RULE_BIOMETRIC_ALERT | BIOMETRICS: {f['title']} ({f['severity']}) [Ref: {ref}]")
     elif high_val_or_ocr or risk_classification == 'HIGH':
         rec = 'ADDITIONAL DOCUMENT REVIEW'
         rec_expl = (
@@ -96,18 +109,20 @@ def generate_recommendation_and_explanation(
             'Verify original fields, dates, and MRZ text manually.'
         )
         if risk_classification == 'HIGH':
-            triggers.append(f'Composite risk index {risk_index:.2f}/100 falls in HIGH band (40–69).')
+            triggers.append(f'RULE_HIGH_BAND: Composite risk index {risk_index:.2f}/100 falls in HIGH band (40–69).')
         for f in high_val_or_ocr[:5]:
-            triggers.append(f"{f['source_module']}: {f['title']} ({f['severity']})")
+            ref = f.get('evidence_reference') or f.get('dedup_key') or 'n/a'
+            triggers.append(f"RULE_DOCUMENT_ALERT | {f['source_module']}: {f['title']} ({f['severity']}) [Ref: {ref}]")
     elif risk_classification == 'MODERATE':
         rec = 'ADDITIONAL DOCUMENT REVIEW'
         rec_expl = (
             'Available evidence shows moderate risk indicators. Review contributing findings '
             'and complete any remaining checks before issuing an administrative decision.'
         )
-        triggers.append(f'Composite risk index {risk_index:.2f}/100 falls in MODERATE band (20–39).')
+        triggers.append(f'RULE_MODERATE_BAND: Composite risk index {risk_index:.2f}/100 falls in MODERATE band (20–39).')
         for f in findings[:4]:
-            triggers.append(f"{f['source_module']}: {f['title']} ({f['severity']})")
+            ref = f.get('evidence_reference') or f.get('dedup_key') or 'n/a'
+            triggers.append(f"{f['source_module']}: {f['title']} ({f['severity']}) [Ref: {ref}]")
     elif assessment_status == 'PARTIAL_ASSESSMENT' or bio_incomplete:
         rec = 'BIOMETRIC REVIEW REQUIRED' if bio_incomplete else 'ADDITIONAL DOCUMENT REVIEW'
         rec_expl = (
@@ -116,11 +131,11 @@ def generate_recommendation_and_explanation(
         )
         for c in components:
             if not c['eligible']:
-                triggers.append(f"{c['label']}: {c['evidence_status']}")
+                triggers.append(f"RULE_INCOMPLETE_EVIDENCE | {c['label']}: {c['evidence_status']}")
             elif c.get('coverage_state') == 'partial':
                 why_list = c.get('why_partial') or []
                 detail = '; '.join(why_list) if why_list else 'partially evaluated'
-                triggers.append(f"{c['label']}: {detail}")
+                triggers.append(f"RULE_PARTIAL_EVIDENCE | {c['label']}: {detail}")
     else:
         rec = 'STANDARD REVIEW'
         rec_expl = (

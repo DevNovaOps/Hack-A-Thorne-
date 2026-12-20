@@ -461,6 +461,7 @@ def build_screening_report(
     latest_source_ts = max((t for t in source_timestamps if t is not None), default=None)
 
     stale_reasons: list[str] = []
+    module_updated_after_risk = False
     if risk is not None and risk_is_outdated:
         stale_reasons.append(
             f'Risk assessment uses previous scoring methodology ({risk.scoring_version}); '
@@ -469,12 +470,35 @@ def build_screening_report(
     if risk is not None and latest_source_ts is not None:
         module_timestamps = [t for t in source_timestamps[:-1] if t is not None]
         if module_timestamps and max(module_timestamps) > risk.created_at:
+            module_updated_after_risk = True
             stale_reasons.append(
                 'One or more screening modules were updated after the latest risk assessment. '
                 'Recalculate risk assessment before issuing a final report.'
             )
     if not is_latest_assessment:
         stale_reasons.append('This view reflects a historical risk assessment version, not the latest version.')
+
+    # Honest trigger handling for legacy v1.0 rows (never contradict FORENSIC REVIEW REQUIRED with "None")
+    raw_triggers = list(evidence_summary.get('recommendation_triggers') or [])
+    if risk is not None and not raw_triggers and risk.recommendation and risk.recommendation != 'STANDARD REVIEW':
+        raw_triggers = [
+            f"Legacy assessment ({risk.scoring_version}) predates persisted trigger logging; "
+            f"recommendation '{risk.recommendation}' must be verified by recalculating under {SCORING_VERSION}."
+        ]
+
+    # Distinct status dimensions — a successfully generated PDF NEVER implies all checks completed!
+    report_generation_status = 'GENERATED'
+    screening_assessment_status = overall_status
+    if risk is None:
+        risk_calculation_status = 'NOT_CALCULATED'
+    elif risk_is_outdated:
+        risk_calculation_status = 'STALE_OUTDATED_METHODOLOGY'
+    elif module_updated_after_risk:
+        risk_calculation_status = 'STALE_EVIDENCE_UPDATED'
+    elif risk.assessment_status == 'INSUFFICIENT_EVIDENCE':
+        risk_calculation_status = 'INSUFFICIENT_EVIDENCE'
+    else:
+        risk_calculation_status = 'CALCULATED'
 
     risk_section = (
         {
@@ -496,7 +520,7 @@ def build_screening_report(
             'explanation': risk.explanation,
             'recommendation': risk.recommendation,
             'recommendation_explanation': risk.recommendation_explanation,
-            'recommendation_triggers': evidence_summary.get('recommendation_triggers', []),
+            'recommendation_triggers': raw_triggers,
             'formula': evidence_summary.get('formula', ''),
             'coverage_definition': evidence_summary.get('coverage_definition', ''),
             'weighting_limitation': evidence_summary.get('weighting_limitation', WEIGHTING_LIMITATION),
@@ -593,7 +617,12 @@ def build_screening_report(
             'screening_id': str(screening.id),
             'document_id': str(doc.id),
             'document_type': effective_doc_type,
-            'overall_status': overall_status,
+            'overall_status': screening_assessment_status,
+            'report_generation_status': report_generation_status,
+            'screening_assessment_status': screening_assessment_status,
+            'evidence_coverage': risk_section['evidence_coverage'],
+            'risk_calculation_status': risk_calculation_status,
+            'officer_decision_status': final_decision['decision'],
             'is_latest_assessment': is_latest_assessment,
             'is_stale': bool(stale_reasons),
             'stale_reasons': stale_reasons,

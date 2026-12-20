@@ -495,7 +495,7 @@ def _styles():
     base = getSampleStyleSheet()
     return {
         'h_section': ParagraphStyle('HSection', parent=base['Heading2'], fontName='Helvetica-Bold', fontSize=11.2, textColor=NAVY, spaceBefore=8, spaceAfter=4, leading=14),
-        'sub': ParagraphStyle('Sub', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=8.2, textColor=CYAN, spaceBefore=4, spaceAfter=2, leading=11),
+        'sub': ParagraphStyle('Sub', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=8.2, textColor=CYAN, spaceBefore=4, spaceAfter=2, leading=11, keepWithNext=True),
         'body': ParagraphStyle('Body', parent=base['Normal'], fontName='Helvetica', fontSize=8.1, textColor=TEXT, leading=11.2),
         'small': ParagraphStyle('Small', parent=base['Normal'], fontName='Helvetica', fontSize=7.2, textColor=MUTED, leading=9.8),
         'th': ParagraphStyle('TH', parent=base['Normal'], fontName='Helvetica-Bold', fontSize=7.2, textColor=WHITE, leading=9.4),
@@ -658,7 +658,7 @@ def generate_screening_report_pdf(
             ]),
         ))
 
-    story.append(Spacer(1, 9 * mm))
+    story.append(Spacer(1, 5.5 * mm))
 
     content_hash = str(meta.get('content_sha256') or '')
     cover_meta_rows = [
@@ -666,7 +666,10 @@ def generate_screening_report_pdf(
         [Paragraph('<b>Case Number</b>', st['td_bold']), Paragraph(_esc(meta.get('case_number')), st['td'])],
         [Paragraph('<b>Screening ID</b>', st['td_bold']), Paragraph(_esc(meta.get('screening_id')), st['td'])],
         [Paragraph('<b>Document Type</b>', st['td_bold']), Paragraph(_esc(meta.get('document_type')), st['td'])],
-        [Paragraph('<b>Overall Status</b>', st['td_bold']), Paragraph(_esc(str(meta.get('overall_status', '')).replace('_', ' ')), st['td'])],
+        [Paragraph('<b>Report Generation Status</b>', st['td_bold']), Paragraph(_esc(str(meta.get('report_generation_status') or 'GENERATED').replace('_', ' ')), st['td'])],
+        [Paragraph('<b>Screening Assessment Status</b>', st['td_bold']), Paragraph(_esc(str(meta.get('screening_assessment_status') or meta.get('overall_status', '')).replace('_', ' ')), st['td'])],
+        [Paragraph('<b>Risk Calculation Status</b>', st['td_bold']), Paragraph(_esc(str(meta.get('risk_calculation_status') or '—').replace('_', ' ')), st['td'])],
+        [Paragraph('<b>Officer Decision Status</b>', st['td_bold']), Paragraph(_esc(str(meta.get('officer_decision_status') or decision.get('decision', 'PENDING')).replace('_', ' ')), st['td'])],
         [Paragraph('<b>Report Version &amp; File</b>', st['td_bold']), Paragraph(f"v{meta.get('report_version', 1)}  ({_esc(meta.get('pdf_filename') or 'screening_report.pdf')})", st['td'])],
         [Paragraph('<b>Scoring Version</b>', st['td_bold']), Paragraph(_esc(meta.get('scoring_version') or meta.get('current_scoring_version') or '—'), st['td'])],
         [Paragraph('<b>Generated At</b>', st['td_bold']), Paragraph(_esc(str(meta.get('generated_at', '')).replace('T', ' ')[:19] + ' UTC'), st['td'])],
@@ -679,8 +682,8 @@ def generate_screening_report_pdf(
         ('GRID', (0, 0), (-1, -1), 0.4, BORDER),
         ('LEFTPADDING', (0, 0), (-1, -1), 8),
         ('RIGHTPADDING', (0, 0), (-1, -1), 8),
-        ('TOPPADDING', (0, 0), (-1, -1), 5.2),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), 5.2),
+        ('TOPPADDING', (0, 0), (-1, -1), 3.8),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3.8),
     ]))
     story.append(meta_tbl)
 

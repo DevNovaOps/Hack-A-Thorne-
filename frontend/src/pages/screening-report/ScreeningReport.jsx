@@ -259,12 +259,16 @@ export default function ScreeningReport() {
                   Report ID: <strong>{meta.report_id}</strong> · v{meta.report_version} · {meta.confidentiality}
                 </small>
               </div>
-              <span className={`vs-rep__pill is-${toneForStatus(meta.overall_status)}`}>
-                <StatusIcon tone={toneForStatus(meta.overall_status)} />
-                <span>{String(meta.overall_status || '').replaceAll('_', ' ')}</span>
+              <span className={`vs-rep__pill is-${toneForStatus(meta.screening_assessment_status || meta.overall_status)}`}>
+                <StatusIcon tone={toneForStatus(meta.screening_assessment_status || meta.overall_status)} />
+                <span>{String(meta.screening_assessment_status || meta.overall_status || '').replaceAll('_', ' ')}</span>
               </span>
             </div>
             <div className="vs-rep__meta-grid">
+              <div><span>Report Status</span><strong>{String(meta.report_generation_status || 'GENERATED').replaceAll('_', ' ')}</strong></div>
+              <div><span>Assessment Status</span><strong>{String(meta.screening_assessment_status || meta.overall_status || '').replaceAll('_', ' ')}</strong></div>
+              <div><span>Risk Calculation</span><strong>{String(meta.risk_calculation_status || '—').replaceAll('_', ' ')}</strong></div>
+              <div><span>Officer Decision</span><strong>{String(meta.officer_decision_status || decision.decision || 'PENDING').replaceAll('_', ' ')}</strong></div>
               <div><span>Screening ID</span><strong>{meta.screening_id}</strong></div>
               <div><span>Document Type</span><strong>{meta.document_type}</strong></div>
               <div>
