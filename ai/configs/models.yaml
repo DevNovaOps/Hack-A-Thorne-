@@ -1,0 +1,39 @@
+# Active default model registry configuration for VeriShield AI engine.
+# Checkpoints are NEVER committed to Git and NEVER auto-downloaded during inference.
+
+engine:
+  default_model: trufor
+  device: auto
+  max_image_dim: 1600
+  anomaly_score_threshold: 0.50
+  region_prob_threshold: 0.50
+  region_min_area_ratio: 0.002
+  max_regions: 10
+  cpu_fallback_on_oom: true
+
+models:
+  trufor:
+    name: trufor
+    display_name: TruFor (Noiseprint++ & RGB CMX Fusion)
+    version: "1.0-cvpr2023"
+    enabled: true
+    weights_relpath: models/trufor/weights/trufor.pth.tar
+    config_relpath: models/trufor/src/trufor.yaml
+    archive_url: https://www.grip.unina.it/download/prog/TruFor/TruFor_weights.zip
+    archive_md5: 7bee48f3476c75616c3c5721ab256ff8
+    license: "GRIP-UNINA Custom License (informational, academic, and nonprofit use only; commercial use prohibited)"
+    commercial_use_allowed: false
+    citation: "Guillaro et al., TruFor: Leveraging All-Round Clues for Trustworthy Image Forgery Detection and Localization, CVPR 2023."
+    supported_formats: ["JPEG", "PNG", "PDF_RENDERED_PAGE"]
+
+  catnet:
+    name: catnet
+    display_name: CAT-Net v2 (JPEG Compression Artifact Tracing)
+    version: "2.0-ijcv2022"
+    enabled: false
+    weights_relpath: models/catnet/weights/CAT_full_v2.pth.tar
+    license: "Code: Apache-2.0; Weights & datasets: CC-BY 4.0 (attribution required; third-party image copyrights apply)"
+    commercial_use_allowed: true
+    citation: "Kwon et al., Learning JPEG Compression Artifacts for Image Manipulation Detection and Localization, IJCV 2022."
+    supported_formats: ["JPEG"]
+    blocker: "Upstream CAT-Net pins Python 3.6, torch==1.1.0, torchvision==0.3.0, torch_dct, and native C extension jpegio (libjpeg), which cannot build cleanly on Windows Python 3.11 without a separate legacy Linux/Conda container."

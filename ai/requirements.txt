@@ -1,0 +1,13 @@
+# Independent AI Forensic Engine dependencies (zero Django/React dependencies)
+# Install PyTorch CPU or matching CUDA wheel first if GPU acceleration is desired:
+#   CPU:  pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#   CUDA: pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+torch>=2.2.0
+torchvision>=0.17.0
+timm>=0.9.0
+yacs>=0.1.8
+numpy>=1.24.0
+Pillow>=10.0.0
+opencv-python-headless>=4.8.0
+PyYAML>=6.0
+tqdm>=4.65.0
