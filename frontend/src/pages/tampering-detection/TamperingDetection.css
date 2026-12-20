@@ -429,6 +429,33 @@
   }
 }
 
+.vs-tamper-ai__bbox-thin {
+  border-width: 2px;
+  background: transparent;
+}
+
+.vs-tamper-ai__regions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.vs-tamper-ai__region-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 0.76rem;
+  line-height: 1.45;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+}
+
 .vs-tamper__tab {
   padding: 6px 12px;
   border-radius: 8px;

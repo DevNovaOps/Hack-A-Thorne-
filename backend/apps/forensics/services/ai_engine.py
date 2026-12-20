@@ -21,8 +21,12 @@ from apps.forensics.models import (
     AIForensicAnalysis,
     AIForensicAssessment,
     AIForensicStatus,
+    ForensicAnalysis,
+    ForensicDetectionType,
 )
 from apps.forensics.services.evidence import _safe_resolve
+from apps.ocr.models import OCRResult
+from apps.ocr.services.mrz import _looks_like_mrz_line
 from apps.screenings.models import Screening
 
 REPO_ROOT = Path(settings.BASE_DIR).resolve().parent
@@ -72,6 +76,61 @@ def _decode_document_page_to_rgb(document: Document, raw_bytes: bytes, page_num:
 
     fmt = 'PNG' if document.mime_type == 'image/png' else 'JPEG'
     return rgb, fmt, 'original_image'
+
+
+def _collect_region_context(document: Document, page_num: int, img_w: int, img_h: int) -> dict:
+    """Reuse existing persisted OCR text/MRZ boxes and Phase 4 portrait/stamp boxes for region-aware analysis."""
+    ctx: dict[str, list] = {
+        'portrait_regions': [],
+        'secondary_portrait_regions': [],
+        'stamp_regions': [],
+        'text_regions': [],
+        'mrz_regions': [],
+    }
+
+    # 1. Reuse latest persisted OCRResult boxes for this page (scaled from OCR image size to current page frame)
+    ocr_res = OCRResult.objects.filter(document=document).order_by('-created_at').first()
+    if ocr_res and isinstance(ocr_res.pages_data, list):
+        page_entry = next((p for p in ocr_res.pages_data if int(p.get('page', 1)) == int(page_num)), None)
+        if page_entry:
+            pw = float(page_entry.get('width') or img_w)
+            ph = float(page_entry.get('height') or img_h)
+            sx, sy = img_w / max(1.0, pw), img_h / max(1.0, ph)
+            for ln in page_entry.get('lines') or []:
+                raw_box = ln.get('box')
+                if not raw_box or len(raw_box) < 4:
+                    continue
+                xs = [float(pt[0]) * sx for pt in raw_box]
+                ys = [float(pt[1]) * sy for pt in raw_box]
+                box_dict = {
+                    'x1': max(0, int(round(min(xs)))),
+                    'y1': max(0, int(round(min(ys)))),
+                    'x2': min(img_w, int(round(max(xs)))),
+                    'y2': min(img_h, int(round(max(ys)))),
+                    'image_width': img_w,
+                    'image_height': img_h,
+                }
+                if _looks_like_mrz_line(ln.get('text', '')):
+                    ctx['mrz_regions'].append(box_dict)
+                else:
+                    ctx['text_regions'].append(box_dict)
+
+    # 2. Reuse latest Phase 4 portrait & stamp findings for this exact page (never cross-page!)
+    forensic_match = None
+    for fa in ForensicAnalysis.objects.filter(document=document).prefetch_related('findings').order_by('-version'):
+        if int((fa.summary or {}).get('analyzed_page') or 1) == int(page_num):
+            forensic_match = fa
+            break
+    if forensic_match:
+        for finding in forensic_match.findings.all():
+            if finding.detection_type == ForensicDetectionType.PORTRAIT and finding.bounding_box:
+                ctx['portrait_regions'].append(finding.bounding_box)
+            elif finding.detection_type == ForensicDetectionType.STAMP_SIGNATURE:
+                for reg in (finding.algorithm_output or {}).get('regions') or []:
+                    if isinstance(reg, dict):
+                        ctx['stamp_regions'].append(reg)
+
+    return ctx
 
 
 def get_ai_models_status() -> dict:
@@ -154,8 +213,13 @@ def run_ai_forensic_analysis(
             raw_bytes = fh.read()
         rgb, fmt, source_type = _decode_document_page_to_rgb(document, raw_bytes, page_num)
         analysis.input_source_type = source_type
+        region_context = _collect_region_context(document, page_num, int(rgb.shape[1]), int(rgb.shape[0]))
 
-        prediction = adapter.predict(rgb, source_format=fmt, page=page_num)
+        try:
+            prediction = adapter.predict(rgb, source_format=fmt, page=page_num, region_context=region_context)
+        except TypeError:
+            # Backward compatibility for minimal mock/custom adapters in isolated tests
+            prediction = adapter.predict(rgb, source_format=fmt, page=page_num)
 
         loc_img = adapter.generate_localization_map(prediction)
         rel_img = adapter.generate_reliability_map(prediction)

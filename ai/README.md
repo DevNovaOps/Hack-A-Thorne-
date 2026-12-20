@@ -75,7 +75,12 @@ Outputs `localization_heatmap.png`, `reliability_map.png`, and JSON metadata con
 - **Measured Local Inference (`torch-2.16.0+cpu`, `timm-1.0.32`, 12-core CPU)**:
   - Synthetic spliced JPEG (`768×512`, patch pasted at `[460, 220, 588, 348]`): localized to **`[459, 219, 589, 350]`** (`score=0.68848`, `peak_prob=0.9942`, `mean_prob=0.9311`, `mean_reliability=0.94063`, **`5,640 ms`**).
   - Synthetic pristine PIL text JPEG (`768×512`): returned `score=0.54803` (`[64, 64, 225, 123]`, `5,669 ms`) — an honest false positive on synthetic sharp text reinforcing that TruFor requires human review and must never be used alone as proof of forgery.
-- TruFor was trained on natural and synthetic photography (`COCO`, `RAISE`, `CASIA`, etc.), **not** scanned identity-document templates. High-contrast borders, holographic laminates, security guillotines, or aggressive compression can produce false positives.
-- Outputs are statistical indicators requiring manual officer review — never standalone proof of forgery.
+- TruFor was trained on natural and synthetic photography (`COCO`, `RAISE`, `CASIA`, etc.), **not** scanned identity-document templates. High-contrast borders, holographic laminates, security guilloches, or aggressive compression can produce false positives.
+- **Region-Aware Physical Damage Layer (`ai/src/postprocessing/physical_damage.py`)**:
+  - Classifies observations into `PORTRAIT`, `SECONDARY_PORTRAIT`, `STAMP_OR_INK`, `TEXT`, `MRZ`, `SECURITY_PATTERN` (axis-masked 2D FFT periodicity), `DOCUMENT_EDGE_CORNER`, `PAPER_BACKGROUND`, or `UNKNOWN` using persisted OCR/portrait/stamp context from Django when supplied.
+  - Colored portraits, secondary ghost photos, stamps, and repeating security patterns are excluded from diffuse stain alerts.
+  - Emits structured `reliability_limitations` (`OVEREXPOSURE`, `BLUR`, `COMPRESSION`, `LOW_RESOLUTION`, `UNEVEN_ILLUMINATION`, `PHYSICAL_DAMAGE`, `INSUFFICIENT_IMAGE_QUALITY`) with affected region, actual measurement, explanation, and interpretation impact.
+  - **Measured Synthetic Evaluation (NOT production accuracy)**: Across 8 varied synthetic non-tampered test cards (`clean_portrait_ghost`, `stamped_passport`, `security_pattern`, `stained`, `creased`, `torn`, `overexposed`, `blurred_compressed`), raw uncalibrated TruFor triggered `score >= 0.50` on **`7/8` (`0.88`)**, demonstrating why TruFor scores must never be treated as calibrated fraud probabilities or used for automated rejection.
+- Outputs are statistical attention indicators requiring manual officer review — never standalone proof of forgery or portrait replacement.
 - For PDF documents, the calling backend renders individual pages to images (`pdf_rendered_page`) before inference; TruFor does **not** directly analyze PDF container structures.
 - CAT-Net v2 remains honestly marked `MODEL_UNAVAILABLE` until deployed inside a compatible legacy Linux/Conda worker environment.

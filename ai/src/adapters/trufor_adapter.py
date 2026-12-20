@@ -243,7 +243,14 @@ class TruForAdapter(BaseForensicModel):
             score = float(torch.sigmoid(det).item()) if det is not None else None
         return pred_map, conf_map, score
 
-    def predict(self, image_rgb: np.ndarray, *, source_format: str = 'JPEG', page: int = 1) -> ForensicPrediction:
+    def predict(
+        self,
+        image_rgb: np.ndarray,
+        *,
+        source_format: str = 'JPEG',
+        page: int = 1,
+        region_context: dict[str, Any] | None = None,
+    ) -> ForensicPrediction:
         """Run genuine TruFor inference returning score, localization map, reliability map, and regions."""
         fmt = normalize_format_label(source_format)
         if fmt and fmt not in SUPPORTED_IMAGE_FORMATS:
@@ -296,14 +303,15 @@ class TruForAdapter(BaseForensicModel):
         else:
             assessment = 'NO_ANOMALY_DETECTED'
 
-        # Separate explainable physical-damage & image-quality analysis (NEVER alters manipulation_score)
-        physical_damage = assess_physical_damage_and_quality(image_rgb)
+        # Separate explainable region-aware physical-damage & quality analysis (NEVER alters manipulation_score)
+        physical_damage = assess_physical_damage_and_quality(image_rgb, region_context=region_context)
         reliability_bundle = summarize_reliability_and_recommendation(
             manipulation_score=score,
             reliability_map=conf_map,
             regions=regions,
             physical_damage=physical_damage,
             anomaly_threshold=self.anomaly_score_threshold,
+            image_size=(orig_w, orig_h),
         )
 
         mean_reliability = float(conf_map.mean()) if conf_map is not None else None
@@ -319,14 +327,16 @@ class TruForAdapter(BaseForensicModel):
             'region_count': len(regions),
             'physical_damage': physical_damage,
             'model_reliability': reliability_bundle['model_reliability'],
+            'reliability_limitations': reliability_bundle['reliability_limitations'],
             'manual_review_recommendation': reliability_bundle['manual_review_recommendation'],
+            'interpretation_notice': reliability_bundle['interpretation_notice'],
             'score_calibration_notice': reliability_bundle['score_calibration_notice'],
             'commercial_use_allowed': False,
             'license': self.LICENSE,
             'disclaimer': (
                 'TruFor outputs uncalibrated statistical manipulation indicators trained on natural/synthetic imagery. '
-                'Document templates, folds, tears, stains, compression, or scanning artifacts can trigger false positives. '
-                'Manual officer review is required; this output is not proof of forgery or authenticity.'
+                'Highlighted regions are model attention outputs, not proof of forgery or portrait replacement. '
+                'Manual officer review is required.'
             ),
         }
 

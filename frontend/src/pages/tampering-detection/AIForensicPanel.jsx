@@ -164,6 +164,21 @@ export default function AIForensicPanel({
   const damageObs = Array.isArray(physicalDamage?.observations)
     ? physicalDamage.observations
     : [];
+  const regionAssessments = Array.isArray(physicalDamage?.region_assessments)
+    ? physicalDamage.region_assessments
+    : [];
+  const reliabilityLimits = Array.isArray(rawMeta.reliability_limitations)
+    ? rawMeta.reliability_limitations
+    : [];
+  const interpretationNotice = Array.isArray(rawMeta.interpretation_notice)
+    ? rawMeta.interpretation_notice
+    : [
+        'Highlighted regions are model attention/evidence outputs, not confirmed forgeries.',
+        'A highlighted portrait does NOT prove portrait replacement.',
+        'Raw TruFor model score is NOT a calibrated fraud probability.',
+        'Physical damage, compression, and glare can influence model output.',
+        'Final decisions always require human officer review.',
+      ];
 
   const statusBadgeLevel =
     analysis?.status === 'MODEL_UNAVAILABLE' || analysis?.status === 'UNSUPPORTED_FORMAT'
@@ -370,14 +385,18 @@ export default function AIForensicPanel({
                     regions.map((r, idx) => (
                       <div
                         key={`ai-reg-${idx}`}
-                        className="vs-tamper__bbox is-danger"
+                        className="vs-tamper__bbox is-danger vs-tamper-ai__bbox-thin"
                         style={{
                           left: `${r.nx1 * 100}%`,
                           top: `${r.ny1 * 100}%`,
                           width: `${Math.max(1, (r.nx2 - r.nx1) * 100)}%`,
                           height: `${Math.max(1, (r.ny2 - r.ny1) * 100)}%`,
                         }}
-                        title={r.label || `AI Region ${idx + 1}`}
+                        title={`${r.region_type || 'UNKNOWN'} — ${r.label || `AI Region ${idx + 1}`}${
+                          r.mean_reliability !== null && r.mean_reliability !== undefined
+                            ? ` (reliability: ${Number(r.mean_reliability).toFixed(2)})`
+                            : ''
+                        }`}
                       />
                     ))}
                 </div>
@@ -458,6 +477,15 @@ export default function AIForensicPanel({
 
       {analysis?.status === 'COMPLETED' && (physicalDamage || modelReliability || reviewRec) && (
         <div className="vs-tamper-ai__context" data-testid="ai-damage-context-panel">
+          <div className="vs-tamper-ai__card">
+            <strong>How to Interpret TruFor Attention Maps</strong>
+            <ul className="vs-tamper-ai__list">
+              {interpretationNotice.map((line, idx) => (
+                <li key={`interp-${idx}`}>{line}</li>
+              ))}
+            </ul>
+          </div>
+
           {reviewRec && (
             <div className="vs-tamper-ai__card">
               <strong>Manual Review Recommendation ({reviewRec.code})</strong>
@@ -467,9 +495,9 @@ export default function AIForensicPanel({
 
           <div className="vs-tamper-ai__context-grid">
             <div className="vs-tamper-ai__card">
-              <strong>Physical Damage Observations ({physicalDamage?.overall_damage_level || 'UNKNOWN'})</strong>
+              <strong>Region-Aware Physical Damage ({physicalDamage?.overall_damage_level || 'UNKNOWN'})</strong>
               {damageObs.length === 0 ? (
-                <p>No prominent creases, tears, or discoloration patches detected. Damage checks cannot prove authenticity or forgery.</p>
+                <p>No prominent creases, tears, or diffuse discoloration stains detected (portraits, stamps, MRZ, and security patterns are excluded from stain alerts).</p>
               ) : (
                 <ul className="vs-tamper-ai__list">
                   {damageObs.map((obs, idx) => (
@@ -479,10 +507,26 @@ export default function AIForensicPanel({
                   ))}
                 </ul>
               )}
+              {regionAssessments.length > 0 && (
+                <div className="vs-tamper-ai__regions">
+                  {regionAssessments.map((ra, idx) => (
+                    <div key={`ra-${idx}`} className="vs-tamper-ai__region-row">
+                      <span className="vs-tamper__chip">{ra.region_type || 'UNKNOWN'}</span>
+                      <span className={`vs-tamper__chip ${ra.severity === 'NONE' ? 'is-ok' : 'is-warn'}`}>
+                        {ra.severity}
+                      </span>
+                      <span>
+                        <strong>{ra.observed_characteristic}</strong> — {ra.explanation}{' '}
+                        {ra.manual_inspection_required ? <em>(Manual inspection required)</em> : null}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="vs-tamper-ai__card">
-              <strong>Image-Quality Limitations &amp; Model Reliability</strong>
+              <strong>Reliability Limitations &amp; Image Quality</strong>
               {modelReliability?.available && (
                 <p>
                   Mean reliability: <strong>{Number(modelReliability.overall_mean).toFixed(3)}</strong> · Min:{' '}
@@ -496,8 +540,19 @@ export default function AIForensicPanel({
                   ) : null}
                 </p>
               )}
-              {qualityLimits.length === 0 ? (
-                <p>No major blur, compression, glare, or perspective limitations detected.</p>
+              {reliabilityLimits.length > 0 ? (
+                <ul className="vs-tamper-ai__list">
+                  {reliabilityLimits.map((rl, idx) => (
+                    <li key={`rl-${idx}`}>
+                      <strong>
+                        {rl.reason} [{rl.affected_region}]:
+                      </strong>{' '}
+                      {rl.explanation} <em>Impact:</em> {rl.impact_on_interpretation}
+                    </li>
+                  ))}
+                </ul>
+              ) : qualityLimits.length === 0 ? (
+                <p>No major overexposure, blur, compression, glare, or perspective limitations detected.</p>
               ) : (
                 <ul className="vs-tamper-ai__list">
                   {qualityLimits.map((lim, idx) => (
