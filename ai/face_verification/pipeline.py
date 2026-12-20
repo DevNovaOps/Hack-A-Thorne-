@@ -227,20 +227,23 @@ class FaceVerificationPipeline:
         )
         stages.append({
             'stage': 'similarity_analysis',
-            'status': sim_eval['presentation_status'].replace(' ', '_'),
+            'status': sim_eval.get('similarity_stage_status') or sim_eval['presentation_status'].replace(' ', '_'),
         })
-        stages.append({'stage': 'liveness_assessment', 'status': liveness_result['status']})
-        stages.append({'stage': 'officer_review', 'status': 'PENDING'})
+        liveness_stage_status = (
+            'NOT_VERIFIED' if liveness_result['status'] == 'LIVENESS_NOT_VERIFIED' else liveness_result['status']
+        )
+        stages.append({'stage': 'liveness_assessment', 'status': liveness_stage_status})
+        stages.append({'stage': 'officer_review', 'status': 'PENDING_REVIEW'})
 
         # Final status integrates liveness honestly without hiding identity similarity outcome
         l_status = liveness_result['status']
         if l_status in {'PRINT_ATTACK_SUSPECTED', 'SCREEN_REPLAY_SUSPECTED', 'LIVENESS_REVIEW'}:
             final_status = 'LIVENESS_REVIEW'
-            presentation_status = 'REVIEW REQUIRED'
+            presentation_status = sim_eval['presentation_status'] if sim_eval['outcome'] == 'MATCH' else 'REVIEW REQUIRED'
             manual_review = True
         elif l_status == 'LIVENESS_NOT_VERIFIED' and sim_eval['outcome'] == 'MATCH':
             final_status = 'LIVENESS_NOT_VERIFIED'
-            presentation_status = 'NOT VERIFIED'
+            presentation_status = sim_eval['presentation_status']
             manual_review = True
         else:
             final_status = sim_eval['outcome']

@@ -61,7 +61,7 @@ function qualityPillTone(tier, legacyUsable) {
 function formatQualityPillText(quality, tier) {
   const t = String(tier || '').toUpperCase();
   if (t === 'GOOD') return 'Q: GOOD';
-  if (t === 'DEGRADED') return 'Q: DEGRADED (usable)';
+  if (t === 'DEGRADED') return 'Q: DEGRADED (USABLE)';
   if (t === 'UNUSABLE') return `Q: ${quality?.overall_status || 'UNUSABLE'}`;
   return `Q: ${quality?.overall_status || 'UNKNOWN'}`;
 }
@@ -69,14 +69,14 @@ function formatQualityPillText(quality, tier) {
 function toneForAssessment(assessmentStatus) {
   const s = String(assessmentStatus || '').toUpperCase();
   if (s === 'MATCH THRESHOLD CALIBRATED') return 'success';
-  if (s === 'NO MATCH THRESHOLD CALIBRATED' || s === 'PROCESSING FAILED') return 'danger';
+  if (s === 'BELOW MATCH THRESHOLD' || s === 'NO MATCH THRESHOLD CALIBRATED' || s === 'PROCESSING FAILED') return 'danger';
   if (s === 'INSUFFICIENT EVIDENCE') return 'neutral';
   return 'warning';
 }
 
 function toneForLiveness(livenessStatus) {
   const s = String(livenessStatus || '').toUpperCase();
-  if (s === 'LIVE_EVIDENCE' || s === 'LIVE EVIDENCE') return 'warning';
+  if (s === 'LIVE_EVIDENCE' || s === 'LIVE EVIDENCE' || s.includes('ADVISORY')) return 'warning';
   if (s === 'PRINT_ATTACK_SUSPECTED' || s === 'PRINT ATTACK SUSPECTED' || s === 'SCREEN_REPLAY_SUSPECTED' || s === 'SCREEN REPLAY SUSPECTED') {
     return 'danger';
   }
@@ -88,11 +88,12 @@ function toneForLiveness(livenessStatus) {
 
 function toneForStage(stageKey, status) {
   const s = String(status || '').toUpperCase();
-  if (s === 'COMPLETED' || s === 'MATCH_THRESHOLD_CALIBRATED' || s === 'APPROVED') return 'success';
+  if (s === 'COMPLETED' || s === 'APPROVED') return 'success';
   if (
     s === 'FAILED' ||
     s === 'PROCESSING_FAILED' ||
     s === 'MULTIPLE_FACES_DETECTED' ||
+    s === 'BELOW_MATCH_THRESHOLD' ||
     s === 'NO_MATCH_THRESHOLD_CALIBRATED' ||
     s === 'PRINT_ATTACK_SUSPECTED' ||
     s === 'SCREEN_REPLAY_SUSPECTED' ||
@@ -108,8 +109,17 @@ function toneForStage(stageKey, status) {
   ) {
     return 'neutral';
   }
-  if (stageKey === 'liveness_assessment' && s === 'LIVE_EVIDENCE') return 'warning';
+  if (stageKey === 'similarity_analysis' && s === 'ABOVE_MATCH_THRESHOLD') return 'warning';
+  if (stageKey === 'liveness_assessment' && (s === 'LIVE_EVIDENCE' || s === 'ADVISORY_LIVE_EVIDENCE')) return 'warning';
   return 'warning';
+}
+
+function formatDecisionLabel(decision) {
+  const d = String(decision || 'PENDING').toUpperCase();
+  if (d === 'APPROVED') return 'APPROVED';
+  if (d === 'ESCALATED') return 'ESCALATED / MANUAL REVIEW';
+  if (d === 'REJECTED') return 'REJECTED';
+  return 'PENDING REVIEW';
 }
 
 function toneForDecision(decision) {
@@ -118,14 +128,6 @@ function toneForDecision(decision) {
   if (d === 'REJECTED') return 'danger';
   if (d === 'ESCALATED' || d === 'PENDING') return 'warning';
   return 'neutral';
-}
-
-function formatDecisionLabel(decision) {
-  const d = String(decision || 'PENDING').toUpperCase();
-  if (d === 'APPROVED') return 'Approved';
-  if (d === 'ESCALATED') return 'Escalated';
-  if (d === 'REJECTED') return 'Rejected';
-  return 'Pending review';
 }
 
 function StageIcon({ tone }) {
@@ -454,8 +456,9 @@ export default function FaceVerification() {
   const livenessTone = toneForLiveness(verification?.liveness_status);
   const decisionTone = toneForDecision(verification?.officer_review_decision);
   const pipelineStages = Array.isArray(verification?.pipeline_stages) ? verification.pipeline_stages : [];
-  const completedTechnicalCount = pipelineStages.filter(
-    (st) => st.key !== 'officer_review' && st.status === 'COMPLETED'
+  const technicalStages = pipelineStages.filter((st) => st.key !== 'officer_review');
+  const completedTechnicalCount = technicalStages.filter(
+    (st) => st.status === 'COMPLETED'
   ).length;
   const requiresOverrideReason = Boolean(verification?.requires_override_reason);
   const hasSimScore = verification?.similarity_score !== null && verification?.similarity_score !== undefined;
@@ -715,7 +718,7 @@ export default function FaceVerification() {
               <div className="vs-face__head-row">
                 <h3>Verification Pipeline Progress</h3>
                 <span className="vs-face__tag">
-                  {completedTechnicalCount} / {pipelineStages.length - 1} technical checks completed
+                  {completedTechnicalCount} / {technicalStages.length} technical stages completed
                 </span>
               </div>
               <ol className="vs-face__pipeline-list">
@@ -758,7 +761,7 @@ export default function FaceVerification() {
             </div>
           ) : (
             <>
-              {/* Top Biometric Assessment Banner */}
+              {/* Top Biometric Assessment Banner — four independent results */}
               <div className={`vs-face__assessment-banner is-${assessmentTone}`}>
                 <div className="vs-face__assessment-label">Biometric Assessment</div>
                 <div className="vs-face__assessment-status">
@@ -771,26 +774,33 @@ export default function FaceVerification() {
                     <dd>{hasSimScore ? Number(verification.similarity_score).toFixed(4) : 'N/A'}</dd>
                   </div>
                   <div>
-                    <dt>Image quality</dt>
-                    <dd>
-                      {verification.image_quality_summary ||
-                        `Document: ${verification.document_quality?.overall_status || 'UNKNOWN'} · Selfie: ${verification.selfie_quality?.overall_status || 'UNKNOWN'}`}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Calibration</dt>
+                    <dt>{verification.threshold_calibrated ? 'Calibrated match threshold' : 'Calibration'}</dt>
                     <dd>
                       {verification.threshold_calibrated
-                        ? String(verification.threshold_version || '').includes('lfw-ref')
-                          ? 'LFW REF (0.363)'
-                          : 'CALIBRATED'
+                        ? Number(verification.match_threshold ?? 0.363).toFixed(3)
                         : 'UNCALIBRATED (EXPERIMENTAL)'}
                     </dd>
                   </div>
                   <div>
-                    <dt>Decision</dt>
+                    <dt>Similarity interpretation</dt>
+                    <dd>{verification.similarity_interpretation || 'NOT AVAILABLE'}</dd>
+                  </div>
+                  <div>
+                    <dt>Liveness</dt>
+                    <dd>{livenessDisplayStatus}</dd>
+                  </div>
+                  <div>
+                    <dt>Document quality</dt>
+                    <dd>{verification.document_quality_label || verification.document_quality?.overall_status || 'UNKNOWN'}</dd>
+                  </div>
+                  <div>
+                    <dt>Selfie quality</dt>
+                    <dd>{verification.selfie_quality_label || verification.selfie_quality?.overall_status || 'UNKNOWN'}</dd>
+                  </div>
+                  <div>
+                    <dt>Officer decision</dt>
                     <dd className={`vs-face__summary-decision is-${decisionTone}`}>
-                      {verification.decision_label || 'OFFICER REVIEW REQUIRED'}
+                      {verification.decision_label || formatDecisionLabel(verification.officer_review_decision)}
                     </dd>
                   </div>
                 </dl>
@@ -814,7 +824,7 @@ export default function FaceVerification() {
                   <div className="vs-face__sim-meta">
                     <div className="vs-face__interp-block">
                       <span className="vs-face__meta-key">Similarity interpretation</span>
-                      <span className={`vs-face__interp-pill is-${hasSimScore && verification.threshold_calibrated && verification.verification_status === 'MATCH' ? 'success' : hasSimScore && verification.threshold_calibrated && verification.verification_status === 'NO_MATCH' ? 'danger' : hasSimScore ? 'warning' : 'neutral'}`}>
+                      <span className={`vs-face__interp-pill is-${!hasSimScore ? 'neutral' : verification.threshold_calibrated && verification.similarity_interpretation === 'BELOW MATCH THRESHOLD' ? 'danger' : 'warning'}`}>
                         {verification.similarity_interpretation || 'NOT AVAILABLE'}
                       </span>
                     </div>

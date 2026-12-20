@@ -16,10 +16,14 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
     assessment_explanation = serializers.SerializerMethodField()
     similarity_interpretation = serializers.SerializerMethodField()
     calibration_status = serializers.SerializerMethodField()
+    match_threshold = serializers.SerializerMethodField()
+    no_match_threshold = serializers.SerializerMethodField()
     decision_label = serializers.SerializerMethodField()
     image_quality_summary = serializers.SerializerMethodField()
     document_quality_tier = serializers.SerializerMethodField()
+    document_quality_label = serializers.SerializerMethodField()
     selfie_quality_tier = serializers.SerializerMethodField()
+    selfie_quality_label = serializers.SerializerMethodField()
     liveness_display_status = serializers.SerializerMethodField()
     liveness_display_explanation = serializers.SerializerMethodField()
     requires_override_reason = serializers.SerializerMethodField()
@@ -48,10 +52,14 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
             'threshold_version',
             'threshold_calibrated',
             'calibration_status',
+            'match_threshold',
+            'no_match_threshold',
             'decision_label',
             'image_quality_summary',
             'document_quality_tier',
+            'document_quality_label',
             'selfie_quality_tier',
+            'selfie_quality_label',
             'document_face',
             'selfie_face',
             'document_quality',
@@ -116,6 +124,12 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
     def get_calibration_status(self, obj: FaceVerification):
         return self._presentation(obj)['calibration_status']
 
+    def get_match_threshold(self, obj: FaceVerification):
+        return self._presentation(obj)['match_threshold']
+
+    def get_no_match_threshold(self, obj: FaceVerification):
+        return self._presentation(obj)['no_match_threshold']
+
     def get_decision_label(self, obj: FaceVerification):
         return self._presentation(obj)['decision_label']
 
@@ -125,8 +139,14 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
     def get_document_quality_tier(self, obj: FaceVerification):
         return self._presentation(obj)['document_quality_tier']
 
+    def get_document_quality_label(self, obj: FaceVerification):
+        return self._presentation(obj)['document_quality_label']
+
     def get_selfie_quality_tier(self, obj: FaceVerification):
         return self._presentation(obj)['selfie_quality_tier']
+
+    def get_selfie_quality_label(self, obj: FaceVerification):
+        return self._presentation(obj)['selfie_quality_label']
 
     def get_liveness_display_status(self, obj: FaceVerification):
         return self._presentation(obj)['liveness_display_status']

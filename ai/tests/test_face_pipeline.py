@@ -75,7 +75,8 @@ class TestFacePipeline(unittest.TestCase):
         self.assertEqual(stage_map['face_alignment'], 'COMPLETED')
         self.assertEqual(stage_map['embedding_generation'], 'COMPLETED')
         self.assertEqual(stage_map['similarity_analysis'], 'HIGH_SIMILARITY_DETECTED')
-        self.assertEqual(stage_map['officer_review'], 'PENDING')
+        self.assertEqual(stage_map['liveness_assessment'], 'NOT_VERIFIED')
+        self.assertEqual(stage_map['officer_review'], 'PENDING_REVIEW')
         # Raw 128-D embedding vectors MUST never appear anywhere in the returned payload
         self.assertNotIn('embedding', out)
         self.assertNotIn('doc_embedding', out)

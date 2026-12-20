@@ -1,8 +1,10 @@
 """Officer-facing presentation layer for Phase 5 Face Verification.
 
-Maps raw persisted model outputs and measured quality metrics into clear, honest,
-non-probabilistic terminology without mutating underlying database records or
-overclaiming uncalibrated thresholds.
+Strictly separates FOUR independent results so one status never overwrites another:
+  A. Facial similarity (computed directly from raw cosine score vs. configured threshold)
+  B. Image quality (GOOD / DEGRADED (USABLE) / UNUSABLE per source)
+  C. Liveness / anti-spoofing (VERIFIED / NOT VERIFIED — STATIC IMAGE / ADVISORY)
+  D. Officer decision (PENDING REVIEW / APPROVED / ESCALATED / REJECTED)
 """
 
 from __future__ import annotations
@@ -20,11 +22,11 @@ STATIC_UPLOAD_LIVENESS_MSG = (
 )
 
 LIVENESS_LABELS = {
-    LivenessStatus.LIVE_EVIDENCE: 'LIVE EVIDENCE',
-    LivenessStatus.PRINT_ATTACK_SUSPECTED: 'PRINT ATTACK SUSPECTED',
-    LivenessStatus.SCREEN_REPLAY_SUSPECTED: 'SCREEN REPLAY SUSPECTED',
-    LivenessStatus.LIVENESS_REVIEW: 'LIVENESS REVIEW',
-    LivenessStatus.LIVENESS_NOT_VERIFIED: 'LIVENESS NOT VERIFIED',
+    LivenessStatus.LIVE_EVIDENCE: 'ADVISORY — LIVE EVIDENCE',
+    LivenessStatus.PRINT_ATTACK_SUSPECTED: 'PRINT ATTACK SUSPECTED (ADVISORY)',
+    LivenessStatus.SCREEN_REPLAY_SUSPECTED: 'SCREEN REPLAY SUSPECTED (ADVISORY)',
+    LivenessStatus.LIVENESS_REVIEW: 'LIVENESS REVIEW (ADVISORY)',
+    LivenessStatus.LIVENESS_NOT_VERIFIED: 'NOT VERIFIED — STATIC IMAGE',
     LivenessStatus.LIVENESS_UNAVAILABLE: 'LIVENESS UNAVAILABLE',
     LivenessStatus.INSUFFICIENT_EVIDENCE: 'INSUFFICIENT EVIDENCE',
 }
@@ -37,7 +39,7 @@ REVIEW_REQUIRED_STATUSES = {
 
 
 def _effective_quality_summary(quality: dict[str, Any] | None, cfg: FaceEngineConfig) -> dict[str, Any]:
-    """Derive effective GOOD / DEGRADED (usable) / UNUSABLE state from actual measurements."""
+    """Derive effective GOOD / DEGRADED (USABLE) / UNUSABLE state from actual measurements."""
     if not isinstance(quality, dict):
         return {'tier': 'UNUSABLE', 'usable': False, 'label': 'UNUSABLE'}
     status = str(quality.get('overall_status') or '').upper()
@@ -47,7 +49,7 @@ def _effective_quality_summary(quality: dict[str, Any] | None, cfg: FaceEngineCo
     if tier == 'GOOD':
         return {'tier': 'GOOD', 'usable': True, 'label': 'GOOD'}
     if tier == 'DEGRADED':
-        return {'tier': 'DEGRADED', 'usable': True, 'label': 'DEGRADED (usable)'}
+        return {'tier': 'DEGRADED', 'usable': True, 'label': 'DEGRADED (USABLE)'}
     return {'tier': 'UNUSABLE', 'usable': False, 'label': 'UNUSABLE'}
 
 
@@ -96,14 +98,47 @@ def _resolve_quality_stage(
     if eff['tier'] == 'GOOD':
         return 'COMPLETED', 'GOOD'
     if eff['tier'] == 'DEGRADED':
-        return 'DEGRADED_USABLE', 'DEGRADED (usable)'
+        return 'DEGRADED_USABLE', 'DEGRADED (USABLE)'
     if is_failed and not (isinstance(quality, dict) and quality.get('metrics')):
         return 'SKIPPED', 'UNKNOWN'
     return 'INSUFFICIENT_EVIDENCE', eff['label']
 
 
-def build_pipeline_stages(obj: FaceVerification, assessment_status: str, cfg: FaceEngineConfig) -> list[dict[str, Any]]:
-    """Build the canonical 9-stage pipeline view strictly from actual persisted execution state."""
+def _evaluate_independent_similarity(
+    sim: float | None,
+    *,
+    unusable: bool,
+    degraded: bool,
+    calibrated: bool,
+    cfg: FaceEngineConfig,
+) -> tuple[str, str]:
+    """Return (display_interpretation, pipeline_stage_status) strictly from similarity math + quality."""
+    if sim is None:
+        return 'NOT AVAILABLE', 'INSUFFICIENT_EVIDENCE'
+    if unusable:
+        return 'INSUFFICIENT EVIDENCE', 'INSUFFICIENT_EVIDENCE'
+    if not calibrated:
+        label = interpret_raw_similarity(sim, cfg, degraded=degraded)
+        if sim >= cfg.cosine_match_threshold:
+            return label, ('HIGH_SIMILARITY_MANUAL_REVIEW' if degraded else 'HIGH_SIMILARITY_DETECTED')
+        if sim <= cfg.cosine_no_match_threshold:
+            return label, 'LOW_SIMILARITY_DETECTED'
+        return 'UNCERTAIN / BORDERLINE (EXPERIMENTAL)', 'UNCERTAIN_BORDERLINE'
+
+    if sim >= cfg.cosine_match_threshold:
+        return 'ABOVE MATCH THRESHOLD', 'ABOVE_MATCH_THRESHOLD'
+    if sim <= cfg.cosine_no_match_threshold:
+        return 'BELOW MATCH THRESHOLD', 'BELOW_MATCH_THRESHOLD'
+    return 'UNCERTAIN / BORDERLINE', 'UNCERTAIN_BORDERLINE'
+
+
+def build_pipeline_stages(
+    obj: FaceVerification,
+    *,
+    sim_stage_status: str,
+    cfg: FaceEngineConfig,
+) -> list[dict[str, Any]]:
+    """Build the 8 independent technical stages + Stage 9 officer review strictly from actual state."""
     lookup = _stage_lookup(obj)
     is_failed = obj.verification_status == FaceVerificationStatus.PROCESSING_FAILED
     err_text = obj.error_message or ''
@@ -137,15 +172,21 @@ def build_pipeline_stages(obj: FaceVerification, assessment_status: str, cfg: Fa
         embed_status = 'COMPLETED' if has_score else 'SKIPPED'
         embed_dim = None
 
-    if is_failed:
-        sim_status = 'FAILED'
-    elif not has_score:
-        sim_status = 'INSUFFICIENT_EVIDENCE'
-    else:
-        sim_status = assessment_status.replace(' ', '_').replace('–', '-')
+    final_sim_status = 'FAILED' if is_failed else sim_stage_status
 
-    liveness_status = str(obj.liveness_status or LivenessStatus.LIVENESS_NOT_VERIFIED)
-    review_status = str(obj.officer_review_decision or OfficerReviewDecision.PENDING)
+    is_static = obj.capture_source != 'camera' or obj.liveness_status == LivenessStatus.LIVENESS_NOT_VERIFIED
+    if is_static:
+        liveness_stage_status = 'NOT_VERIFIED'
+        liveness_detail = 'Static image upload'
+    elif obj.liveness_status == LivenessStatus.LIVE_EVIDENCE:
+        liveness_stage_status = 'ADVISORY_LIVE_EVIDENCE'
+        liveness_detail = 'Passive single-frame (advisory)'
+    else:
+        liveness_stage_status = str(obj.liveness_status or LivenessStatus.LIVENESS_UNAVAILABLE)
+        liveness_detail = 'Advisory passive check' if (obj.liveness_details or {}).get('advisory_only') else ''
+
+    raw_decision = str(obj.officer_review_decision or OfficerReviewDecision.PENDING)
+    review_stage_status = 'PENDING_REVIEW' if raw_decision == OfficerReviewDecision.PENDING else raw_decision
 
     return [
         {
@@ -195,26 +236,26 @@ def build_pipeline_stages(obj: FaceVerification, assessment_status: str, cfg: Fa
         {
             'key': 'similarity_analysis',
             'label': 'Similarity analysis',
-            'status': sim_status,
+            'status': final_sim_status,
             'detail': f'cosine {float(obj.similarity_score):.4f}' if has_score else '',
         },
         {
             'key': 'liveness_assessment',
             'label': 'Liveness assessment',
-            'status': liveness_status,
-            'detail': 'Advisory passive check' if (obj.liveness_details or {}).get('advisory_only') else '',
+            'status': liveness_stage_status,
+            'detail': liveness_detail,
         },
         {
             'key': 'officer_review',
             'label': 'Officer review',
-            'status': review_status,
+            'status': review_stage_status,
             'detail': obj.reviewed_by.full_name if obj.reviewed_by_id and obj.reviewed_by else '',
         },
     ]
 
 
 def build_presentation(obj: FaceVerification) -> dict[str, Any]:
-    """Compute officer-facing biometric presentation fields from any FaceVerification record."""
+    """Compute strictly decoupled officer-facing fields from any FaceVerification record."""
     cfg = FaceEngineConfig.from_env()
     sim = float(obj.similarity_score) if obj.similarity_score is not None else None
     doc_eff = _effective_quality_summary(obj.document_quality, cfg)
@@ -222,22 +263,29 @@ def build_presentation(obj: FaceVerification) -> dict[str, Any]:
     unusable = (not doc_eff['usable']) or (not selfie_eff['usable'])
     degraded = (not unusable) and (doc_eff['tier'] == 'DEGRADED' or selfie_eff['tier'] == 'DEGRADED')
     calibrated = bool(obj.threshold_calibrated)
+    is_static = obj.capture_source != 'camera' or obj.liveness_status == LivenessStatus.LIVENESS_NOT_VERIFIED
 
-    # Officer-facing quality summary derived from measured metrics
+    # A. Facial similarity (strictly independent of liveness & officer decision!)
+    similarity_interpretation, sim_stage_status = _evaluate_independent_similarity(
+        sim, unusable=unusable, degraded=degraded, calibrated=calibrated, cfg=cfg,
+    )
+
+    # B. Image quality summary (strictly independent)
     quality_summary_label = f"Document: {doc_eff['label']} · Selfie: {selfie_eff['label']}"
 
-    # 1. Independent officer-facing assessment status (never MATCH/NO MATCH unless calibrated!)
+    # Top headline reflects biometric similarity honestly without conflating liveness or officer review
     if obj.verification_status == FaceVerificationStatus.PROCESSING_FAILED:
         assessment_status = 'PROCESSING FAILED'
     elif sim is None or unusable:
         assessment_status = 'INSUFFICIENT EVIDENCE'
-    elif obj.liveness_status in {
-        LivenessStatus.PRINT_ATTACK_SUSPECTED,
-        LivenessStatus.SCREEN_REPLAY_SUSPECTED,
-        LivenessStatus.LIVENESS_REVIEW,
-    }:
-        assessment_status = 'REVIEW REQUIRED'
-    elif not calibrated:
+    elif calibrated:
+        if sim >= cfg.cosine_match_threshold:
+            assessment_status = 'HIGH FACIAL SIMILARITY DETECTED'
+        elif sim <= cfg.cosine_no_match_threshold:
+            assessment_status = 'BELOW MATCH THRESHOLD'
+        else:
+            assessment_status = 'UNCERTAIN / BORDERLINE'
+    else:
         if sim >= cfg.cosine_match_threshold:
             assessment_status = (
                 'HIGH SIMILARITY – MANUAL REVIEW' if degraded else 'HIGH SIMILARITY DETECTED'
@@ -246,30 +294,8 @@ def build_presentation(obj: FaceVerification) -> dict[str, Any]:
             assessment_status = 'LOW SIMILARITY DETECTED'
         else:
             assessment_status = 'REVIEW REQUIRED'
-    elif obj.verification_status == FaceVerificationStatus.MATCH:
-        assessment_status = 'MATCH THRESHOLD CALIBRATED'
-    elif obj.verification_status == FaceVerificationStatus.NO_MATCH:
-        assessment_status = 'NO MATCH THRESHOLD CALIBRATED'
-    elif obj.verification_status == FaceVerificationStatus.LIVENESS_NOT_VERIFIED:
-        assessment_status = 'NOT VERIFIED'
-    else:
-        assessment_status = 'REVIEW REQUIRED'
 
-    # 2. Similarity interpretation (never probabilistic!)
-    if sim is None:
-        similarity_interpretation = 'NOT AVAILABLE'
-    elif unusable:
-        similarity_interpretation = 'INSUFFICIENT IMAGE QUALITY'
-    elif not calibrated:
-        similarity_interpretation = interpret_raw_similarity(sim, cfg, degraded=degraded)
-    elif obj.verification_status == FaceVerificationStatus.MATCH:
-        similarity_interpretation = 'ABOVE CALIBRATED MATCH THRESHOLD'
-    elif obj.verification_status == FaceVerificationStatus.NO_MATCH:
-        similarity_interpretation = 'BELOW CALIBRATED NON-MATCH THRESHOLD'
-    else:
-        similarity_interpretation = 'BORDERLINE (CALIBRATED UNCERTAIN BAND)'
-
-    # 3. Clear officer-facing explanation
+    # Clear, non-contradictory officer-facing explanation
     if obj.verification_status == FaceVerificationStatus.PROCESSING_FAILED:
         assessment_explanation = obj.error_message or obj.explanation or (
             'Face verification processing failed. Retry or escalate to manual review.'
@@ -284,31 +310,53 @@ def build_presentation(obj: FaceVerification) -> dict[str, Any]:
             '(such as extreme blur, tiny crop, blackout/whiteout, or extreme pose). '
             'Available evidence is insufficient to establish identity or confirm a mismatch.'
         )
-    elif not calibrated:
+    elif calibrated:
         if sim >= cfg.cosine_match_threshold:
-            if degraded:
-                assessment_explanation = (
-                    'A high facial embedding similarity was observed between the document portrait '
-                    'and submitted selfie despite moderate image quality degradation on a usable '
-                    'face crop. Because the matching threshold has not been calibrated using an '
-                    'authorized identity-verification dataset, this experimental result cannot '
-                    'independently establish identity. Manual officer review is required.'
-                )
+            if doc_eff['tier'] == 'DEGRADED' and selfie_eff['tier'] == 'GOOD':
+                quality_clause = 'The document portrait has moderate quality degradation but remains usable for comparison.'
+            elif degraded:
+                quality_clause = 'Moderate image quality degradation was observed, but both face crops remain usable for comparison.'
             else:
-                assessment_explanation = (
-                    'A high facial embedding similarity was observed between the document portrait '
-                    'and submitted selfie with usable image quality. However, the matching threshold '
-                    'has not been calibrated using an authorized identity-verification dataset. '
-                    'This experimental result cannot independently establish identity. '
-                    'Manual officer verification is required.'
-                )
+                quality_clause = 'Both face crops meet usable quality requirements.'
+            liveness_clause = (
+                'Static-image liveness has not been verified.'
+                if is_static
+                else 'Passive single-frame liveness assessment is advisory only.'
+            )
+            assessment_explanation = (
+                'The facial similarity score exceeds the configured calibrated match threshold. '
+                f'{quality_clause} {liveness_clause} '
+                'The biometric similarity result is positive, but the overall identity verification '
+                'remains subject to officer review.'
+            )
+        elif sim <= cfg.cosine_no_match_threshold:
+            assessment_explanation = (
+                f'The facial similarity score ({sim:.4f}) is below the configured non-match threshold '
+                f'({cfg.cosine_no_match_threshold:.3f}). Manual officer review is required.'
+            )
+        else:
+            assessment_explanation = (
+                f'The facial similarity score ({sim:.4f}) falls within the configured uncertain band '
+                f'({cfg.cosine_no_match_threshold:.3f}–{cfg.cosine_match_threshold:.3f}). '
+                'Manual officer verification is required.'
+            )
+    else:
+        if sim >= cfg.cosine_match_threshold:
+            assessment_explanation = (
+                'A high facial embedding similarity was observed between the document portrait '
+                'and submitted selfie'
+                + (' despite moderate image quality degradation on a usable face crop.' if degraded else ' with usable image quality.')
+                + ' Because the matching threshold has not been calibrated using an authorized '
+                'identity-verification dataset, this experimental result cannot independently '
+                'establish identity. Manual officer review is required.'
+            )
         elif sim <= cfg.cosine_no_match_threshold:
             assessment_explanation = (
                 'A low facial embedding similarity was observed between the document portrait and '
                 'submitted selfie on usable face crops. However, the matching threshold has not '
                 'been calibrated using an authorized identity-verification dataset. This '
                 'experimental result cannot independently establish identity or confirm a mismatch. '
-                'Manual officer verification is required.'
+                'Manual officer review is required.'
             )
         else:
             assessment_explanation = (
@@ -317,44 +365,42 @@ def build_presentation(obj: FaceVerification) -> dict[str, Any]:
                 'an authorized identity-verification dataset. This experimental result cannot '
                 'independently establish identity. Manual officer verification is required.'
             )
-    else:
-        assessment_explanation = obj.explanation or (
-            f'Cosine similarity {sim:.4f} evaluated against calibrated threshold configuration '
-            f'({obj.threshold_version or "calibrated"}).'
-        )
 
-    # 4. Independent liveness presentation
-    liveness_display_status = LIVENESS_LABELS.get(obj.liveness_status, str(obj.liveness_status).replace('_', ' '))
-    if obj.capture_source != 'camera' or obj.liveness_status == LivenessStatus.LIVENESS_NOT_VERIFIED:
+    # C. Independent liveness presentation
+    if is_static:
+        liveness_display_status = 'NOT VERIFIED — STATIC IMAGE'
         liveness_display_explanation = STATIC_UPLOAD_LIVENESS_MSG
     else:
+        liveness_display_status = LIVENESS_LABELS.get(obj.liveness_status, str(obj.liveness_status).replace('_', ' '))
         liveness_display_explanation = (obj.liveness_details or {}).get('explanation') or (
             'Passive single-frame anti-spoofing assessment is advisory only and does not prove physical presence.'
         )
 
-    # Reflect actual officer decision once recorded while never mutating AI output
+    # D. Independent officer decision label
     if obj.officer_review_decision == OfficerReviewDecision.APPROVED:
         decision_label = 'APPROVED'
     elif obj.officer_review_decision == OfficerReviewDecision.ESCALATED:
-        decision_label = 'ESCALATED'
+        decision_label = 'ESCALATED / MANUAL REVIEW'
     elif obj.officer_review_decision == OfficerReviewDecision.REJECTED:
         decision_label = 'REJECTED'
-    elif not calibrated or unusable or obj.manual_review_required:
-        decision_label = 'OFFICER REVIEW REQUIRED'
     else:
-        decision_label = 'SUBJECT TO STANDARD CHECKS'
+        decision_label = 'PENDING REVIEW'
 
     return {
         'assessment_status': assessment_status,
         'assessment_explanation': assessment_explanation,
         'similarity_interpretation': similarity_interpretation,
         'calibration_status': 'CALIBRATED' if calibrated else 'UNCALIBRATED',
+        'match_threshold': cfg.cosine_match_threshold,
+        'no_match_threshold': cfg.cosine_no_match_threshold,
         'decision_label': decision_label,
         'image_quality_summary': quality_summary_label,
         'document_quality_tier': doc_eff['tier'],
+        'document_quality_label': doc_eff['label'],
         'selfie_quality_tier': selfie_eff['tier'],
+        'selfie_quality_label': selfie_eff['label'],
         'liveness_display_status': liveness_display_status,
         'liveness_display_explanation': liveness_display_explanation,
         'requires_override_reason': requires_override_reason(obj),
-        'pipeline_stages': build_pipeline_stages(obj, assessment_status, cfg),
+        'pipeline_stages': build_pipeline_stages(obj, sim_stage_status=sim_stage_status, cfg=cfg),
     }

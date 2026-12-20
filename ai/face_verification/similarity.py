@@ -149,35 +149,38 @@ def evaluate_similarity_outcome(
 
     if sim >= config.cosine_match_threshold:
         outcome = 'MATCH'
-        presentation_status = 'MATCH THRESHOLD CALIBRATED'
-        interpretation = 'ABOVE CALIBRATED MATCH THRESHOLD'
+        presentation_status = 'HIGH SIMILARITY DETECTED'
+        similarity_stage_status = 'ABOVE_MATCH_THRESHOLD'
+        interpretation = 'ABOVE MATCH THRESHOLD'
         manual = degraded
         explanation = (
-            f'Cosine similarity {sim:.4f} meets the calibrated match threshold '
-            f'({config.cosine_match_threshold:.2f}). '
+            'The facial similarity score exceeds the configured calibrated match threshold. '
             + (
-                'Moderate image quality degradation noted — manual officer review required.'
+                'Moderate image quality degradation was observed, but the face crop remains usable for comparison. '
                 if degraded
-                else 'Final acceptance remains subject to liveness and document checks.'
+                else 'Both face crops meet usable quality requirements. '
             )
+            + 'Overall identity verification remains subject to liveness checks and officer review.'
         )
     elif sim <= config.cosine_no_match_threshold:
         outcome = 'NO_MATCH'
-        presentation_status = 'NO MATCH THRESHOLD CALIBRATED'
-        interpretation = 'BELOW CALIBRATED NON-MATCH THRESHOLD'
+        presentation_status = 'BELOW MATCH THRESHOLD'
+        similarity_stage_status = 'BELOW_MATCH_THRESHOLD'
+        interpretation = 'BELOW MATCH THRESHOLD'
         manual = True
         explanation = (
-            f'Cosine similarity {sim:.4f} falls below the calibrated non-match threshold '
-            f'({config.cosine_no_match_threshold:.2f}). Manual officer review is required.'
+            f'Cosine similarity {sim:.4f} falls below the configured non-match threshold '
+            f'({config.cosine_no_match_threshold:.3f}). Manual officer review is required.'
         )
     else:
         outcome = 'INCONCLUSIVE'
         presentation_status = 'REVIEW REQUIRED'
-        interpretation = 'BORDERLINE (CALIBRATED UNCERTAIN BAND)'
+        similarity_stage_status = 'UNCERTAIN_BORDERLINE'
+        interpretation = 'UNCERTAIN / BORDERLINE'
         manual = True
         explanation = (
             f'Cosine similarity {sim:.4f} falls in the calibrated uncertain band '
-            f'({config.cosine_no_match_threshold:.2f}–{config.cosine_match_threshold:.2f}). '
+            f'({config.cosine_no_match_threshold:.3f}–{config.cosine_match_threshold:.3f}). '
             'Manual officer verification is required.'
         )
 
@@ -185,6 +188,7 @@ def evaluate_similarity_outcome(
         'similarity_metric': 'cosine',
         'similarity_score': sim,
         'similarity_interpretation': interpretation,
+        'similarity_stage_status': similarity_stage_status,
         'presentation_status': presentation_status,
         'calibration_status': 'CALIBRATED',
         'threshold_version': config.threshold_version,

@@ -82,20 +82,29 @@ class TestFaceSimilarity(unittest.TestCase):
     def test_calibrated_threshold_boundaries(self):
         good_q = {'usable': True, 'quality_tier': 'GOOD', 'overall_status': 'GOOD'}
         bad_q = {'usable': False, 'quality_tier': 'UNUSABLE', 'overall_status': 'UNUSABLE'}
-        cfg = FaceEngineConfig(threshold_calibrated=True, cosine_match_threshold=0.40, cosine_no_match_threshold=0.25)
+        cfg = FaceEngineConfig(threshold_calibrated=True, cosine_match_threshold=0.363, cosine_no_match_threshold=0.25)
 
-        m = evaluate_similarity_outcome(0.40, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
-        self.assertEqual(m['outcome'], 'MATCH')
-        self.assertEqual(m['presentation_status'], 'MATCH THRESHOLD CALIBRATED')
-        self.assertEqual(m['calibration_status'], 'CALIBRATED')
+        exact_m = evaluate_similarity_outcome(0.363, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
+        self.assertEqual(exact_m['outcome'], 'MATCH')
+        self.assertEqual(exact_m['presentation_status'], 'HIGH SIMILARITY DETECTED')
+        self.assertEqual(exact_m['similarity_interpretation'], 'ABOVE MATCH THRESHOLD')
+        self.assertEqual(exact_m['similarity_stage_status'], 'ABOVE_MATCH_THRESHOLD')
+        self.assertEqual(exact_m['calibration_status'], 'CALIBRATED')
 
-        mid = evaluate_similarity_outcome(0.32, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
-        self.assertEqual(mid['outcome'], 'INCONCLUSIVE')
-        self.assertEqual(mid['presentation_status'], 'REVIEW REQUIRED')
+        just_below = evaluate_similarity_outcome(0.3629, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
+        self.assertEqual(just_below['outcome'], 'INCONCLUSIVE')
+        self.assertEqual(just_below['similarity_interpretation'], 'UNCERTAIN / BORDERLINE')
+        self.assertEqual(just_below['similarity_stage_status'], 'UNCERTAIN_BORDERLINE')
+
+        just_above_low = evaluate_similarity_outcome(0.2501, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
+        self.assertEqual(just_above_low['outcome'], 'INCONCLUSIVE')
+        self.assertEqual(just_above_low['similarity_interpretation'], 'UNCERTAIN / BORDERLINE')
 
         nm = evaluate_similarity_outcome(0.25, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
         self.assertEqual(nm['outcome'], 'NO_MATCH')
-        self.assertEqual(nm['presentation_status'], 'NO MATCH THRESHOLD CALIBRATED')
+        self.assertEqual(nm['presentation_status'], 'BELOW MATCH THRESHOLD')
+        self.assertEqual(nm['similarity_interpretation'], 'BELOW MATCH THRESHOLD')
+        self.assertEqual(nm['similarity_stage_status'], 'BELOW_MATCH_THRESHOLD')
 
         # Poor quality MUST yield INSUFFICIENT EVIDENCE instead of identity mismatch
         pq = evaluate_similarity_outcome(0.05, doc_quality=good_q, selfie_quality=bad_q, cfg=cfg)

@@ -240,7 +240,7 @@ class FaceVerificationAPITests(APITestCase):
         self.assertEqual(ver['assessment_status'], 'INSUFFICIENT EVIDENCE')
         self.assertIsNone(ver['similarity_score'])
         self.assertEqual(ver['liveness_status'], LivenessStatus.LIVENESS_NOT_VERIFIED)
-        self.assertEqual(ver['liveness_display_status'], 'LIVENESS NOT VERIFIED')
+        self.assertEqual(ver['liveness_display_status'], 'NOT VERIFIED — STATIC IMAGE')
         self.assertEqual(
             ver['liveness_display_explanation'],
             'Liveness not verified — a static image cannot establish physical presence.',
@@ -298,12 +298,12 @@ class FaceVerificationAPITests(APITestCase):
         self.assertEqual(hv['assessment_status'], 'HIGH SIMILARITY DETECTED')
         self.assertEqual(hv['similarity_interpretation'], 'HIGH SIMILARITY DETECTED (EXPERIMENTAL)')
         self.assertEqual(hv['calibration_status'], 'UNCALIBRATED')
-        self.assertEqual(hv['decision_label'], 'OFFICER REVIEW REQUIRED')
+        self.assertEqual(hv['decision_label'], 'PENDING REVIEW')
         self.assertAlmostEqual(hv['similarity_score'], 0.8842, places=4)
         self.assertIn('high facial embedding similarity', hv['assessment_explanation'].lower())
         self.assertIn('cannot independently establish identity', hv['assessment_explanation'])
         self.assertNotIn('88.42%', hv['assessment_explanation'])
-        self.assertEqual(hv['liveness_display_status'], 'LIVENESS NOT VERIFIED')
+        self.assertEqual(hv['liveness_display_status'], 'NOT VERIFIED — STATIC IMAGE')
         self.assertEqual(
             hv['liveness_display_explanation'],
             'Liveness not verified — a static image cannot establish physical presence.',
@@ -412,7 +412,7 @@ class FaceVerificationAPITests(APITestCase):
         self.assertEqual(ver['similarity_interpretation'], 'HIGH SIMILARITY – MANUAL REVIEW (EXPERIMENTAL)')
         self.assertEqual(ver['document_quality_tier'], 'DEGRADED')
         self.assertEqual(ver['selfie_quality_tier'], 'GOOD')
-        self.assertEqual(ver['decision_label'], 'OFFICER REVIEW REQUIRED')
+        self.assertEqual(ver['decision_label'], 'PENDING REVIEW')
         self.assertEqual(ver['verification_status'], FaceVerificationStatus.INCONCLUSIVE)
         self.assertAlmostEqual(ver['similarity_score'], 0.9261, places=4)
         self.assertEqual(ver['calibration_status'], 'UNCALIBRATED')
@@ -433,10 +433,11 @@ class FaceVerificationAPITests(APITestCase):
             )
         ver2 = res2.data['data']['verification']
         self.assertEqual(ver2['assessment_status'], 'INSUFFICIENT EVIDENCE')
-        self.assertEqual(ver2['similarity_interpretation'], 'INSUFFICIENT IMAGE QUALITY')
+        self.assertEqual(ver2['similarity_interpretation'], 'INSUFFICIENT EVIDENCE')
         self.assertEqual(ver2['document_quality_tier'], 'UNUSABLE')
 
     def test_calibrated_thresholds_and_live_camera_evidence(self):
+        # 1. Calibrated match with live camera evidence (advisory)
         m_res = self._run_mocked_verify(
             sim=0.71, calibrated=True,
             ver_status=FaceVerificationStatus.MATCH,
@@ -444,11 +445,13 @@ class FaceVerificationAPITests(APITestCase):
             capture_source='camera',
         )
         mv = m_res.data['data']['verification']
-        self.assertEqual(mv['assessment_status'], 'MATCH THRESHOLD CALIBRATED')
+        self.assertEqual(mv['assessment_status'], 'HIGH FACIAL SIMILARITY DETECTED')
+        self.assertEqual(mv['similarity_interpretation'], 'ABOVE MATCH THRESHOLD')
         self.assertEqual(mv['calibration_status'], 'CALIBRATED')
-        self.assertEqual(mv['liveness_display_status'], 'LIVE EVIDENCE')
+        self.assertEqual(mv['liveness_display_status'], 'ADVISORY — LIVE EVIDENCE')
         self.assertFalse(mv['requires_override_reason'])
 
+        # 2. Below threshold (different person)
         nm_res = self._run_mocked_verify(
             sim=0.15, calibrated=True,
             ver_status=FaceVerificationStatus.NO_MATCH,
@@ -456,8 +459,10 @@ class FaceVerificationAPITests(APITestCase):
             capture_source='camera',
         )
         nmv = nm_res.data['data']['verification']
-        self.assertEqual(nmv['assessment_status'], 'NO MATCH THRESHOLD CALIBRATED')
+        self.assertEqual(nmv['assessment_status'], 'BELOW MATCH THRESHOLD')
+        self.assertEqual(nmv['similarity_interpretation'], 'BELOW MATCH THRESHOLD')
 
+        # 3. Static upload + high similarity MUST decouple similarity from liveness
         nv_res = self._run_mocked_verify(
             sim=0.65, calibrated=True,
             ver_status=FaceVerificationStatus.LIVENESS_NOT_VERIFIED,
@@ -465,11 +470,110 @@ class FaceVerificationAPITests(APITestCase):
             capture_source='upload',
         )
         nvv = nv_res.data['data']['verification']
-        self.assertEqual(nvv['assessment_status'], 'NOT VERIFIED')
+        self.assertEqual(nvv['assessment_status'], 'HIGH FACIAL SIMILARITY DETECTED')
+        self.assertEqual(nvv['similarity_interpretation'], 'ABOVE MATCH THRESHOLD')
+        self.assertEqual(nvv['liveness_display_status'], 'NOT VERIFIED — STATIC IMAGE')
         self.assertEqual(
             nvv['liveness_display_explanation'],
             'Liveness not verified — a static image cannot establish physical presence.',
         )
+
+    def test_decoupled_09318_regression_and_boundary_cases(self):
+        # Exact reported scenario: 0.9318 vs 0.363 calibrated, degraded-usable doc, good selfie,
+        # static upload -> DB verification_status='LIVENESS_NOT_VERIFIED', officer ESCALATED
+        degraded_doc = {
+            'usable': True,
+            'quality_tier': 'DEGRADED',
+            'overall_status': 'DEGRADED',
+            'metrics': {'face_width': 112, 'face_height': 142, 'sharpness_laplacian': 30.0, 'mean_brightness': 222.0, 'overexposed_ratio': 0.22, 'underexposed_ratio': 0.0, 'yaw_ratio': 0.1},
+        }
+        good_selfie = {
+            'usable': True,
+            'quality_tier': 'GOOD',
+            'overall_status': 'GOOD',
+            'metrics': {'face_width': 250, 'face_height': 300, 'sharpness_laplacian': 120.0, 'mean_brightness': 128.0, 'overexposed_ratio': 0.0, 'underexposed_ratio': 0.0, 'yaw_ratio': 0.05},
+        }
+        with patch.dict('os.environ', {'VERISHIELD_FACE_MATCH_THRESHOLD': '0.363', 'VERISHIELD_FACE_NO_MATCH_THRESHOLD': '0.25'}):
+            fake_pipe = MagicMock()
+            fake_pipe.verify_bytes.return_value = {
+                'verification_status': FaceVerificationStatus.LIVENESS_NOT_VERIFIED,
+                'model_name': 'face_recognition_sface_2021dec',
+                'model_version': '2021dec',
+                'detector_model': 'face_detection_yunet_2023mar',
+                'similarity_metric': 'cosine',
+                'similarity_score': 0.9318,
+                'threshold_version': 'sface-opencv-zoo-lfw-ref-0.363',
+                'threshold_calibrated': True,
+                'document_face': {'detected': True, 'face_count': 1},
+                'selfie_face': {'detected': True, 'face_count': 1},
+                'document_quality': degraded_doc,
+                'selfie_quality': good_selfie,
+                'liveness': {'status': LivenessStatus.LIVENESS_NOT_VERIFIED, 'advisory_only': True, 'validated_liveness': False},
+                'manual_review_required': True,
+                'explanation': 'Positive similarity.',
+                'probability_disclaimer': 'Cosine similarity is NOT a percentage probability of identity.',
+                'stages': [],
+                'processing_time_ms': 463,
+            }
+            with patch('ai.face_verification.get_face_pipeline', return_value=fake_pipe):
+                s = SimpleUploadedFile('passport_match.jpg', _make_img_bytes('JPEG'), content_type='image/jpeg')
+                res = self.client.post(
+                    f'/api/face-verification/screenings/{self.screening_id}/verify/',
+                    {'selfie': s, 'consent_given': 'true', 'capture_source': 'upload'},
+                    format='multipart',
+                )
+            vid = res.data['data']['verification']['id']
+            v = res.data['data']['verification']
+            self.assertEqual(v['assessment_status'], 'HIGH FACIAL SIMILARITY DETECTED')
+            self.assertEqual(v['similarity_interpretation'], 'ABOVE MATCH THRESHOLD')
+            self.assertNotIn('BORDERLINE', v['similarity_interpretation'])
+            self.assertAlmostEqual(v['match_threshold'], 0.363, places=3)
+            self.assertEqual(v['document_quality_label'], 'DEGRADED (USABLE)')
+            self.assertEqual(v['selfie_quality_label'], 'GOOD')
+            self.assertEqual(v['liveness_display_status'], 'NOT VERIFIED — STATIC IMAGE')
+            self.assertEqual(v['decision_label'], 'PENDING REVIEW')
+            self.assertIn('exceeds the configured calibrated match threshold', v['assessment_explanation'])
+            self.assertIn('moderate quality degradation', v['assessment_explanation'])
+            self.assertIn('Static-image liveness has not been verified', v['assessment_explanation'])
+
+            smap = {st['key']: st['status'] for st in v['pipeline_stages']}
+            self.assertEqual(len(v['pipeline_stages']), 9)
+            self.assertEqual(smap['similarity_analysis'], 'ABOVE_MATCH_THRESHOLD')
+            self.assertEqual(smap['liveness_assessment'], 'NOT_VERIFIED')
+            self.assertEqual(smap['officer_review'], 'PENDING_REVIEW')
+
+            # Officer ESCALATED must NEVER rewrite similarity interpretation or score
+            esc = self.client.post(
+                f'/api/face-verification/{vid}/review/',
+                {'decision': 'ESCALATED', 'notes': 'Secondary liveness check requested.'},
+                format='json',
+            )
+            ev = esc.data['data']['verification']
+            self.assertEqual(ev['decision_label'], 'ESCALATED / MANUAL REVIEW')
+            self.assertEqual(ev['similarity_interpretation'], 'ABOVE MATCH THRESHOLD')
+            self.assertEqual(ev['liveness_display_status'], 'NOT VERIFIED — STATIC IMAGE')
+            self.assertAlmostEqual(ev['similarity_score'], 0.9318, places=4)
+            esmap = {st['key']: st['status'] for st in ev['pipeline_stages']}
+            self.assertEqual(esmap['officer_review'], 'ESCALATED')
+            self.assertEqual(esmap['similarity_analysis'], 'ABOVE_MATCH_THRESHOLD')
+
+            # Officer APPROVED after valid review preserves AI interpretation
+            app = self.client.post(
+                f'/api/face-verification/{vid}/review/',
+                {'decision': 'APPROVED', 'notes': 'Confirmed subject identity in person.'},
+                format='json',
+            )
+            av = app.data['data']['verification']
+            self.assertEqual(av['decision_label'], 'APPROVED')
+            self.assertEqual(av['similarity_interpretation'], 'ABOVE MATCH THRESHOLD')
+
+            # Boundary cases around 0.363 and 0.25
+            b_exact = self._run_mocked_verify(sim=0.363, calibrated=True, ver_status=FaceVerificationStatus.LIVENESS_NOT_VERIFIED, liveness_status=LivenessStatus.LIVENESS_NOT_VERIFIED)
+            self.assertEqual(b_exact.data['data']['verification']['similarity_interpretation'], 'ABOVE MATCH THRESHOLD')
+            b_border = self._run_mocked_verify(sim=0.3629, calibrated=True, ver_status=FaceVerificationStatus.INCONCLUSIVE, liveness_status=LivenessStatus.LIVENESS_NOT_VERIFIED)
+            self.assertEqual(b_border.data['data']['verification']['similarity_interpretation'], 'UNCERTAIN / BORDERLINE')
+            b_low = self._run_mocked_verify(sim=0.25, calibrated=True, ver_status=FaceVerificationStatus.NO_MATCH, liveness_status=LivenessStatus.LIVENESS_NOT_VERIFIED)
+            self.assertEqual(b_low.data['data']['verification']['similarity_interpretation'], 'BELOW MATCH THRESHOLD')
 
     def test_missing_model_weights_and_failed_inference(self):
         miss_pipe = MagicMock()
