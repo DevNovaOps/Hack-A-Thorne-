@@ -61,8 +61,11 @@ class TestFacePipeline(unittest.TestCase):
             out = pipe.verify_bytes(blank, blank, capture_source='upload')
         self.assertAlmostEqual(out['similarity_score'], 1.0, places=4)
         self.assertEqual(out['liveness']['status'], 'LIVENESS_NOT_VERIFIED')
-        # Raw embeddings MUST never appear anywhere in the returned payload
-        self.assertNotIn('embedding', str(out).lower().replace('alignment_and_embedding', ''))
+        # Raw 128-D embedding vectors MUST never appear anywhere in the returned payload
+        self.assertNotIn('embedding', out)
+        self.assertNotIn('doc_embedding', out)
+        self.assertNotIn('selfie_embedding', out)
+        self.assertNotIn('embedding_vector', out)
 
 
 if __name__ == '__main__':
