@@ -112,6 +112,8 @@ def analyze_image_integrity(bgr_image: np.ndarray, mime_type: str, analysis_id, 
 
     metrics = {
         'mime_type': mime_type,
+        'page_num': int(page_num),
+        'source_type': 'pdf_rendered_page' if mime_type == 'application/pdf' else 'original_image',
         'image_width': int(w),
         'image_height': int(h),
         'block_size': int(block),

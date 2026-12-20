@@ -1,5 +1,6 @@
 """REST API views for forensic tampering detection with strict ownership & private evidence streaming."""
 
+import pymupdf
 from django.http import FileResponse
 from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied
@@ -7,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.documents.models import Document
+from apps.documents.storage import private_document_storage
 from apps.forensics.models import ForensicAnalysis, ForensicAnalysisStatus
 from apps.forensics.services.evidence import ALLOWED_EVIDENCE_KEYS, open_evidence_file
 from apps.forensics.services.pipeline import run_forensic_analysis
@@ -17,6 +19,18 @@ from .serializers import (
     ForensicAnalysisSummarySerializer,
     ForensicFindingSerializer,
 )
+
+
+def _get_document_page_count(document: Document) -> int:
+    if document.mime_type != 'application/pdf':
+        return 1
+    try:
+        with private_document_storage.open_file(document.file_path) as fh:
+            raw = fh.read()
+        with pymupdf.open(stream=raw, filetype='pdf') as pdf_doc:
+            return max(1, pdf_doc.page_count)
+    except Exception:
+        return 1
 
 
 def _get_owned_document(document_id, user) -> Document:
@@ -40,16 +54,26 @@ def _get_owned_analysis(analysis_id, user) -> ForensicAnalysis:
 
 
 class DocumentForensicAnalyzeView(APIView):
-    """Trigger forensic tampering analysis on an owned private document."""
+    """Trigger forensic tampering analysis on an owned private document (or specific PDF page)."""
 
     permission_classes = [IsAuthenticated]
 
     def post(self, request, document_id):
         document = _get_owned_document(document_id, request.user)
         try:
-            page_num = max(1, int(request.data.get('page', 1) or 1))
+            page_num = int(request.data.get('page', 1) or 1)
         except (TypeError, ValueError):
-            page_num = 1
+            return error_response(
+                message='Page number must be a positive integer.',
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        page_count = _get_document_page_count(document)
+        if page_num < 1 or page_num > page_count:
+            return error_response(
+                message=f'Requested page {page_num} is out of range (1–{page_count}).',
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
 
         analysis = run_forensic_analysis(
             document=document,
@@ -71,6 +95,8 @@ class DocumentForensicAnalyzeView(APIView):
                 'analysis': ForensicAnalysisSerializer(analysis).data,
                 'findings': ForensicFindingSerializer(analysis.findings.all(), many=True).data,
                 'summary': analysis.summary,
+                'page_count': page_count,
+                'analyzed_page': page_num,
             },
             message='Forensic analysis completed successfully',
             status_code=status.HTTP_201_CREATED,
@@ -78,25 +104,62 @@ class DocumentForensicAnalyzeView(APIView):
 
 
 class DocumentForensicResultsView(APIView):
-    """Retrieve latest forensic analysis, findings, and version history for an owned document."""
+    """Retrieve latest forensic analysis (optionally filtered strictly by ?page=<n>) and version history."""
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request, document_id):
         document = _get_owned_document(document_id, request.user)
-        analyses = ForensicAnalysis.objects.filter(document=document).order_by('-version')
-        latest = (
-            ForensicAnalysis.objects.filter(document=document)
-            .prefetch_related('findings')
-            .order_by('-version')
-            .first()
+        all_analyses = list(ForensicAnalysis.objects.filter(document=document).order_by('-version'))
+        analyzed_pages = sorted(
+            {
+                int((a.summary or {}).get('analyzed_page') or 1)
+                for a in all_analyses
+                if a.status != ForensicAnalysisStatus.ANALYSIS_FAILED
+            }
         )
+        page_count = max(
+            [_get_document_page_count(document)]
+            + [int((a.summary or {}).get('page_count') or 1) for a in all_analyses]
+        )
+
+        raw_page = request.query_params.get('page')
+        requested_page = None
+        if raw_page is not None and str(raw_page).strip() != '':
+            try:
+                requested_page = int(raw_page)
+            except (TypeError, ValueError):
+                return error_response(
+                    message='Query parameter "page" must be a positive integer.',
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            if requested_page < 1 or requested_page > page_count:
+                return error_response(
+                    message=f'Requested page {requested_page} is out of range (1–{page_count}).',
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+        latest = None
+        if requested_page is not None:
+            # Strictly match the requested page so overlays from another page are NEVER returned
+            match = next(
+                (a for a in all_analyses if int((a.summary or {}).get('analyzed_page') or 1) == requested_page),
+                None,
+            )
+            if match is not None:
+                latest = ForensicAnalysis.objects.prefetch_related('findings').get(pk=match.pk)
+        elif all_analyses:
+            latest = ForensicAnalysis.objects.prefetch_related('findings').get(pk=all_analyses[0].pk)
+
         return success_response(
             data={
                 'analysis': ForensicAnalysisSerializer(latest).data if latest else None,
                 'findings': ForensicFindingSerializer(latest.findings.all(), many=True).data if latest else [],
                 'summary': latest.summary if latest else None,
-                'analyses': ForensicAnalysisSummarySerializer(analyses, many=True).data,
+                'analyses': ForensicAnalysisSummarySerializer(all_analyses, many=True).data,
+                'page_count': page_count,
+                'analyzed_pages': analyzed_pages,
+                'requested_page': requested_page,
             },
             message='Forensic results retrieved successfully',
         )

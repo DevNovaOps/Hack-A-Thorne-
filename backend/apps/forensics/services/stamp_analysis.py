@@ -57,10 +57,23 @@ def analyze_stamps_and_signatures(
                 continue
             local_noise = _estimate_noise_mad(gray[y:y + bh, x:x + bw])
             ela_val = float(ela_gray[y:y + bh, x:x + bw].mean()) if ela_gray is not None else None
-            bp = build_box_payload(x, y, x + bw, y + bh, w, h, page=page_num, label=f'Ink Region {len(candidates) + 1}')
+            # Distinguish stamp-like seals vs thin ink signatures vs solid colored artwork (heuristic only)
+            perimeter = cv2.arcLength(cnt, True)
+            circularity = (4.0 * np.pi * area) / max(1.0, perimeter * perimeter)
+            if circularity >= 0.42 and 0.05 <= ink_density <= 0.55 and 0.55 <= aspect <= 1.85:
+                region_kind = 'stamp_candidate'
+            elif (aspect >= 2.0 or aspect <= 0.5) and ink_density <= 0.25:
+                region_kind = 'handwritten_ink_or_signature'
+            elif ink_density >= 0.50:
+                region_kind = 'colored_artwork_or_banner'
+            else:
+                region_kind = 'other_colored_region'
+            bp = build_box_payload(x, y, x + bw, y + bh, w, h, page=page_num, label=f'{region_kind.replace("_", " ").title()} {len(candidates) + 1}')
             candidates.append(
                 {
                     **bp,
+                    'region_classification': region_kind,
+                    'circularity': round(float(circularity), 3),
                     'ink_channel': ink_label,
                     'ink_density': round(ink_density, 3),
                     'area_ratio': round(area / float(max(1, h * w)), 4),
