@@ -9,12 +9,19 @@ from rest_framework.views import APIView
 
 from apps.documents.models import Document
 from apps.documents.storage import private_document_storage
-from apps.forensics.models import ForensicAnalysis, ForensicAnalysisStatus
+from apps.forensics.models import (
+    AIForensicAnalysis,
+    AIForensicStatus,
+    ForensicAnalysis,
+    ForensicAnalysisStatus,
+)
+from apps.forensics.services.ai_engine import get_ai_models_status, run_ai_forensic_analysis
 from apps.forensics.services.evidence import ALLOWED_EVIDENCE_KEYS, open_evidence_file
 from apps.forensics.services.pipeline import run_forensic_analysis
 from common.responses import error_response, success_response
 
 from .serializers import (
+    AIForensicAnalysisSerializer,
     ForensicAnalysisSerializer,
     ForensicAnalysisSummarySerializer,
     ForensicFindingSerializer,
@@ -215,6 +222,172 @@ class ForensicEvidenceContentView(APIView):
 
         response = FileResponse(fh, content_type='image/png')
         response['Content-Disposition'] = f'inline; filename="{evidence_key}.png"'
+        response['X-Content-Type-Options'] = 'nosniff'
+        response['Cache-Control'] = 'private, no-store'
+        return response
+
+
+def _get_owned_ai_analysis(analysis_id, user) -> AIForensicAnalysis:
+    try:
+        analysis = AIForensicAnalysis.objects.get(pk=analysis_id)
+    except (AIForensicAnalysis.DoesNotExist, ValueError) as exc:
+        raise NotFound('AI forensic analysis not found.') from exc
+    if analysis.user_id != user.id:
+        raise PermissionDenied('You do not have permission to access this AI forensic analysis.')
+    return analysis
+
+
+class DocumentAIForensicAnalyzeView(APIView):
+    """Run independent deep-learning forensic model inference on an owned document or PDF page."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, document_id):
+        document = _get_owned_document(document_id, request.user)
+        try:
+            page_num = int(request.data.get('page', 1) or 1)
+        except (TypeError, ValueError):
+            return error_response(
+                message='Page number must be a positive integer.',
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        page_count = _get_document_page_count(document)
+        if page_num < 1 or page_num > page_count:
+            return error_response(
+                message=f'Requested page {page_num} is out of range (1–{page_count}).',
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        model_name = str(request.data.get('model') or 'trufor').strip().lower()
+        analysis = run_ai_forensic_analysis(
+            document=document,
+            user=request.user,
+            page_num=page_num,
+            model_name=model_name,
+            request=request,
+        )
+        serialized = AIForensicAnalysisSerializer(analysis).data
+
+        if analysis.status == AIForensicStatus.MODEL_UNAVAILABLE:
+            return error_response(
+                message=analysis.error_message or 'Selected AI forensic model is unavailable.',
+                errors={'analysis': serialized},
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        if analysis.status in {AIForensicStatus.UNSUPPORTED_FORMAT, AIForensicStatus.ANALYSIS_FAILED}:
+            return error_response(
+                message=analysis.error_message or 'AI forensic analysis failed.',
+                errors={'analysis': serialized},
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            )
+
+        return success_response(
+            data={
+                'analysis': serialized,
+                'page_count': page_count,
+                'analyzed_page': page_num,
+            },
+            message='AI forensic analysis completed successfully',
+            status_code=status.HTTP_201_CREATED,
+        )
+
+
+class DocumentAIForensicResultsView(APIView):
+    """Retrieve persisted AI forensic results (strictly filtered by ?page= and optional ?model=)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, document_id):
+        document = _get_owned_document(document_id, request.user)
+        page_count = _get_document_page_count(document)
+        qs = AIForensicAnalysis.objects.filter(document=document).order_by('-created_at')
+
+        model_filter = (request.query_params.get('model') or '').strip().lower()
+        if model_filter:
+            qs = qs.filter(model_name=model_filter)
+
+        all_analyses = list(qs)
+        analyzed_pages = sorted(
+            {a.page_num for a in all_analyses if a.status == AIForensicStatus.COMPLETED}
+        )
+
+        raw_page = request.query_params.get('page')
+        requested_page = None
+        if raw_page is not None and str(raw_page).strip() != '':
+            try:
+                requested_page = int(raw_page)
+            except (TypeError, ValueError):
+                return error_response(
+                    message='Query parameter "page" must be a positive integer.',
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+            if requested_page < 1 or requested_page > page_count:
+                return error_response(
+                    message=f'Requested page {requested_page} is out of range (1–{page_count}).',
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                )
+
+        latest = None
+        if requested_page is not None:
+            latest = next((a for a in all_analyses if a.page_num == requested_page), None)
+        elif all_analyses:
+            latest = all_analyses[0]
+
+        models_status = get_ai_models_status()
+        return success_response(
+            data={
+                'analysis': AIForensicAnalysisSerializer(latest).data if latest else None,
+                'analyses': AIForensicAnalysisSerializer(all_analyses[:20], many=True).data,
+                'page_count': page_count,
+                'analyzed_pages': analyzed_pages,
+                'requested_page': requested_page,
+                'models': models_status['models'],
+                'device_info': models_status['device_info'],
+            },
+            message='AI forensic results retrieved successfully',
+        )
+
+
+class AIForensicAnalysisDetailView(APIView):
+    """Retrieve a single AI forensic analysis record by UUID (ownership enforced)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, analysis_id):
+        analysis = _get_owned_ai_analysis(analysis_id, request.user)
+        return success_response(
+            data={'analysis': AIForensicAnalysisSerializer(analysis).data},
+            message='AI forensic analysis retrieved successfully',
+        )
+
+
+class AIForensicEvidenceContentView(APIView):
+    """Stream private AI localization or reliability map PNG strictly to the authenticated owner."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, analysis_id):
+        analysis = _get_owned_ai_analysis(analysis_id, request.user)
+        kind = (request.query_params.get('kind') or 'localization').strip().lower()
+        if kind == 'localization':
+            rel_path = analysis.localization_artifact_path
+            filename = 'ai_localization_heatmap.png'
+        elif kind == 'reliability':
+            rel_path = analysis.reliability_artifact_path
+            filename = 'ai_reliability_map.png'
+        else:
+            raise NotFound('Requested AI evidence kind is not valid (use "localization" or "reliability").')
+
+        if not rel_path:
+            raise NotFound(f'AI {kind} evidence artifact is not available for this analysis.')
+        try:
+            fh = open_evidence_file(rel_path)
+        except FileNotFoundError as exc:
+            raise NotFound('Stored AI evidence image could not be located.') from exc
+
+        response = FileResponse(fh, content_type='image/png')
+        response['Content-Disposition'] = f'inline; filename="{filename}"'
         response['X-Content-Type-Options'] = 'nosniff'
         response['Cache-Control'] = 'private, no-store'
         return response

@@ -657,3 +657,99 @@ class Phase3OCRAndValidationTests(APITestCase):
         self.assertEqual(by_key['vehicle_categories'], 'MCWG, LMV, TRANS')
         self.assertEqual(by_key['issuing_authority'], 'MH03 2008261')
         self.assertEqual(by_key['address'], 'KAMLA RAMAN NAGAR, BAIGANWADI, GOVANDI, MUMBAI., PIN: 400043')
+
+    def test_regression_damaged_passport_given_names_and_full_name_composition(self):
+        """Exact damage_passport.pdf OCR line geometry: '/Given Name(s)' must map to the line below, never '(s)'."""
+        from apps.ocr.services.extractor import extract_structured_fields
+        from apps.ocr.services.mrz import parse_mrz
+
+        lines = [
+            {'text': 'HRGTUTTGU IREPUBLIC OF INDIA', 'confidence': 91.0, 'page': 1, 'box': [[686, 139], [1661, 143], [1661, 204], [686, 200]]},
+            {'text': 'SP003369', 'confidence': 99.95, 'page': 1, 'box': [[1751, 308], [2172, 304], [2172, 354], [1751, 359]]},
+            {'text': '34/Surname', 'confidence': 92.0, 'page': 1, 'box': [[859, 399], [1108, 402], [1108, 437], [859, 434]]},
+            {'text': 'THAPLIYAL', 'confidence': 99.99, 'page': 1, 'box': [[858, 446], [1134, 448], [1134, 495], [858, 493]]},
+            {'text': '/Given Name(s)', 'confidence': 93.0, 'page': 1, 'box': [[858, 507], [1270, 511], [1270, 550], [858, 545]]},
+            {'text': 'GARIMA', 'confidence': 99.98, 'page': 1, 'box': [[859, 560], [1059, 560], [1059, 607], [859, 607]]},
+            {'text': 'fo/Sex', 'confidence': 88.0, 'page': 1, 'box': [[1392, 616], [1533, 619], [1532, 664], [1391, 661]]},
+            {'text': '/ Date of Birth', 'confidence': 91.0, 'page': 1, 'box': [[859, 618], [1184, 622], [1184, 661], [859, 657]]},
+            {'text': 'F', 'confidence': 99.0, 'page': 1, 'box': [[1437, 669], [1476, 669], [1476, 718], [1437, 718]]},
+            {'text': '01/07/1994', 'confidence': 99.99, 'page': 1, 'box': [[859, 673], [1122, 673], [1122, 717], [859, 717]]},
+            {'text': 'P<INDTHAPLIYAL<<GARIMA<<<<<<<<<<<<<<<<<<<<<<', 'confidence': 96.0, 'page': 1, 'box': [[192, 1283], [2123, 1285], [2123, 1336], [192, 1333]]},
+            {'text': 'SP0033692IND9407015F34090281065269546124<78', 'confidence': 95.0, 'page': 1, 'box': [[191, 1388], [2120, 1391], [2120, 1445], [191, 1442]]},
+        ]
+        mrz = parse_mrz(lines)
+        self.assertTrue(mrz['detected'])
+        self.assertTrue(mrz['malformed'])
+        self.assertFalse(mrz['valid'])
+        self.assertEqual(mrz['surname'], 'THAPLIYAL')
+        self.assertEqual(mrz['given_names'], 'GARIMA')
+
+        ext = extract_structured_fields(DocumentType.PASSPORT, lines, mrz, 'en')
+        by_key = {f['field_name']: f for f in ext}
+        self.assertEqual(by_key['surname']['extracted_value'], 'THAPLIYAL')
+        self.assertEqual(by_key['given_names']['extracted_value'], 'GARIMA')
+        self.assertEqual(by_key['given_names']['source'], 'visual')
+        self.assertEqual(by_key['full_name']['extracted_value'], 'GARIMA THAPLIYAL')
+        self.assertEqual(by_key['full_name']['source'], 'composed_visual')
+        self.assertEqual(by_key['sex']['extracted_value'], 'Female')
+
+    def test_regression_passport_given_name_variations_and_mrz_disagreement(self):
+        from apps.ocr.services.extractor import extract_structured_fields
+        from apps.ocr.models import FieldExtractionStatus
+
+        # 1) Bilingual English/French + multiple given names + tilted polygon
+        bi_lines = [
+            {'text': 'Surname / Nom', 'confidence': 95.0, 'page': 1, 'box': [[100, 100], [320, 110], [320, 135], [100, 125]]},
+            {'text': 'SHARMA', 'confidence': 98.0, 'page': 1, 'box': [[100, 142], [260, 152], [260, 178], [100, 168]]},
+            {'text': 'Given Name(s) / Prénom', 'confidence': 94.0, 'page': 1, 'box': [[100, 190], [420, 200], [420, 226], [100, 216]]},
+            {'text': 'ARJUN VIKRAM', 'confidence': 97.5, 'page': 1, 'box': [[100, 232], [350, 242], [350, 268], [100, 258]]},
+        ]
+        res_bi = {f['field_name']: f for f in extract_structured_fields(DocumentType.PASSPORT, bi_lines, {'detected': False}, 'en')}
+        self.assertEqual(res_bi['given_names']['extracted_value'], 'ARJUN VIKRAM')
+        self.assertEqual(res_bi['surname']['extracted_value'], 'SHARMA')
+        self.assertEqual(res_bi['full_name']['extracted_value'], 'ARJUN VIKRAM SHARMA')
+
+        # 2) OCR typo variations ('Giv en Names', 'Given Narnes') + Hindi bilingual label
+        for label in ('Giv en Names', 'Given Narnes', 'दिया गया नाम / Given Name(s)'):
+            typo_lines = [
+                {'text': 'Surname', 'confidence': 95.0, 'page': 1, 'box': [[50, 50], [200, 50], [200, 75], [50, 75]]},
+                {'text': 'VERMA', 'confidence': 98.0, 'page': 1, 'box': [[50, 82], [180, 82], [180, 110], [50, 110]]},
+                {'text': label, 'confidence': 92.0, 'page': 1, 'box': [[50, 120], [320, 120], [320, 145], [50, 145]]},
+                {'text': 'NEHA', 'confidence': 97.0, 'page': 1, 'box': [[50, 152], [170, 152], [170, 180], [50, 180]]},
+            ]
+            out = {f['field_name']: f for f in extract_structured_fields(DocumentType.PASSPORT, typo_lines, {'detected': False}, 'en')}
+            self.assertEqual(out['given_names']['extracted_value'], 'NEHA', f'Failed for label: {label}')
+            self.assertEqual(out['full_name']['extracted_value'], 'NEHA VERMA', f'Failed full_name for label: {label}')
+
+        # 3) Partially obscured Given Names (no visual value, no MRZ) must stay NOT_DETECTED (never fabricated)
+        obscured_lines = [
+            {'text': 'Surname', 'confidence': 95.0, 'page': 1, 'box': [[50, 50], [200, 50], [200, 75], [50, 75]]},
+            {'text': 'PATEL', 'confidence': 96.0, 'page': 1, 'box': [[50, 82], [180, 82], [180, 110], [50, 110]]},
+            {'text': '/Given Name(s)', 'confidence': 90.0, 'page': 1, 'box': [[50, 120], [260, 120], [260, 145], [50, 145]]},
+            {'text': '##', 'confidence': 35.0, 'page': 1, 'box': [[50, 152], [100, 152], [100, 175], [50, 175]]},
+        ]
+        out_obs = {f['field_name']: f for f in extract_structured_fields(DocumentType.PASSPORT, obscured_lines, {'detected': False}, 'en')}
+        self.assertEqual(out_obs['given_names']['extraction_status'], FieldExtractionStatus.NOT_DETECTED)
+        self.assertEqual(out_obs['given_names']['extracted_value'], '')
+        self.assertEqual(out_obs['surname']['extracted_value'], 'PATEL')
+
+        # 4) Visual vs MRZ disagreement must flag REQUIRES_REVIEW without silently overwriting visual value
+        disagree_mrz = {
+            'detected': True,
+            'surname': 'KUMAR',
+            'given_names': 'ROHAN',
+            'full_name': 'ROHAN KUMAR',
+            'confidence': 97.0,
+            'page': 1,
+        }
+        disagree_lines = [
+            {'text': 'Surname', 'confidence': 95.0, 'page': 1, 'box': [[50, 50], [200, 50], [200, 75], [50, 75]]},
+            {'text': 'KUMAR', 'confidence': 98.0, 'page': 1, 'box': [[50, 82], [180, 82], [180, 110], [50, 110]]},
+            {'text': '/Given Name(s)', 'confidence': 95.0, 'page': 1, 'box': [[50, 120], [260, 120], [260, 145], [50, 145]]},
+            {'text': 'ROHIT', 'confidence': 98.0, 'page': 1, 'box': [[50, 152], [180, 152], [180, 180], [50, 180]]},
+        ]
+        out_dis = {f['field_name']: f for f in extract_structured_fields(DocumentType.PASSPORT, disagree_lines, disagree_mrz, 'en')}
+        self.assertEqual(out_dis['given_names']['extracted_value'], 'ROHIT')
+        self.assertEqual(out_dis['given_names']['source'], 'visual_mrz_mismatch')
+        self.assertEqual(out_dis['given_names']['extraction_status'], FieldExtractionStatus.REQUIRES_REVIEW)
+        self.assertEqual(out_dis['full_name']['extraction_status'], FieldExtractionStatus.REQUIRES_REVIEW)

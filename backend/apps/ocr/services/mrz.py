@@ -239,11 +239,18 @@ def parse_mrz(lines: list[dict]) -> dict:
             if 44 < len(l2) <= 46 and re.match(r'^<{10,}$', l2[28:-1]):
                 l2 = l2[:43] + l2[-1]
             if len(l2) != 44:
+                # Still expose line 1 name fields for secondary visual cross-validation while keeping valid=False
+                partial_country = p1[2:5].replace('<', '').strip() if len(p1) >= 5 else ''
+                partial_sur, partial_given, partial_full = _split_names(p1[5:44]) if len(p1) >= 12 and '<<' in p1[5:] else ('', '', '')
                 return {
                     'detected': True,
                     'format': 'TD3',
                     'malformed': True,
                     'valid': False,
+                    'issuing_country': partial_country,
+                    'surname': partial_sur,
+                    'given_names': partial_given,
+                    'full_name': partial_full,
                     'checks': [
                         {
                             'field': 'line_length',
@@ -255,6 +262,8 @@ def parse_mrz(lines: list[dict]) -> dict:
                     'raw_lines': [candidates[i]['raw'], candidates[i + 1]['raw']],
                     'normalized_lines': [p1, l2],
                     'check_digits': {'all_valid': False},
+                    'confidence': min(candidates[i].get('confidence') or 0.0, candidates[i + 1].get('confidence') or 0.0),
+                    'page': candidates[i].get('page', 1),
                 }
             return _parse_td3(p1, l2, candidates[i], candidates[i + 1])
 

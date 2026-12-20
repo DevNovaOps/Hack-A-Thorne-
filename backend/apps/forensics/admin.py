@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import ForensicAnalysis, ForensicFinding
+from .models import AIForensicAnalysis, ForensicAnalysis, ForensicFinding
 
 
 class ForensicFindingInline(admin.TabularInline):
@@ -21,4 +21,11 @@ class ForensicAnalysisAdmin(admin.ModelAdmin):
 class ForensicFindingAdmin(admin.ModelAdmin):
     list_display = ('id', 'analysis', 'detection_type', 'status', 'severity', 'title', 'created_at')
     list_filter = ('detection_type', 'status', 'severity')
+    readonly_fields = ('id', 'created_at')
+
+
+@admin.register(AIForensicAnalysis)
+class AIForensicAnalysisAdmin(admin.ModelAdmin):
+    list_display = ('id', 'document', 'page_num', 'model_name', 'version', 'status', 'assessment', 'device', 'inference_time_ms', 'created_at')
+    list_filter = ('model_name', 'status', 'assessment', 'device')
     readonly_fields = ('id', 'created_at')

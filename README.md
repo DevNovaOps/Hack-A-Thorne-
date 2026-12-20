@@ -6,6 +6,21 @@ VeriShield AI is an intelligent document screening platform designed to identify
 
 ---
 
+## Three-Layer Repository Architecture
+
+```text
+D:\HackAThrone\
+├── ai/        # Independent AI/ML forensic engine (TruFor, CAT-Net adapter, PyTorch, no Django/React)
+├── backend/   # Django 5.2 + DRF REST API, MySQL 8, private media storage, OCR, traditional forensics
+└── frontend/  # React 19 + Vite + Vanilla CSS officer dashboard
+```
+
+- **`ai/`**: Reusable forensic inference engine exposing `BaseForensicModel`, model registry/caching, CUDA/CPU detection, visualization & localization helpers, and standalone tests/CLI. Checkpoints stay outside Git (`ai/models/**/weights/`). See [ai/README.md](ai/README.md).
+- **`backend/`**: Auth, private document & PDF page storage, screenings, OCR/validation, traditional Phase 4 forensics, and a thin AI adapter (`apps/forensics/services/ai_engine.py`) persisting versioned `AIForensicAnalysis` records and private heatmaps. See [backend/README.md](backend/README.md).
+- **`frontend/`**: Existing React 19 dashboard extended with an **AI Manipulation Detection** section inside Tampering Detection comparing Original Page, AI Manipulation Heatmap, and AI Reliability Map.
+
+---
+
 ## Implemented Scope
 
 ### Phase 1 — Backend Foundation & Authentication

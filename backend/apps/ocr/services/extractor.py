@@ -101,12 +101,13 @@ LABEL_PATTERNS = {
         r'\bфамилия\b',
     ],
     'given_names': [
-        r'\bgiven\s*names?\b',
+        r'\bgiv\s*en\s*na(?:m|rn)es?(?:\s*\(\s*s\s*\))?\b',
+        r'\bgiven\s*name\s*/\s*pr[ée]noms?\b',
         r'\bfirst\s*name\b',
         r'\bforenames?\b',
         r'\bpr[ée]noms?\b',
         r'\bvornamen?\b',
-        r'(?:पहला\s*नाम)',
+        r'(?:दिया\s*गया\s*नाम|पहला\s*नाम)',
         r'(?:الاسم\s*الأول)',
         r'\bимя\b',
     ],
@@ -415,8 +416,12 @@ def _extract_value_from_line(text: str, pattern: str, field_key: str) -> str | N
     if not match:
         return None
     tail = norm_line[match.end():].strip()
+    # Strip optional plural parentheticals like '(s)' / '(S)' left behind after matching 'Given Name'
+    tail = re.sub(r'^\(\s*s\s*\)\s*', '', tail, flags=re.IGNORECASE).strip()
     tail = _strip_secondary_bilingual_label(tail, field_key)
     tail = re.sub(r'^[\s:：.\-]+', '', tail).strip()
+    # Re-strip '(s)' in case it appeared after a bilingual slash label
+    tail = re.sub(r'^\(\s*s\s*\)\s*$', '', tail, flags=re.IGNORECASE).strip()
     if tail and _is_label_only(tail):
         return ''
     return tail
@@ -808,6 +813,10 @@ def extract_structured_fields(
                 box = ln.get('box')
                 src_lang = detect_line_language(raw_line_text) or default_language
 
+                # Guard against short punctuation/label residue (e.g. '(s)') blocking spatial lookup
+                if val and not _is_valid_field_value(target_key, val) and len(re.sub(r'[^A-Za-z0-9]', '', val)) <= 2:
+                    val = ''
+
                 if not val:
                     assoc = _find_associated_line(idx, ln, visual_lines, target_key)
                     if assoc is not None:
@@ -844,6 +853,7 @@ def extract_structured_fields(
                         'value': orig_val,
                         'normalized_value': norm_val,
                         'source_language': src_lang or default_language,
+                        'source': 'visual',
                         'confidence': conf,
                         'field_confidence': round(float(conf), 2) if conf is not None else None,
                         'source_page': page,
@@ -1097,11 +1107,20 @@ def extract_structured_fields(
                 break
 
     # Compose full_name from visual given_names + surname BEFORE MRZ fallback so visual mismatches are never masked
-    if 'full_name' not in extracted_map and ('surname' in extracted_map or 'given_names' in extracted_map):
-        given = extracted_map.get('given_names', {}).get('value', '')
-        sur = extracted_map.get('surname', {}).get('value', '')
-        combined = ' '.join(p for p in (given, sur) if p).strip()
-        if combined:
+    # and an existing surname-only visual hit never shadows a complete 'given_names surname' name.
+    visual_given = extracted_map.get('given_names', {}).get('value', '').strip()
+    visual_sur = extracted_map.get('surname', {}).get('value', '').strip()
+    if visual_given and visual_sur:
+        # Avoid duplicating words if visual_given already ends with surname
+        given_tokens = visual_given.split()
+        sur_tokens = visual_sur.split()
+        if [t.upper() for t in given_tokens[-len(sur_tokens):]] == [t.upper() for t in sur_tokens]:
+            composed_name = visual_given
+        else:
+            composed_name = f'{visual_given} {visual_sur}'
+        existing_full = extracted_map.get('full_name', {}).get('value', '').strip()
+        # Only replace missing or strictly shorter (e.g., surname-only) full_name values
+        if not existing_full or existing_full.upper() in {visual_sur.upper(), visual_given.upper()}:
             confs = [
                 c
                 for c in (
@@ -1110,19 +1129,33 @@ def extract_structured_fields(
                 )
                 if c is not None
             ]
-            src_meta = extracted_map.get('surname') or extracted_map.get('given_names')
+            src_meta = extracted_map.get('given_names') or extracted_map.get('surname')
             avg_c = round(sum(confs) / len(confs), 2) if confs else None
             extracted_map['full_name'] = {
-                'value': combined,
-                'normalized_value': normalize_identity_value(combined),
+                'value': composed_name,
+                'normalized_value': normalize_identity_value(composed_name),
                 'source_language': src_meta.get('source_language', default_language),
+                'source': 'composed_visual',
                 'confidence': avg_c,
                 'field_confidence': avg_c,
                 'source_page': src_meta.get('source_page', 1),
                 'bounding_box': src_meta.get('bounding_box'),
             }
+    elif 'full_name' not in extracted_map and (visual_given or visual_sur):
+        combined = visual_given or visual_sur
+        src_meta = extracted_map.get('surname') or extracted_map.get('given_names')
+        extracted_map['full_name'] = {
+            'value': combined,
+            'normalized_value': normalize_identity_value(combined),
+            'source_language': src_meta.get('source_language', default_language),
+            'source': 'composed_visual',
+            'confidence': src_meta.get('confidence'),
+            'field_confidence': src_meta.get('confidence'),
+            'source_page': src_meta.get('source_page', 1),
+            'bounding_box': src_meta.get('bounding_box'),
+        }
 
-    # Universal MRZ fallback for any missing visual field (never overwrites visual extraction; flags REQUIRES_REVIEW)
+    # Universal MRZ fallback & visual-vs-MRZ disagreement flagging (never silently overwrites visual extraction)
     if mrz_data.get('detected'):
         mrz_conf = mrz_data.get('confidence')
         mrz_page = mrz_data.get('page', 1)
@@ -1140,17 +1173,29 @@ def extract_structured_fields(
             'issuing_country': mrz_data.get('issuing_country', ''),
         }
         for fk, fval in mrz_fallbacks.items():
-            if fk in schema_keys and fk not in extracted_map and fval:
+            if fk not in schema_keys or not fval:
+                continue
+            if fk not in extracted_map:
                 extracted_map[fk] = {
                     'value': str(fval),
                     'normalized_value': mrz_sex_norm if fk == 'sex' and mrz_sex_norm else str(fval),
                     'source_language': 'en',
+                    'source': 'mrz',
                     'confidence': mrz_conf,
                     'field_confidence': round(float(mrz_conf) * 0.85, 2) if mrz_conf is not None else None,
                     'source_page': mrz_page,
                     'bounding_box': None,
                     'force_review': True,
                 }
+            elif fk in {'surname', 'given_names'}:
+                # Compare visual vs MRZ name tokens; flag disagreement for manual review without overwriting visual value
+                vis_cmp = re.sub(r'\s+', ' ', extracted_map[fk]['value'].upper()).strip()
+                mrz_cmp = re.sub(r'\s+', ' ', str(fval).upper()).strip()
+                if vis_cmp and mrz_cmp and vis_cmp != mrz_cmp:
+                    extracted_map[fk]['force_review'] = True
+                    extracted_map[fk]['source'] = 'visual_mrz_mismatch'
+                    if 'full_name' in extracted_map:
+                        extracted_map['full_name']['force_review'] = True
 
     if 'mrz_line_1' in schema_keys and mrz_data.get('detected'):
         mrz_lines = mrz_data.get('raw_lines') or []
@@ -1221,6 +1266,7 @@ def extract_structured_fields(
                 'transliterated_value': translit,
                 'translated_value': translated,
                 'source_language': src_lang,
+                'source': hit.get('source', 'visual'),
                 'confidence': conf,
                 'field_confidence': f_conf,
                 'source_page': hit.get('source_page', 1),

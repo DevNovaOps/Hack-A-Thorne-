@@ -134,6 +134,10 @@ FORENSICS_ELA_QUALITY = int(os.getenv('FORENSICS_ELA_QUALITY', '90'))
 FORENSICS_MAX_IMAGE_DIM = int(os.getenv('FORENSICS_MAX_IMAGE_DIM', '2200'))
 FORENSICS_EXIFTOOL_CMD = os.getenv('FORENSICS_EXIFTOOL_CMD', shutil.which('exiftool') or '')
 
+# Independent AI forensic engine settings (delegates to repo-root ai/ directory)
+AI_DEFAULT_MODEL = os.getenv('VERISHIELD_AI_DEFAULT_MODEL', 'trufor')
+AI_DEVICE = os.getenv('VERISHIELD_AI_DEVICE', 'auto')
+
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 REST_FRAMEWORK = {

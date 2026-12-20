@@ -20,3 +20,23 @@ venv/
 
 # IDE
 .vscode/
+
+# AI model weights, checkpoints, downloaded archives, and private outputs
+ai/models/**/weights/
+ai/models/**/*.pth
+ai/models/**/*.pth.tar
+ai/models/**/*.pt
+ai/models/**/*.onnx
+ai/models/**/*.ckpt
+ai/models/**/*.safetensors
+ai/models/**/*.zip
+ai/models/**/pretrained_models/
+ai/outputs/
+ai/configs/local.yaml
+*.npz
+
+# Private uploaded documents & forensic evidence artifacts
+backend/private_media/
+backend/media/
+backend/staticfiles/
+private_media/
