@@ -83,3 +83,18 @@ All endpoints return standardized envelopes:
 
 ### AI Database Schema
 - **`ai_forensic_analyses`**: `id (UUID PK)`, `document_id (FK)`, `screening_id (FK, nullable)`, `user_id (FK)`, `version`, `page_num`, `input_source_type`, `model_name`, `model_version`, `checkpoint_identifier`, `device`, `status`, `assessment`, `manipulation_score (nullable)`, `inference_time_ms (nullable)`, `regions (JSON)`, `localization_artifact_path`, `reliability_artifact_path`, `raw_metadata (JSON)`, `error_message`, `created_at`.
+
+---
+
+## Phase 5 — AI-Powered Face Verification (Bearer JWT Required)
+- **`POST /api/face-verification/screenings/{screening_id}/verify/`**
+  - `multipart/form-data`: `selfie` (JPEG/PNG/WEBP, max 5 MB), `consent_given=true` (**required**), `capture_source=camera|upload`, `page=1`.
+  - Executes YuNet detection/landmarks, quality assessment, SFace 5-pt alignment & in-memory 128-D cosine similarity, and MiniFASNetV2 passive PAD (camera captures only; static uploads return `LIVENESS_NOT_VERIFIED`).
+  - Returns `201 Created` (`{ verification }`), `400` (missing consent / invalid or oversized file), `422` (multi-face selfie / processing error), or `503` (missing weights).
+- **`GET /api/face-verification/screenings/{screening_id}/results/`** — Latest verification, history, and model readiness (`models`).
+- **`GET /api/face-verification/{verification_id}/`** — Single verification record (ownership enforced; never exposes embeddings or storage paths).
+- **`GET /api/face-verification/{verification_id}/selfie/`** — Private short-lived selfie stream (`nosniff`, `Cache-Control: private, no-store`; `404` after retention purge).
+- **`POST /api/face-verification/{verification_id}/review/`** — `{ "decision": "APPROVED"|"REJECTED"|"ESCALATED", "notes": "..." }` records explicit human officer review.
+
+### Phase 5 Database Schema
+- **`face_verifications`**: `id (UUID PK)`, `screening_id (FK)`, `document_id (FK)`, `user_id (FK)`, `version`, `source_page`, `capture_source`, `consent_given`, `consent_timestamp`, `selfie_storage_path`, `verification_status`, `model_name`, `model_version`, `detector_model`, `similarity_metric`, `similarity_score (nullable)`, `threshold_version`, `threshold_calibrated`, `document_face (JSON)`, `selfie_face (JSON)`, `document_quality (JSON)`, `selfie_quality (JSON)`, `liveness_status`, `liveness_details (JSON)`, `stages (JSON)`, `explanation`, `probability_disclaimer`, `error_message`, `processing_time_ms`, `manual_review_required`, `officer_review_decision`, `officer_review_notes`, `reviewed_at`, `created_at`, `updated_at`. *(No raw facial embeddings stored.)*

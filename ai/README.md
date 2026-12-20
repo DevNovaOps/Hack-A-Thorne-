@@ -84,3 +84,35 @@ Outputs `localization_heatmap.png`, `reliability_map.png`, and JSON metadata con
 - Outputs are statistical attention indicators requiring manual officer review — never standalone proof of forgery or portrait replacement.
 - For PDF documents, the calling backend renders individual pages to images (`pdf_rendered_page`) before inference; TruFor does **not** directly analyze PDF container structures.
 - CAT-Net v2 remains honestly marked `MODEL_UNAVAILABLE` until deployed inside a compatible legacy Linux/Conda worker environment.
+
+---
+
+## Phase 5 — Independent Face Verification (`ai/face_verification/`)
+
+One-to-one document-portrait vs selfie verification engine with zero Django/React dependencies.
+
+| Component | Model | License | Size | Official SHA-256 |
+| :--- | :--- | :--- | :--- | :--- |
+| **Face Detection & 5-pt Landmarks** | OpenCV Zoo `face_detection_yunet_2023mar.onnx` | **MIT** | `0.22 MB` | `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4` |
+| **Alignment & 128-D Deep Embeddings** | OpenCV Zoo `face_recognition_sface_2021dec.onnx` | **Apache 2.0** | `36.90 MB` | `0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79` |
+| **Passive Presentation-Attack Detection** | Silent-Face `2.7_80x80_MiniFASNetV2.pth` | **Apache 2.0** | `1.76 MB` | `a5eb02e1843f19b5386b953cc4c9f011c3f985d0ee2bb9819eea9a142099bec0` |
+
+### Download Verified Weights (git-ignored)
+
+```powershell
+.\backend\.venv\Scripts\python.exe ai\scripts\download_face_models.py
+```
+
+### Privacy, Thresholds & Limitations
+
+- Raw 128-D embeddings exist strictly in memory during comparison and are **never** returned, logged, or saved in the database.
+- Cosine similarity in `[-1, 1]` is **NOT** a calibrated probability of identity.
+- `VERISHIELD_FACE_THRESHOLD_CALIBRATED` defaults to `false` (`sface-cosine-exp-0.1-uncalibrated`), returning `INCONCLUSIVE` for officer review until calibrated on an authorized ID-to-selfie evaluation dataset.
+- Static uploaded selfies **always** return `LIVENESS_NOT_VERIFIED`. Single-frame passive MiniFASNetV2 runs only on explicit camera captures and is advisory only.
+- **No FMR/FNMR production claims**: synthetic test fixtures do not represent real-world demographic, aging, lighting, or document-print variation.
+
+### Running Face Verification Tests
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m unittest ai.tests.test_face_detection ai.tests.test_face_quality ai.tests.test_embedding ai.tests.test_similarity ai.tests.test_liveness ai.tests.test_face_pipeline -v
+```
