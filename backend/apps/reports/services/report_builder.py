@@ -14,6 +14,8 @@ Strict privacy & anti-overclaim rules:
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 
 from django.db.models import Max, Q
@@ -26,13 +28,13 @@ from apps.face_verification.presentation import build_presentation
 from apps.forensics.models import AIForensicAnalysis, AIForensicStatus, ForensicAnalysis, ForensicAnalysisStatus
 from apps.ocr.models import ExtractedField, OCRJob, OCRJobStatus, OCRResult
 from apps.risk_assessment.models import RiskAssessment
-from apps.risk_assessment.services.configuration import RISK_DISCLAIMER, WEIGHTING_LIMITATION
+from apps.risk_assessment.services.configuration import RISK_DISCLAIMER, SCORING_VERSION, WEIGHTING_LIMITATION
 from apps.screenings.models import Screening
 from apps.validation.models import DocumentValidationResult, ValidationStatus
 
-from .masking import mask_identifier, sanitize_ocr_field_value
+from .masking import mask_identifier, safe_filename_token, sanitize_ocr_field_value
 
-REPORT_SCHEMA_VERSION = 'verishield-report-1.0'
+REPORT_SCHEMA_VERSION = 'verishield-report-1.1'
 
 FORENSIC_DISCLAIMER = (
     'Anomalies detected by forensic analysis are indicators requiring further investigation '
@@ -440,24 +442,64 @@ def build_screening_report(
         }
     )
 
+    evidence_summary = (risk.evidence_summary or {}) if risk is not None else {}
+    bio_comp_item = next(
+        (c for c in ((risk.component_breakdown or []) if risk is not None else []) if c.get('component') == 'BIOMETRICS'),
+        {},
+    )
+    risk_is_outdated = bool(risk is not None and risk.scoring_version != SCORING_VERSION)
+
+    # Latest underlying evidence timestamp for stale-report detection
+    source_timestamps = [
+        ocr_result.created_at if ocr_result else None,
+        val_results[0].created_at if val_results else None,
+        (forensic_analysis.completed_at or forensic_analysis.created_at) if forensic_analysis else None,
+        ai_forensic.created_at if ai_forensic else None,
+        (face_ver.updated_at or face_ver.created_at) if face_ver else None,
+        risk.updated_at if risk else None,
+    ]
+    latest_source_ts = max((t for t in source_timestamps if t is not None), default=None)
+
+    stale_reasons: list[str] = []
+    if risk is not None and risk_is_outdated:
+        stale_reasons.append(
+            f'Risk assessment uses previous scoring methodology ({risk.scoring_version}); '
+            f'current methodology is {SCORING_VERSION}. Recalculate risk assessment.'
+        )
+    if risk is not None and latest_source_ts is not None:
+        module_timestamps = [t for t in source_timestamps[:-1] if t is not None]
+        if module_timestamps and max(module_timestamps) > risk.created_at:
+            stale_reasons.append(
+                'One or more screening modules were updated after the latest risk assessment. '
+                'Recalculate risk assessment before issuing a final report.'
+            )
+    if not is_latest_assessment:
+        stale_reasons.append('This view reflects a historical risk assessment version, not the latest version.')
+
     risk_section = (
         {
             'available': True,
             'id': str(risk.id),
             'version': risk.version,
             'is_latest': is_latest_assessment,
+            'is_outdated_methodology': risk_is_outdated,
+            'current_scoring_version': SCORING_VERSION,
             'risk_index': float(risk.risk_index) if risk.risk_index is not None else None,
             'risk_classification': risk.risk_classification,
             'assessment_status': risk.assessment_status,
             'evidence_coverage': float(risk.evidence_coverage),
+            'coverage_numerator': evidence_summary.get('coverage_numerator'),
+            'coverage_denominator': evidence_summary.get('coverage_denominator'),
+            'coverage_why_partial': evidence_summary.get('coverage_why_partial', []),
+            'is_renormalized': bool(evidence_summary.get('is_renormalized', False)),
             'scoring_version': risk.scoring_version,
             'explanation': risk.explanation,
             'recommendation': risk.recommendation,
             'recommendation_explanation': risk.recommendation_explanation,
-            'recommendation_triggers': (risk.evidence_summary or {}).get('recommendation_triggers', []),
-            'formula': (risk.evidence_summary or {}).get('formula', ''),
-            'coverage_definition': (risk.evidence_summary or {}).get('coverage_definition', ''),
-            'weighting_limitation': (risk.evidence_summary or {}).get('weighting_limitation', WEIGHTING_LIMITATION),
+            'recommendation_triggers': evidence_summary.get('recommendation_triggers', []),
+            'formula': evidence_summary.get('formula', ''),
+            'coverage_definition': evidence_summary.get('coverage_definition', ''),
+            'weighting_limitation': evidence_summary.get('weighting_limitation', WEIGHTING_LIMITATION),
             'disclaimer': risk.disclaimer or RISK_DISCLAIMER,
             'component_breakdown': risk.component_breakdown,
             'findings': [
@@ -489,11 +531,21 @@ def build_screening_report(
             'risk_classification': 'INSUFFICIENT_EVIDENCE',
             'assessment_status': 'NOT_STARTED',
             'evidence_coverage': 0.0,
+            'coverage_why_partial': [],
+            'is_outdated_methodology': False,
+            'current_scoring_version': SCORING_VERSION,
             'disclaimer': RISK_DISCLAIMER,
             'component_breakdown': [],
             'findings': [],
         }
     )
+
+    if bio_comp_item.get('check_breakdown'):
+        biometric_section['check_breakdown'] = bio_comp_item['check_breakdown']
+        biometric_section['why_partial'] = bio_comp_item.get('why_partial', [])
+    elif biometric_section.get('available'):
+        biometric_section['check_breakdown'] = []
+        biometric_section['why_partial'] = []
 
     # Primary officer decision shown in Section 10 (risk review preferred, else biometric review)
     if risk is not None and risk.officer_review_decision != 'PENDING':
@@ -524,12 +576,18 @@ def build_screening_report(
             'timestamp': None,
         }
 
-    return {
+    ver_num = report_version or 1
+    safe_case = safe_filename_token(screening.case_number, 'SCREENING')
+    pdf_filename = f'VeriShield_Screening_Report_{safe_case}_v{ver_num}.pdf'
+
+    payload = {
         'metadata': {
             'schema_version': REPORT_SCHEMA_VERSION,
             'report_id': report_id or f'VSR-LIVE-{str(screening.id)[:8].upper()}',
-            'report_version': report_version or 1,
+            'report_version': ver_num,
+            'pdf_filename': pdf_filename,
             'generated_at': _iso(generated_at),
+            'source_updated_at': _iso(latest_source_ts),
             'confidentiality': 'RESTRICTED — AUTHORIZED SCREENING PERSONNEL ONLY',
             'case_number': screening.case_number,
             'screening_id': str(screening.id),
@@ -537,15 +595,23 @@ def build_screening_report(
             'document_type': effective_doc_type,
             'overall_status': overall_status,
             'is_latest_assessment': is_latest_assessment,
+            'is_stale': bool(stale_reasons),
+            'stale_reasons': stale_reasons,
+            'scoring_version': risk.scoring_version if risk is not None else '',
+            'current_scoring_version': SCORING_VERSION,
         },
         'executive_summary': {
             'risk_index': risk_section['risk_index'],
             'risk_classification': risk_section['risk_classification'],
+            'numerical_risk_category': risk_section['risk_classification'],
             'assessment_status': risk_section['assessment_status'],
             'evidence_coverage': risk_section['evidence_coverage'],
-            'recommendation': risk_section.get('recommendation') or 'INSUFFICIENT EVIDENCE',
+            'coverage_why_partial': risk_section.get('coverage_why_partial', []),
+            'recommendation': risk_section.get('recommendation') or 'INSUFFICIENT EVIDENCE — FURTHER VERIFICATION REQUIRED',
+            'final_recommendation': risk_section.get('recommendation') or 'INSUFFICIENT EVIDENCE — FURTHER VERIFICATION REQUIRED',
             'recommendation_explanation': risk_section.get('recommendation_explanation') or 'Run pending modules and calculate risk assessment.',
             'recommendation_triggers': risk_section.get('recommendation_triggers', []),
+            'mandatory_review_triggers': risk_section.get('recommendation_triggers', []),
             'total_findings': sum(sev_counts.values()),
             'severity_breakdown': sev_counts,
             'narrative': risk_section.get('explanation') or (
@@ -571,3 +637,8 @@ def build_screening_report(
         'audit_trail': audit_events,
         'limitations': STANDARD_LIMITATIONS,
     }
+
+    # Deterministic content SHA-256 of the masked report payload (verifies snapshot fidelity, NOT document authenticity)
+    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    payload['metadata']['content_sha256'] = hashlib.sha256(canonical).hexdigest()
+    return payload

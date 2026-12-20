@@ -52,6 +52,9 @@ class ScreeningReportRecord(models.Model):
     risk_classification = models.CharField(max_length=32, blank=True, default='INSUFFICIENT_EVIDENCE')
     assessment_status = models.CharField(max_length=32, blank=True, default='INSUFFICIENT_EVIDENCE')
     evidence_coverage = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    scoring_version = models.CharField(max_length=64, blank=True, default='')
+    pdf_sha256 = models.CharField(max_length=64, blank=True, default='', db_index=True)
+    source_updated_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
