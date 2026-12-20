@@ -208,6 +208,7 @@ class Phase3OCRAndValidationTests(APITestCase):
                     'Applicant Name: PRIYA SHARMA',
                     'Visa Category: B1/B2',
                     'Number of Entries: MULTIPLE',
+                    'Duration of Stay: 90 DAYS',
                     'Issuing Country: USA',
                 ],
                 [
@@ -222,6 +223,7 @@ class Phase3OCRAndValidationTests(APITestCase):
         self.assertEqual(ocr_visa.data['data']['job']['page_count'], 2)
         visa_fields = {f['field_name']: f for f in ocr_visa.data['data']['result']['fields']}
         self.assertEqual(visa_fields['document_number']['extracted_value'], 'V44556677')
+        self.assertEqual(visa_fields['stay_duration']['extracted_value'], '90 DAYS')
         self.assertEqual(visa_fields['expiry_date']['source_page'], 2)
 
         nid_bytes = _render_text_image(
@@ -753,3 +755,44 @@ class Phase3OCRAndValidationTests(APITestCase):
         self.assertEqual(out_dis['given_names']['source'], 'visual_mrz_mismatch')
         self.assertEqual(out_dis['given_names']['extraction_status'], FieldExtractionStatus.REQUIRES_REVIEW)
         self.assertEqual(out_dis['full_name']['extraction_status'], FieldExtractionStatus.REQUIRES_REVIEW)
+
+    def test_visa_stay_duration_extraction_variations(self):
+        from apps.ocr.services.extractor import extract_structured_fields
+
+        # 1) Label above numeric value (e.g. 'Duration of Stay' -> '90')
+        below_num = [
+            {'text': 'VISA', 'confidence': 98.0, 'page': 1, 'box': [[50, 20], [150, 20], [150, 45], [50, 45]]},
+            {'text': 'Duration of Stay', 'confidence': 94.0, 'page': 1, 'box': [[50, 60], [260, 60], [260, 85], [50, 85]]},
+            {'text': '90', 'confidence': 97.0, 'page': 1, 'box': [[50, 92], [110, 92], [110, 118], [50, 118]]},
+        ]
+        out_num = {f['field_name']: f for f in extract_structured_fields(DocumentType.VISA, below_num, {'detected': False}, 'en')}
+        self.assertEqual(out_num['stay_duration']['extracted_value'], '90')
+        self.assertEqual(out_num['stay_duration']['normalized_value'], '90 DAYS')
+        self.assertEqual(out_num['stay_duration']['extraction_status'], FieldExtractionStatus.EXTRACTED)
+
+        # 2) Standalone phrase without label ('UP TO 30 DAYS', '6 MONTHS')
+        for phrase in ('UP TO 30 DAYS', '6 MONTHS'):
+            standalone_lines = [
+                {'text': 'ENTRY VISA', 'confidence': 97.0, 'page': 1, 'box': [[50, 20], [200, 20], [200, 45], [50, 45]]},
+                {'text': phrase, 'confidence': 95.0, 'page': 1, 'box': [[50, 80], [280, 80], [280, 108], [50, 108]]},
+            ]
+            out_st = {f['field_name']: f for f in extract_structured_fields(DocumentType.VISA, standalone_lines, {'detected': False}, 'en')}
+            self.assertEqual(out_st['stay_duration']['extracted_value'], phrase)
+            self.assertEqual(out_st['stay_duration']['extraction_status'], FieldExtractionStatus.EXTRACTED)
+
+        # 3) Bilingual / inline label + value
+        inline_lines = [
+            {'text': 'Stay Duration: 180 Days', 'confidence': 96.0, 'page': 1, 'box': [[50, 40], [320, 40], [320, 68], [50, 68]]},
+        ]
+        out_in = {f['field_name']: f for f in extract_structured_fields(DocumentType.VISA, inline_lines, {'detected': False}, 'en')}
+        self.assertEqual(out_in['stay_duration']['extracted_value'], '180 Days')
+        self.assertEqual(out_in['stay_duration']['normalized_value'], '180 DAYS')
+
+        # 4) Missing value / label-only must stay NOT_DETECTED (never return label or fabricate)
+        missing_lines = [
+            {'text': 'ENTRY VISA', 'confidence': 96.0, 'page': 1, 'box': [[50, 20], [200, 20], [200, 45], [50, 45]]},
+            {'text': 'Duration of Stay', 'confidence': 95.0, 'page': 1, 'box': [[50, 60], [260, 60], [260, 85], [50, 85]]},
+        ]
+        out_miss = {f['field_name']: f for f in extract_structured_fields(DocumentType.VISA, missing_lines, {'detected': False}, 'en')}
+        self.assertEqual(out_miss['stay_duration']['extraction_status'], FieldExtractionStatus.NOT_DETECTED)
+        self.assertEqual(out_miss['stay_duration']['extracted_value'], '')

@@ -19,11 +19,21 @@ export async function fetchForensicEvidenceBlobUrl(analysisId, evidenceKey) {
   return URL.createObjectURL(blob);
 }
 
-export async function runAIForensicAnalysis(documentId, { page = 1, model = 'trufor' } = {}) {
+export async function runAIForensicAnalysis(
+  documentId,
+  { page = 1, pages, runAll = false, model = 'trufor' } = {}
+) {
+  const payload = { page, model };
+  if (runAll) {
+    payload.run_all = true;
+  } else if (Array.isArray(pages) && pages.length > 0) {
+    payload.pages = pages;
+  }
+  const isBatch = Boolean(runAll || (Array.isArray(pages) && pages.length > 1));
   const res = await api.post(
     `/forensics/documents/${encodeURIComponent(documentId)}/ai-analyze/`,
-    { page, model },
-    { timeout: 180000 }
+    payload,
+    { timeout: isBatch ? 300000 : 180000 }
   );
   return res?.data || res;
 }

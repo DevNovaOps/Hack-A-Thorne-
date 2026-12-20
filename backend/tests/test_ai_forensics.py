@@ -204,3 +204,54 @@ class AIForensicsIntegrationTests(APITestCase):
         cat_res = self.client.post(f'/api/forensics/documents/{doc_id}/ai-analyze/', {'model': 'catnet'}, format='json')
         self.assertEqual(cat_res.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
         self.assertEqual(cat_res.data['errors']['analysis']['status'], AIForensicStatus.MODEL_UNAVAILABLE)
+
+    def test_run_all_and_explicit_pages_batch_analysis(self):
+        pdf_id = self._upload('two_page_batch.pdf', _make_two_page_pdf(), 'application/pdf')
+        fake = self._fake_adapter()
+
+        with patch('ai.src.get_model', return_value=fake):
+            # 1) run_all=True processes both pages 1 and 2 in a single batch call
+            res = self.client.post(
+                f'/api/forensics/documents/{pdf_id}/ai-analyze/',
+                {'model': 'trufor', 'run_all': True, 'page': 1},
+                format='json',
+            )
+            self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
+            data = res.data['data']
+            self.assertEqual(data['page_count'], 2)
+            self.assertEqual(data['analyzed_pages'], [1, 2])
+            self.assertEqual(data['failed_pages'], [])
+            self.assertEqual(len(data['analyses']), 2)
+            self.assertEqual({a['page_num'] for a in data['analyses']}, {1, 2})
+            self.assertEqual(data['analysis']['page_num'], 1)
+            self.assertEqual(
+                AIForensicAnalysis.objects.filter(document_id=pdf_id, status=AIForensicStatus.COMPLETED).count(),
+                2,
+            )
+
+            # 2) Explicit pages=[1, 2] increments versions cleanly on both pages
+            res_exp = self.client.post(
+                f'/api/forensics/documents/{pdf_id}/ai-analyze/',
+                {'model': 'trufor', 'pages': [1, 2], 'page': 2},
+                format='json',
+            )
+            self.assertEqual(res_exp.status_code, status.HTTP_201_CREATED, res_exp.data)
+            self.assertEqual(res_exp.data['data']['analyzed_pages'], [1, 2])
+            self.assertEqual(res_exp.data['data']['analysis']['page_num'], 2)
+            self.assertEqual(
+                AIForensicAnalysis.objects.filter(document_id=pdf_id, status=AIForensicStatus.COMPLETED).count(),
+                4,
+            )
+
+        # 3) Out-of-range page in pages list rejected with 400
+        bad = self.client.post(
+            f'/api/forensics/documents/{pdf_id}/ai-analyze/',
+            {'model': 'trufor', 'pages': [1, 99]},
+            format='json',
+        )
+        self.assertEqual(bad.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # 4) Persisted results endpoint lists both analyzed pages
+        get_res = self.client.get(f'/api/forensics/documents/{pdf_id}/ai-results/?model=trufor')
+        self.assertEqual(get_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(get_res.data['data']['analyzed_pages'], [1, 2])
