@@ -155,6 +155,38 @@ class TestAIForensicEngine(unittest.TestCase):
         a2 = get_model('trufor')
         self.assertIs(a1, a2)
 
+    def test_trufor_loads_with_colliding_host_config_and_models_modules(self):
+        import types
+
+        fake_config = types.ModuleType('config')
+        fake_models = types.ModuleType('models')
+        adapter = TruForAdapter(device='cpu')
+        if not adapter.weights_path.is_file():
+            self.skipTest('TruFor checkpoint not downloaded locally.')
+
+        had_config = 'config' in sys.modules
+        orig_config = sys.modules.get('config')
+        had_models = 'models' in sys.modules
+        orig_models = sys.modules.get('models')
+        sys.modules['config'] = fake_config
+        sys.modules['models'] = fake_models
+        try:
+            pred = adapter.predict(np.full((64, 64, 3), 210, dtype=np.uint8), source_format='JPEG')
+            self.assertIs(sys.modules['config'], fake_config)
+            self.assertIs(sys.modules['models'], fake_models)
+            self.assertIsNotNone(adapter._model)
+            self.assertIsNotNone(pred.manipulation_score)
+            self.assertEqual(pred.localization_prob_map.shape, (64, 64))
+        finally:
+            if had_config:
+                sys.modules['config'] = orig_config
+            else:
+                sys.modules.pop('config', None)
+            if had_models:
+                sys.modules['models'] = orig_models
+            else:
+                sys.modules.pop('models', None)
+
 
 if __name__ == '__main__':
     unittest.main()

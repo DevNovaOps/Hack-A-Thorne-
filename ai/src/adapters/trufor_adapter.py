@@ -7,7 +7,9 @@ Upstream license notice:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import importlib.util
 import os
 import sys
 import threading
@@ -90,6 +92,7 @@ class TruForAdapter(BaseForensicModel):
 
         self._model = None
         self._lock = threading.Lock()
+        self._trufor_modules: dict[str, Any] = {}
         self._checkpoint_md5 = ''
         self._checkpoint_identifier = ''
 
@@ -120,6 +123,39 @@ class TruForAdapter(BaseForensicModel):
             )
         self._checkpoint_identifier = f'{self.weights_path.name}:md5:{self._checkpoint_md5[:12]}'
 
+    def _load_trufor_config_base(self):
+        """Load TruFor's config.py under a unique module name to avoid colliding with host 'config' packages."""
+        cfg_py = TRUFOR_SRC_DIR / 'config.py'
+        spec = importlib.util.spec_from_file_location('_verishield_trufor_config', str(cfg_py))
+        if spec is None or spec.loader is None:
+            raise CheckpointMissingError(f'Unable to load TruFor config module at {cfg_py}.')
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod._C
+
+    @contextlib.contextmanager
+    def _trufor_module_scope(self):
+        """Temporarily bind TruFor's internal 'models.*' namespace without colliding with host apps."""
+        saved_models = {k: v for k, v in sys.modules.items() if k == 'models' or k.startswith('models.')}
+        saved_path = list(sys.path)
+        try:
+            for k in list(saved_models.keys()):
+                sys.modules.pop(k, None)
+            sys.modules.update(self._trufor_modules)
+            src_str = str(TRUFOR_SRC_DIR)
+            if src_str in sys.path:
+                sys.path.remove(src_str)
+            sys.path.insert(0, src_str)
+            yield
+        finally:
+            self._trufor_modules = {
+                k: v for k, v in sys.modules.items() if k == 'models' or k.startswith('models.')
+            }
+            for k in list(self._trufor_modules.keys()):
+                sys.modules.pop(k, None)
+            sys.modules.update(saved_models)
+            sys.path[:] = saved_path
+
     def _build_and_load(self, target_device: str) -> None:
         import torch
         from yacs.config import CfgNode
@@ -127,30 +163,29 @@ class TruForAdapter(BaseForensicModel):
         if not self.config_path.is_file():
             raise CheckpointMissingError(f'TruFor architecture config missing at {self.config_path}.')
 
-        src_str = str(TRUFOR_SRC_DIR)
-        if src_str not in sys.path:
-            sys.path.insert(0, src_str)
+        base_cfg = self._load_trufor_config_base()
 
-        from config import _C as base_cfg
-        from models.cmx.builder_np_conf import myEncoderDecoder as TruForNet
+        # Isolate TruFor's top-level 'models' import so host apps (Django/FastAPI/etc.) never collide
+        with self._trufor_module_scope():
+            from models.cmx.builder_np_conf import myEncoderDecoder as TruForNet
 
-        cfg: CfgNode = base_cfg.clone()
-        cfg.defrost()
-        cfg.merge_from_file(str(self.config_path))
-        cfg.TEST.MODEL_FILE = str(self.weights_path)
-        cfg.freeze()
+            cfg: CfgNode = base_cfg.clone()
+            cfg.defrost()
+            cfg.merge_from_file(str(self.config_path))
+            cfg.TEST.MODEL_FILE = str(self.weights_path)
+            cfg.freeze()
 
-        try:
-            # weights_only=False required for official GRIP-UNINA checkpoint dict on PyTorch 2.6+
-            checkpoint = torch.load(str(self.weights_path), map_location=torch.device(target_device), weights_only=False)
-        except TypeError:
-            checkpoint = torch.load(str(self.weights_path), map_location=torch.device(target_device))
+            try:
+                # weights_only=False required for official GRIP-UNINA checkpoint dict on PyTorch 2.6+
+                checkpoint = torch.load(str(self.weights_path), map_location=torch.device(target_device), weights_only=False)
+            except TypeError:
+                checkpoint = torch.load(str(self.weights_path), map_location=torch.device(target_device))
 
-        state_dict = checkpoint.get('state_dict', checkpoint)
-        model = TruForNet(cfg=cfg)
-        model.load_state_dict(state_dict)
-        model.eval()
-        model.to(target_device)
+            state_dict = checkpoint.get('state_dict', checkpoint)
+            model = TruForNet(cfg=cfg)
+            model.load_state_dict(state_dict)
+            model.eval()
+            model.to(target_device)
 
         self._model = model
         self.device = target_device
@@ -194,7 +229,7 @@ class TruForAdapter(BaseForensicModel):
         import torch
         from torch.nn import functional as F
 
-        with torch.no_grad():
+        with self._lock, self._trufor_module_scope(), torch.no_grad():
             rgb = tensor.to(target_device)
             pred, conf, det, _ = self._model(rgb)
             pred_map = F.softmax(torch.squeeze(pred, 0), dim=0)[1].detach().cpu().numpy().astype(np.float32)
