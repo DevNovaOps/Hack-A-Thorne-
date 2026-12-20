@@ -34,7 +34,8 @@ export default function AIForensicPanel({
   const [deviceInfo, setDeviceInfo] = useState(null);
   const [analysis, setAnalysis] = useState(null);
   const [analyzedPages, setAnalyzedPages] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [pageSummaries, setPageSummaries] = useState({});
+  const [runningPages, setRunningPages] = useState([]);
   const [fetching, setFetching] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [locUrl, setLocUrl] = useState('');
@@ -44,7 +45,15 @@ export default function AIForensicPanel({
   const [inspectModal, setInspectModal] = useState(null); // null | 'localization' | 'reliability'
 
   const reqSeqRef = useRef(0);
+  const currentPageRef = useRef(currentPage);
   const blobRef = useRef({ loc: '', rel: '' });
+
+  useEffect(() => {
+    currentPageRef.current = currentPage;
+  }, [currentPage]);
+
+  const loading = runningPages.length > 0;
+  const isCurrentPageRunning = runningPages.includes(currentPage);
 
   const revokeAll = useCallback(() => {
     if (blobRef.current.loc) URL.revokeObjectURL(blobRef.current.loc);
@@ -69,6 +78,15 @@ export default function AIForensicPanel({
       setModelsInfo(Array.isArray(data?.models) ? data.models : []);
       setDeviceInfo(data?.device_info || null);
       setAnalyzedPages(Array.isArray(data?.analyzed_pages) ? data.analyzed_pages : []);
+      if (Array.isArray(data?.analyses)) {
+        const latestByPage = {};
+        data.analyses.forEach((item) => {
+          if (item?.page_num && !latestByPage[item.page_num]) {
+            latestByPage[item.page_num] = item;
+          }
+        });
+        setPageSummaries(latestByPage);
+      }
     } catch (err) {
       if (reqSeqRef.current !== seq) return;
       setAnalysis(null);
@@ -129,28 +147,94 @@ export default function AIForensicPanel({
 
   const handleRunAI = useCallback(async () => {
     if (!documentId) return;
-    const seq = ++reqSeqRef.current;
-    setLoading(true);
+    const targetPage = currentPage;
+    setRunningPages((prev) => (prev.includes(targetPage) ? prev : [...prev, targetPage]));
+    setErrorMsg('');
+    try {
+      const data = await runAIForensicAnalysis(documentId, {
+        page: targetPage,
+        model: selectedModel,
+      });
+      const resultAnalysis = data?.analysis || null;
+      if (resultAnalysis) {
+        setPageSummaries((prev) => ({ ...prev, [targetPage]: resultAnalysis }));
+      }
+      if (currentPageRef.current === targetPage) {
+        setAnalysis(resultAnalysis);
+      }
+      setAnalyzedPages((prev) =>
+        Array.from(new Set([...prev, targetPage])).sort((a, b) => a - b)
+      );
+    } catch (err) {
+      const errAnalysis = err?.response?.data?.errors?.analysis || null;
+      if (errAnalysis) {
+        setPageSummaries((prev) => ({ ...prev, [targetPage]: errAnalysis }));
+        if (currentPageRef.current === targetPage) setAnalysis(errAnalysis);
+      }
+      setErrorMsg(formatAIError(err, `${selectedModel} AI analysis (page ${targetPage})`));
+    } finally {
+      setRunningPages((prev) => prev.filter((p) => p !== targetPage));
+    }
+  }, [documentId, currentPage, selectedModel]);
+
+  const handleRunAllAI = useCallback(async () => {
+    if (!documentId) return;
+    const allPages = Array.from({ length: Math.max(1, effectivePageCount) }, (_, i) => i + 1);
+    setRunningPages(allPages);
     setErrorMsg('');
     try {
       const data = await runAIForensicAnalysis(documentId, {
         page: currentPage,
+        runAll: true,
         model: selectedModel,
       });
-      if (reqSeqRef.current !== seq) return;
-      setAnalysis(data?.analysis || null);
-      setAnalyzedPages((prev) =>
-        Array.from(new Set([...prev, currentPage])).sort((a, b) => a - b)
-      );
+      const list = Array.isArray(data?.analyses) ? data.analyses : [];
+      if (list.length > 0) {
+        setPageSummaries((prev) => {
+          const next = { ...prev };
+          list.forEach((item) => {
+            if (item?.page_num) next[item.page_num] = item;
+          });
+          return next;
+        });
+        const activeMatch =
+          list.find((item) => item.page_num === currentPageRef.current) || data?.analysis || list[0];
+        if (activeMatch) setAnalysis(activeMatch);
+      } else if (data?.analysis) {
+        setAnalysis(data.analysis);
+      }
+      const donePages = Array.isArray(data?.analyzed_pages) ? data.analyzed_pages : [];
+      if (donePages.length > 0) {
+        setAnalyzedPages((prev) =>
+          Array.from(new Set([...prev, ...donePages])).sort((a, b) => a - b)
+        );
+      }
+      const failed = Array.isArray(data?.failed_pages) ? data.failed_pages : [];
+      if (failed.length > 0) {
+        setErrorMsg(
+          `Completed ${donePages.length}/${allPages.length} pages. Failed: ${failed
+            .map((f) => `P${f.page} (${f.status})`)
+            .join(', ')}.`
+        );
+      }
     } catch (err) {
-      if (reqSeqRef.current !== seq) return;
-      const errAnalysis = err?.response?.data?.errors?.analysis || null;
-      if (errAnalysis) setAnalysis(errAnalysis);
-      setErrorMsg(formatAIError(err, `${selectedModel} AI analysis`));
+      const list = err?.response?.data?.errors?.analyses;
+      if (Array.isArray(list) && list.length > 0) {
+        setPageSummaries((prev) => {
+          const next = { ...prev };
+          list.forEach((item) => {
+            if (item?.page_num) next[item.page_num] = item;
+          });
+          return next;
+        });
+        const activeMatch = list.find((item) => item.page_num === currentPageRef.current) || list[0];
+        if (activeMatch) setAnalysis(activeMatch);
+      }
+      setErrorMsg(formatAIError(err, `${selectedModel} AI analysis (all ${effectivePageCount} pages)`));
     } finally {
-      if (reqSeqRef.current === seq) setLoading(false);
+      setRunningPages([]);
     }
-  }, [documentId, currentPage, selectedModel]);
+  }, [documentId, currentPage, effectivePageCount, selectedModel]);
 
   const activeModelMeta = modelsInfo.find((m) => m.name === selectedModel) || null;
   const regions = Array.isArray(analysis?.regions) ? analysis.regions : [];
@@ -249,19 +333,35 @@ export default function AIForensicPanel({
             </button>
           )}
 
+          {isPdf && effectivePageCount > 1 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleRunAI}
+              disabled={loading}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              <span>
+                {isCurrentPageRunning ? `Running P${currentPage}...` : `Page ${currentPage} Only`}
+              </span>
+            </Button>
+          )}
+
           <Button
             variant="primary"
             size="sm"
-            onClick={handleRunAI}
+            onClick={isPdf && effectivePageCount > 1 ? handleRunAllAI : handleRunAI}
             disabled={loading}
             data-testid="run-ai-forensic-btn"
           >
             <RefreshCw size={14} aria-hidden="true" />
             <span>
               {loading
-                ? 'Running AI Model...'
-                : isPdf
-                  ? `Run AI on Page ${currentPage}`
+                ? runningPages.length > 1
+                  ? `Running All ${runningPages.length} Pages...`
+                  : `Running AI (P${runningPages[0] || currentPage})...`
+                : isPdf && effectivePageCount > 1
+                  ? `Run All ${effectivePageCount} Pages`
                   : 'Run AI Analysis'}
             </span>
           </Button>
@@ -320,6 +420,29 @@ export default function AIForensicPanel({
             Physical Damage: {physicalDamage.overall_damage_level}
           </span>
         )}
+        {isPdf &&
+          effectivePageCount > 1 &&
+          Object.keys(pageSummaries).length > 0 &&
+          Array.from({ length: effectivePageCount }, (_, i) => i + 1).map((p) => {
+            const pSum = pageSummaries[p];
+            if (!pSum) return null;
+            const label =
+              pSum.status === 'COMPLETED'
+                ? (pSum.assessment || 'COMPLETED').replaceAll('_', ' ')
+                : (pSum.status || 'UNKNOWN').replaceAll('_', ' ');
+            return (
+              <button
+                key={`sum-${p}`}
+                type="button"
+                className={`vs-tamper__chip ${p === currentPage ? 'is-ok' : ''}`}
+                style={{ cursor: 'pointer' }}
+                onClick={() => onSelectPage && onSelectPage(p)}
+                title={`View AI result for page ${p}`}
+              >
+                P{p}: {label}
+              </button>
+            );
+          })}
       </div>
 
       {activeModelMeta?.blocker && (
@@ -345,11 +468,13 @@ export default function AIForensicPanel({
         </div>
       )}
 
-      {fetching || loading ? (
+      {fetching || isCurrentPageRunning ? (
         <div className="vs-tamper__placeholder">
           <span>
-            {loading
-              ? `Executing ${selectedModel} neural inference on ${isPdf ? `rendered page ${currentPage}` : 'original image'}...`
+            {isCurrentPageRunning
+              ? runningPages.length > 1
+                ? `Executing ${selectedModel} neural inference across pages ${runningPages.join(', ')} (simultaneous batch)...`
+                : `Executing ${selectedModel} neural inference on ${isPdf ? `rendered page ${currentPage}` : 'original image'}...`
               : `Loading persisted AI results for page ${currentPage}...`}
           </span>
         </div>

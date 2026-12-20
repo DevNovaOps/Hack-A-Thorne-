@@ -15,7 +15,11 @@ from apps.forensics.models import (
     ForensicAnalysis,
     ForensicAnalysisStatus,
 )
-from apps.forensics.services.ai_engine import get_ai_models_status, run_ai_forensic_analysis
+from apps.forensics.services.ai_engine import (
+    get_ai_models_status,
+    run_ai_forensic_analysis,
+    run_ai_forensic_analysis_pages,
+)
 from apps.forensics.services.evidence import ALLOWED_EVIDENCE_KEYS, open_evidence_file
 from apps.forensics.services.pipeline import run_forensic_analysis
 from common.responses import error_response, success_response
@@ -238,32 +242,117 @@ def _get_owned_ai_analysis(analysis_id, user) -> AIForensicAnalysis:
 
 
 class DocumentAIForensicAnalyzeView(APIView):
-    """Run independent deep-learning forensic model inference on an owned document or PDF page."""
+    """Run independent deep-learning forensic model inference on one or multiple PDF pages."""
 
     permission_classes = [IsAuthenticated]
 
     def post(self, request, document_id):
         document = _get_owned_document(document_id, request.user)
+        page_count = _get_document_page_count(document)
+        model_name = str(request.data.get('model') or 'trufor').strip().lower()
+
+        raw_run_all = request.data.get('run_all', False)
+        run_all = raw_run_all is True or str(raw_run_all).strip().lower() in {'true', '1', 'yes'}
+        raw_pages = request.data.get('pages')
+
         try:
-            page_num = int(request.data.get('page', 1) or 1)
+            active_page = int(request.data.get('page', 1) or 1)
         except (TypeError, ValueError):
             return error_response(
                 message='Page number must be a positive integer.',
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        page_count = _get_document_page_count(document)
-        if page_num < 1 or page_num > page_count:
+        if active_page < 1 or active_page > page_count:
             return error_response(
-                message=f'Requested page {page_num} is out of range (1–{page_count}).',
+                message=f'Requested page {active_page} is out of range (1–{page_count}).',
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
 
-        model_name = str(request.data.get('model') or 'trufor').strip().lower()
+        # Multi-page batch mode (`run_all: true` or explicit `pages: [1, 2]`)
+        if run_all or raw_pages is not None:
+            if run_all:
+                target_pages = list(range(1, page_count + 1))
+            else:
+                if not isinstance(raw_pages, list) or not raw_pages:
+                    return error_response(
+                        message='"pages" must be a non-empty list of positive page numbers.',
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                    )
+                target_pages = []
+                for item in raw_pages:
+                    try:
+                        pn = int(item)
+                    except (TypeError, ValueError):
+                        return error_response(
+                            message=f'Invalid page number "{item}" in "pages".',
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
+                    if pn < 1 or pn > page_count:
+                        return error_response(
+                            message=f'Requested page {pn} is out of range (1–{page_count}).',
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                        )
+                    if pn not in target_pages:
+                        target_pages.append(pn)
+
+            analyses = run_ai_forensic_analysis_pages(
+                document=document,
+                user=request.user,
+                pages=target_pages,
+                model_name=model_name,
+                request=request,
+            )
+            serialized_list = [AIForensicAnalysisSerializer(a).data for a in analyses]
+            completed_pages = sorted(
+                {a.page_num for a in analyses if a.status == AIForensicStatus.COMPLETED}
+            )
+            failed_pages = [
+                {'page': a.page_num, 'status': a.status, 'error': a.error_message}
+                for a in analyses
+                if a.status != AIForensicStatus.COMPLETED
+            ]
+            active_serialized = next(
+                (s for s in serialized_list if s['page_num'] == active_page),
+                serialized_list[0] if serialized_list else None,
+            )
+
+            all_unavailable = analyses and all(a.status == AIForensicStatus.MODEL_UNAVAILABLE for a in analyses)
+            all_failed = analyses and not completed_pages
+            if all_unavailable:
+                return error_response(
+                    message=analyses[0].error_message or 'Selected AI forensic model is unavailable.',
+                    errors={'analysis': active_serialized, 'analyses': serialized_list, 'failed_pages': failed_pages},
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                )
+            if all_failed:
+                return error_response(
+                    message=analyses[0].error_message or 'AI forensic analysis failed on all requested pages.',
+                    errors={'analysis': active_serialized, 'analyses': serialized_list, 'failed_pages': failed_pages},
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+
+            return success_response(
+                data={
+                    'analysis': active_serialized,
+                    'analyses': serialized_list,
+                    'page_count': page_count,
+                    'analyzed_page': active_serialized['page_num'] if active_serialized else active_page,
+                    'analyzed_pages': completed_pages,
+                    'requested_pages': target_pages,
+                    'failed_pages': failed_pages,
+                },
+                message=(
+                    f'AI forensic analysis completed on {len(completed_pages)} of {len(target_pages)} page(s)'
+                ),
+                status_code=status.HTTP_201_CREATED,
+            )
+
+        # Single-page backward-compatible mode
         analysis = run_ai_forensic_analysis(
             document=document,
             user=request.user,
-            page_num=page_num,
+            page_num=active_page,
             model_name=model_name,
             request=request,
         )
@@ -286,7 +375,7 @@ class DocumentAIForensicAnalyzeView(APIView):
             data={
                 'analysis': serialized,
                 'page_count': page_count,
-                'analyzed_page': page_num,
+                'analyzed_page': active_page,
             },
             message='AI forensic analysis completed successfully',
             status_code=status.HTTP_201_CREATED,

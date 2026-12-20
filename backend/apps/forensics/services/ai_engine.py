@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import io
 import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pymupdf
 from django.conf import settings
-from django.db import models, transaction
+from django.db import close_old_connections, connection, models, transaction
 from PIL import Image, ImageOps, UnidentifiedImageError
 
 from apps.audit.models import AuditEventType
@@ -298,3 +299,66 @@ def run_ai_forensic_analysis(
         },
     )
     return analysis
+
+
+def run_ai_forensic_analysis_pages(
+    *,
+    document: Document,
+    user,
+    pages: list[int],
+    model_name: str | None = None,
+    request=None,
+) -> list[AIForensicAnalysis]:
+    """Run independent AI forensic inference across multiple PDF pages in one batch.
+
+    When running outside an uncommitted atomic transaction (normal HTTP requests), pages
+    are submitted concurrently via ThreadPoolExecutor so PDF rendering, preprocessing, region
+    lookup, and PNG persistence overlap while the model adapter's internal lock keeps PyTorch
+    forward passes and module scoping thread-safe.
+    """
+    unique_pages: list[int] = []
+    seen: set[int] = set()
+    for p in pages:
+        pn = int(p)
+        if pn not in seen:
+            seen.add(pn)
+            unique_pages.append(pn)
+
+    if not unique_pages:
+        return []
+
+    if len(unique_pages) == 1 or connection.in_atomic_block:
+        return [
+            run_ai_forensic_analysis(
+                document=document,
+                user=user,
+                page_num=pn,
+                model_name=model_name,
+                request=request,
+            )
+            for pn in unique_pages
+        ]
+
+    # Note: request metadata is read-only; close each worker thread's DB connection cleanly.
+    def _worker(pn: int) -> AIForensicAnalysis:
+        close_old_connections()
+        try:
+            return run_ai_forensic_analysis(
+                document=document,
+                user=user,
+                page_num=pn,
+                model_name=model_name,
+                request=request,
+            )
+        finally:
+            close_old_connections()
+
+    results_by_page: dict[int, AIForensicAnalysis] = {}
+    max_workers = min(len(unique_pages), 2)
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_map = {executor.submit(_worker, pn): pn for pn in unique_pages}
+        for future in as_completed(future_map):
+            pn = future_map[future]
+            results_by_page[pn] = future.result()
+
+    return [results_by_page[pn] for pn in unique_pages]
