@@ -29,6 +29,10 @@ from ..errors import (
 )
 from ..inference.device import release_device_cache, resolve_device
 from ..localization.regions import extract_anomaly_regions
+from ..postprocessing.physical_damage import (
+    assess_physical_damage_and_quality,
+    summarize_reliability_and_recommendation,
+)
 from ..postprocessing.visuals import render_localization_heatmap, render_reliability_heatmap
 from ..preprocessing.image_loader import (
     SUPPORTED_IMAGE_FORMATS,
@@ -292,6 +296,16 @@ class TruForAdapter(BaseForensicModel):
         else:
             assessment = 'NO_ANOMALY_DETECTED'
 
+        # Separate explainable physical-damage & image-quality analysis (NEVER alters manipulation_score)
+        physical_damage = assess_physical_damage_and_quality(image_rgb)
+        reliability_bundle = summarize_reliability_and_recommendation(
+            manipulation_score=score,
+            reliability_map=conf_map,
+            regions=regions,
+            physical_damage=physical_damage,
+            anomaly_threshold=self.anomaly_score_threshold,
+        )
+
         mean_reliability = float(conf_map.mean()) if conf_map is not None else None
         raw_meta = {
             'source_format': fmt or 'IMAGE',
@@ -303,12 +317,16 @@ class TruForAdapter(BaseForensicModel):
             'map_max': round(float(pred_map.max()), 5),
             'mean_reliability': round(mean_reliability, 5) if mean_reliability is not None else None,
             'region_count': len(regions),
+            'physical_damage': physical_damage,
+            'model_reliability': reliability_bundle['model_reliability'],
+            'manual_review_recommendation': reliability_bundle['manual_review_recommendation'],
+            'score_calibration_notice': reliability_bundle['score_calibration_notice'],
             'commercial_use_allowed': False,
             'license': self.LICENSE,
             'disclaimer': (
-                'TruFor outputs statistical manipulation indicators trained on natural/synthetic imagery. '
-                'Document templates, compression, or scanning artifacts can trigger false positives. '
-                'Manual officer review is required; this output is not proof of forgery.'
+                'TruFor outputs uncalibrated statistical manipulation indicators trained on natural/synthetic imagery. '
+                'Document templates, folds, tears, stains, compression, or scanning artifacts can trigger false positives. '
+                'Manual officer review is required; this output is not proof of forgery or authenticity.'
             ),
         }
 

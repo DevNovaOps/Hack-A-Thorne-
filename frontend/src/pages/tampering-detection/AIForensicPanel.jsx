@@ -154,6 +154,16 @@ export default function AIForensicPanel({
 
   const activeModelMeta = modelsInfo.find((m) => m.name === selectedModel) || null;
   const regions = Array.isArray(analysis?.regions) ? analysis.regions : [];
+  const rawMeta = analysis?.raw_metadata || {};
+  const physicalDamage = rawMeta.physical_damage || null;
+  const modelReliability = rawMeta.model_reliability || null;
+  const reviewRec = rawMeta.manual_review_recommendation || null;
+  const qualityLimits = Array.isArray(physicalDamage?.image_quality_limitations)
+    ? physicalDamage.image_quality_limitations
+    : [];
+  const damageObs = Array.isArray(physicalDamage?.observations)
+    ? physicalDamage.observations
+    : [];
 
   const statusBadgeLevel =
     analysis?.status === 'MODEL_UNAVAILABLE' || analysis?.status === 'UNSUPPORTED_FORMAT'
@@ -269,10 +279,32 @@ export default function AIForensicPanel({
         {analysis?.status === 'COMPLETED' &&
           analysis?.manipulation_score !== null &&
           analysis?.manipulation_score !== undefined && (
-            <span className="vs-tamper__chip is-warn">
-              Raw Model Score: {Number(analysis.manipulation_score).toFixed(4)}
+            <span className="vs-tamper__chip is-warn" title={rawMeta.score_calibration_notice || 'Uncalibrated raw model score'}>
+              Raw TruFor Score (uncalibrated): {Number(analysis.manipulation_score).toFixed(4)}
             </span>
           )}
+        {modelReliability?.available && (
+          <span
+            className={`vs-tamper__chip ${
+              modelReliability.level === 'HIGH'
+                ? 'is-ok'
+                : modelReliability.level === 'LOW'
+                  ? 'is-danger'
+                  : 'is-warn'
+            }`}
+          >
+            Reliability: {modelReliability.level} ({Number(modelReliability.overall_mean).toFixed(2)})
+          </span>
+        )}
+        {physicalDamage && (
+          <span
+            className={`vs-tamper__chip ${
+              physicalDamage.damage_detected ? 'is-warn' : 'is-ok'
+            }`}
+          >
+            Physical Damage: {physicalDamage.overall_damage_level}
+          </span>
+        )}
       </div>
 
       {activeModelMeta?.blocker && (
@@ -420,9 +452,63 @@ export default function AIForensicPanel({
       )}
 
       <p className="vs-tamper__disclaimer">
-        Independent AI forensic evidence (separate from traditional Phase 4 modules; scores are never merged into a fabricated fraud probability).{' '}
+        Independent AI forensic evidence (separate from traditional Phase 4 modules; raw TruFor scores are uncalibrated neural outputs, never fraud probabilities, and never combined with physical-damage cues).{' '}
         {activeModelMeta?.license ? `License: ${activeModelMeta.license}.` : ''}
       </p>
+
+      {analysis?.status === 'COMPLETED' && (physicalDamage || modelReliability || reviewRec) && (
+        <div className="vs-tamper-ai__context" data-testid="ai-damage-context-panel">
+          {reviewRec && (
+            <div className="vs-tamper-ai__card">
+              <strong>Manual Review Recommendation ({reviewRec.code})</strong>
+              <p>{reviewRec.message}</p>
+            </div>
+          )}
+
+          <div className="vs-tamper-ai__context-grid">
+            <div className="vs-tamper-ai__card">
+              <strong>Physical Damage Observations ({physicalDamage?.overall_damage_level || 'UNKNOWN'})</strong>
+              {damageObs.length === 0 ? (
+                <p>No prominent creases, tears, or discoloration patches detected. Damage checks cannot prove authenticity or forgery.</p>
+              ) : (
+                <ul className="vs-tamper-ai__list">
+                  {damageObs.map((obs, idx) => (
+                    <li key={`${obs.category}-${idx}`}>
+                      <strong>{obs.label} ({obs.severity}):</strong> {obs.detail}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="vs-tamper-ai__card">
+              <strong>Image-Quality Limitations &amp; Model Reliability</strong>
+              {modelReliability?.available && (
+                <p>
+                  Mean reliability: <strong>{Number(modelReliability.overall_mean).toFixed(3)}</strong> · Min:{' '}
+                  <strong>{Number(modelReliability.overall_min).toFixed(3)}</strong>
+                  {modelReliability.flagged_region_min_reliability !== null &&
+                  modelReliability.flagged_region_min_reliability !== undefined ? (
+                    <>
+                      {' '}· Flagged region min:{' '}
+                      <strong>{Number(modelReliability.flagged_region_min_reliability).toFixed(3)}</strong>
+                    </>
+                  ) : null}
+                </p>
+              )}
+              {qualityLimits.length === 0 ? (
+                <p>No major blur, compression, glare, or perspective limitations detected.</p>
+              ) : (
+                <ul className="vs-tamper-ai__list">
+                  {qualityLimits.map((lim, idx) => (
+                    <li key={`lim-${idx}`}>{lim}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <Modal
         isOpen={Boolean(inspectModal)}
