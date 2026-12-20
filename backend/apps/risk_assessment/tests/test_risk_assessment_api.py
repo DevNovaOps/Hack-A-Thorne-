@@ -248,7 +248,8 @@ class RiskAssessmentAPITests(APITestCase):
         res = self.client.post(f'/api/risk-assessment/screenings/{self.screening.id}/calculate/')
         a = res.data['data']['assessment']
         self.assertEqual(a['assessment_status'], AssessmentStatus.PARTIAL_ASSESSMENT)
-        self.assertAlmostEqual(a['evidence_coverage'], 45.0, places=2)
+        # Validation fully evaluated (25%) + OCR partial low-confidence (20% * 0.70 = 14%) = 39.0%
+        self.assertAlmostEqual(a['evidence_coverage'], 39.0, places=2)
         # Normalized: (35 * 0.25 + 10 * 0.20) / 0.45 = 10.75 / 0.45 = 23.89
         self.assertAlmostEqual(a['risk_index'], 23.89, places=1)
         self.assertEqual(a['risk_classification'], RiskClassification.MODERATE)
