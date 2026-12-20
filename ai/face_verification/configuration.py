@@ -27,6 +27,7 @@ MINIFASNET_MODEL_NAME = 'minifasnet_v2_2.7_80x80'
 MINIFASNET_MODEL_VERSION = '2.7_80x80'
 MINIFASNET_LICENSE = 'Apache-2.0 (minivision-ai/Silent-Face-Anti-Spoofing)'
 MINIFASNET_FILENAME = '2.7_80x80_MiniFASNetV2.pth'
+MINIFASNET_SHA256 = 'a5eb02e1843f19b5386b953cc4c9f011c3f985d0ee2bb9819eea9a142099bec0'
 MINIFASNET_URL = 'https://raw.githubusercontent.com/minivision-ai/Silent-Face-Anti-Spoofing/master/resources/anti_spoof_models/2.7_80x80_MiniFASNetV2.pth'
 
 # OpenCV Zoo publishes cosine >= 0.363 on LFW (1:1 controlled photos).
