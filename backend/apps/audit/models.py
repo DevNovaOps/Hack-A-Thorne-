@@ -38,6 +38,9 @@ class AuditEventType(models.TextChoices):
     FACE_VERIFICATION_REVIEWED = 'FACE_VERIFICATION_REVIEWED', 'Face Verification Reviewed'
     RISK_ASSESSMENT_CALCULATED = 'RISK_ASSESSMENT_CALCULATED', 'Risk Assessment Calculated'
     RISK_ASSESSMENT_REVIEWED = 'RISK_ASSESSMENT_REVIEWED', 'Risk Assessment Reviewed'
+    REPORT_GENERATED = 'REPORT_GENERATED', 'Screening Report Generated'
+    REPORT_PDF_DOWNLOADED = 'REPORT_PDF_DOWNLOADED', 'Screening Report PDF Downloaded'
+    REPORT_JSON_EXPORTED = 'REPORT_JSON_EXPORTED', 'Screening Report JSON Exported'
 
 
 class AuditLog(models.Model):

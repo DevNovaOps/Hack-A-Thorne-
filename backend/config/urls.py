@@ -18,6 +18,7 @@ urlpatterns = [
     path('api/forensics/', include('apps.forensics.urls')),
     path('api/face-verification/', include('apps.face_verification.urls')),
     path('api/risk-assessment/', include('apps.risk_assessment.urls')),
+    path('api/reports/', include('apps.reports.urls')),
     path('api/analytics/', include('apps.analytics.urls')),
 ]
 
