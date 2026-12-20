@@ -3,6 +3,7 @@
 from rest_framework import serializers
 
 from .models import OfficerRiskDecision, RiskAssessment, RiskAssessmentFinding
+from .services.configuration import SCORING_VERSION
 
 
 class RiskAssessmentFindingSerializer(serializers.ModelSerializer):
@@ -39,6 +40,9 @@ class RiskAssessmentSerializer(serializers.ModelSerializer):
     reviewed_by_email = serializers.SerializerMethodField()
     findings = RiskAssessmentFindingSerializer(many=True, read_only=True)
     case_number = serializers.SerializerMethodField()
+    is_outdated_methodology = serializers.SerializerMethodField()
+    current_scoring_version = serializers.SerializerMethodField()
+    is_stale = serializers.SerializerMethodField()
 
     class Meta:
         model = RiskAssessment
@@ -53,6 +57,9 @@ class RiskAssessmentSerializer(serializers.ModelSerializer):
             'assessment_status',
             'evidence_coverage',
             'scoring_version',
+            'current_scoring_version',
+            'is_outdated_methodology',
+            'is_stale',
             'component_breakdown',
             'evidence_summary',
             'source_references',
@@ -90,6 +97,27 @@ class RiskAssessmentSerializer(serializers.ModelSerializer):
     def get_case_number(self, obj: RiskAssessment):
         return obj.screening.case_number if obj.screening_id and obj.screening else None
 
+    def get_is_outdated_methodology(self, obj: RiskAssessment) -> bool:
+        return obj.scoring_version != SCORING_VERSION
+
+    def get_current_scoring_version(self, obj: RiskAssessment) -> str:
+        return SCORING_VERSION
+
+    def get_is_stale(self, obj: RiskAssessment) -> bool:
+        if obj.scoring_version != SCORING_VERSION:
+            return True
+        from apps.risk_assessment.services.evidence_collector import collect_screening_evidence
+        bundle = collect_screening_evidence(obj.screening)
+        timestamps = [
+            getattr(bundle.ocr_result, 'created_at', None),
+            bundle.validation_results[0].created_at if bundle.validation_results else None,
+            getattr(bundle.forensic_analysis, 'completed_at', None) or getattr(bundle.forensic_analysis, 'created_at', None),
+            getattr(bundle.ai_forensic_analysis, 'created_at', None),
+            getattr(bundle.face_verification, 'updated_at', None) or getattr(bundle.face_verification, 'created_at', None),
+        ]
+        latest = max((t for t in timestamps if t is not None), default=None)
+        return bool(latest is not None and latest > obj.created_at)
+
 
 class RiskAssessmentSummarySerializer(RiskAssessmentSerializer):
     """Lightweight summary for historical version listings."""
@@ -102,6 +130,9 @@ class RiskAssessmentSummarySerializer(RiskAssessmentSerializer):
 
     def get_finding_count(self, obj: RiskAssessment) -> int:
         return obj.findings.count()
+
+    def get_is_stale(self, obj: RiskAssessment) -> bool:
+        return obj.scoring_version != SCORING_VERSION
 
 
 class RiskAssessmentReviewSerializer(serializers.Serializer):

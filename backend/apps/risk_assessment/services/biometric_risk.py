@@ -165,12 +165,66 @@ def score_biometric_risk(bundle: ScreeningEvidenceBundle) -> dict[str, Any]:
             'Passive single-frame live evidence is advisory only and does not replace active challenge-response.'
         )
 
-    # 3. Officer review note (transparency only — never alters risk score on its own!)
+    # 3. Check-level completeness breakdown (explicitly accounts for unverified liveness & calibration)
+    check_breakdown: list[dict[str, Any]] = [
+        {
+            'check': 'document_face_detection',
+            'label': 'Document Portrait Detection',
+            'status': 'COMPLETED' if bool((fv.document_face or {}).get('detected')) else 'MISSING',
+            'note': f"{int((fv.document_face or {}).get('face_count') or 0)} face(s) detected",
+        },
+        {
+            'check': 'selfie_face_detection',
+            'label': 'Selfie Face Detection',
+            'status': 'COMPLETED' if bool((fv.selfie_face or {}).get('detected')) else 'MISSING',
+            'note': f"{int((fv.selfie_face or {}).get('face_count') or 0)} face(s) detected",
+        },
+        {
+            'check': 'quality_assessment',
+            'label': 'Image Quality Assessment',
+            'status': 'COMPLETED' if (doc_tier == 'GOOD' and selfie_tier == 'GOOD') else 'COMPLETED_WITH_WARNING',
+            'note': f'Document: {doc_tier}, Selfie: {selfie_tier}',
+        },
+        {
+            'check': 'alignment_embedding',
+            'label': 'Alignment & Embedding Generation',
+            'status': 'COMPLETED',
+            'note': f'Model: {fv.model_name} (in-memory only)',
+        },
+        {
+            'check': 'similarity_comparison',
+            'label': 'Cosine Similarity Comparison',
+            'status': 'COMPLETED' if calibrated else 'UNCALIBRATED',
+            'note': f'raw cosine {sim:.4f}' + (f' vs threshold {cfg.cosine_match_threshold:.3f}' if calibrated else ' (experimental, uncalibrated)'),
+        },
+        {
+            'check': 'liveness_verification',
+            'label': 'Liveness / Presentation-Attack Check',
+            'status': (
+                'NOT_VERIFIED'
+                if fv.liveness_status in (LivenessStatus.LIVENESS_NOT_VERIFIED, LivenessStatus.LIVENESS_UNAVAILABLE)
+                else ('ADVISORY' if fv.liveness_status == LivenessStatus.LIVE_EVIDENCE else 'WARNING')
+            ),
+            'note': (
+                'Static image upload cannot establish physical presence.'
+                if fv.liveness_status == LivenessStatus.LIVENESS_NOT_VERIFIED or fv.capture_source != 'camera'
+                else str(fv.liveness_status).replace('_', ' ')
+            ),
+        },
+    ]
+    why_partial: list[str] = []
+    if not calibrated:
+        why_partial.append('Matching threshold is uncalibrated (experimental similarity comparison).')
+    if fv.liveness_status in (LivenessStatus.LIVENESS_NOT_VERIFIED, LivenessStatus.LIVENESS_UNAVAILABLE):
+        why_partial.append('Liveness verification is NOT VERIFIED (static image cannot prove physical presence).')
+    checks_completed = sum(1 for ch in check_breakdown if ch['status'] in ('COMPLETED', 'COMPLETED_WITH_WARNING', 'ADVISORY'))
+
+    # 4. Officer review note (transparency only — never alters risk score on its own!)
     if fv.officer_review_decision and fv.officer_review_decision != 'PENDING':
         limitations.append(f'Face verification officer review recorded as {fv.officer_review_decision}.')
 
     score = round(min(100.0, raw_score), 2)
-    partial = (not calibrated) or (fv.liveness_status == LivenessStatus.LIVENESS_NOT_VERIFIED)
+    partial = bool(why_partial)
     explanation = (
         f'Cosine similarity {sim:.4f} '
         + (f'(calibrated threshold {cfg.cosine_match_threshold:.3f}).' if calibrated else '(uncalibrated experimental threshold).')
@@ -190,4 +244,8 @@ def score_biometric_risk(bundle: ScreeningEvidenceBundle) -> dict[str, Any]:
         'findings': findings,
         'explanation': explanation,
         'limitations': limitations,
+        'check_breakdown': check_breakdown,
+        'checks_completed': checks_completed,
+        'checks_total': len(check_breakdown),
+        'why_partial': why_partial,
     }

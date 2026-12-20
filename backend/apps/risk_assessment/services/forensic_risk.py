@@ -176,10 +176,18 @@ def score_forensic_risk(bundle: ScreeningEvidenceBundle) -> dict[str, Any]:
                 )
 
         if ai_fa.assessment == AIForensicAssessment.POTENTIAL_ANOMALY:
-            # Reduce penalty cautiously when physical damage is present so damaged genuine docs aren't falsely flagged critical
-            pts = 15.0 if physical_damage_noted else 28.0
-            sev = 'MEDIUM' if physical_damage_noted else 'HIGH'
+            # Uncalibrated deep-learning localization signal: do NOT assign HIGH severity solely
+            # from uncalibrated AI output. Assign MEDIUM with explicit calibration rationale;
+            # the recommendation engine still triggers mandatory FORENSIC REVIEW REQUIRED.
+            pts = 15.0 if physical_damage_noted else 24.0
+            sev = 'MEDIUM'
             raw_score += pts
+            severity_rationale = (
+                'Assigned MEDIUM (not HIGH) because the deep-learning localization output is uncalibrated '
+                'and cannot independently prove digital forgery.'
+            )
+            if physical_damage_noted:
+                severity_rationale += ' Provisional weight was further moderated due to observed physical damage.'
             findings.append({
                 'dedup_key': f'forensics:ai:{ai_fa.model_name}:POTENTIAL_ANOMALY',
                 'source_module': 'FORENSICS',
@@ -190,15 +198,19 @@ def score_forensic_risk(bundle: ScreeningEvidenceBundle) -> dict[str, Any]:
                 'risk_contribution': pts,
                 'explanation': (
                     f'AI forensic localization ({ai_fa.model_name} {ai_fa.model_version}) identified region(s) '
-                    'exhibiting potential manipulation evidence.'
-                    + (' Physical damage was also observed and reduced the provisional risk weight.' if physical_damage_noted else '')
+                    f'exhibiting potential manipulation evidence on page {ai_fa.page_num}. '
+                    f'{severity_rationale}'
                 ),
                 'evidence_reference': f'AIForensicAnalysis {ai_fa.id} (p{ai_fa.page_num})',
                 'review_recommendation': 'Inspect the AI manipulation heatmap and reliability map manually before drawing conclusions.',
                 'metadata': {
                     'model_name': ai_fa.model_name,
+                    'model_version': ai_fa.model_version,
                     'assessment': ai_fa.assessment,
+                    'calibrated': False,
+                    'severity_rationale': severity_rationale,
                     'physical_damage_noted': physical_damage_noted,
+                    'mandatory_forensic_review': True,
                 },
             })
         elif ai_fa.assessment == AIForensicAssessment.NEEDS_REVIEW:
@@ -224,7 +236,12 @@ def score_forensic_risk(bundle: ScreeningEvidenceBundle) -> dict[str, Any]:
         limitations.append(f'AI forensic module ({ai_fa.model_name}) status: {ai_fa.status}.')
 
     score = round(min(100.0, raw_score), 2)
-    partial = (not trad_ready) or (not ai_ready)
+    why_partial: list[str] = []
+    if not trad_ready:
+        why_partial.append('Traditional Phase 4 forensic modules did not complete on this document.')
+    if not ai_ready:
+        why_partial.append('Independent AI forensic localization (e.g. TruFor) has not completed for this document.')
+    partial = bool(why_partial)
     parts = []
     if trad_ready and fa is not None:
         parts.append(f'traditional forensics v{fa.version} ({anomaly_count} anomaly finding(s))')
@@ -246,4 +263,5 @@ def score_forensic_risk(bundle: ScreeningEvidenceBundle) -> dict[str, Any]:
         'findings': findings,
         'explanation': explanation,
         'limitations': limitations,
+        'why_partial': why_partial,
     }

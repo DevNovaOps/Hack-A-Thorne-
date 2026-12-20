@@ -103,17 +103,37 @@ def calculate_risk_assessment(
 
     # Build rich, explainable per-component breakdown JSON (zero duplicate finding blobs)
     breakdown_json: list[dict[str, Any]] = []
+    coverage_why_partial: list[str] = []
     for c in components:
         eff_weight = (
             round(c['weight'] / eligible_weight, 4)
             if c['eligible'] and eligible_weight > 0
             else 0.0
         )
+        raw_weighted_contrib = (
+            round(float(c['score']) * float(c['weight']), 2)
+            if c['eligible'] and c['score'] is not None
+            else None
+        )
         weighted_contrib = (
             round(float(c['score']) * eff_weight, 2)
             if c['eligible'] and c['score'] is not None and eligible_weight > 0
             else None
         )
+        factor = (
+            PARTIAL_COVERAGE_FACTOR
+            if c['eligible'] and c.get('coverage_state') == 'partial'
+            else (1.0 if c['eligible'] else 0.0)
+        )
+        comp_why_partial = list(c.get('why_partial') or [])
+        if not c['eligible']:
+            coverage_why_partial.append(f"{c['label']} (0/{int(round(c['weight'] * 100))}%): {c['evidence_status']}.")
+        elif c.get('coverage_state') == 'partial':
+            pct_earned = round(c['weight'] * factor * 100, 1)
+            pct_max = int(round(c['weight'] * 100))
+            reason_txt = ' '.join(comp_why_partial) if comp_why_partial else 'Partial checks completed.'
+            coverage_why_partial.append(f"{c['label']} ({pct_earned:.1f}/{pct_max}%): {reason_txt}")
+
         penalty_reasons = [
             f"{f['title']} (+{float(f['risk_contribution']):.1f} pts)"
             for f in c['findings']
@@ -129,7 +149,10 @@ def calculate_risk_assessment(
             'label': c['label'],
             'configured_weight': c['weight'],
             'effective_weight': eff_weight,
+            'coverage_factor': factor,
+            'coverage_earned_pct': round(c['weight'] * factor * 100, 2),
             'score': c['score'],
+            'raw_weighted_contribution': raw_weighted_contrib,
             'weighted_contribution': weighted_contrib,
             'eligible': c['eligible'],
             'evidence_status': c['evidence_status'],
@@ -139,6 +162,10 @@ def calculate_risk_assessment(
             'severity_breakdown': _severity_breakdown(c['findings']),
             'reasons_for_penalties': penalty_reasons,
             'reasons_for_zero_contribution': zero_reasons,
+            'why_partial': comp_why_partial,
+            'check_breakdown': c.get('check_breakdown', []),
+            'checks_completed': c.get('checks_completed'),
+            'checks_total': c.get('checks_total'),
             'source_record_ids': c['source_record_ids'],
             'explanation': c['explanation'],
             'limitations': c['limitations'],
@@ -173,13 +200,21 @@ def calculate_risk_assessment(
         'eligible_modules': len(eligible_comps),
         'fully_evaluated_modules': fully_evaluated_count,
         'coverage_percent': coverage_pct,
+        'coverage_numerator': round(weighted_coverage_units, 4),
+        'coverage_denominator': round(total_weight, 4),
+        'eligible_weight_sum': round(eligible_weight, 4),
+        'is_renormalized': bool(eligible_comps and abs(eligible_weight - total_weight) > 1e-6),
+        'coverage_why_partial': coverage_why_partial,
         'coverage_definition': (
-            'Weighted completion ratio across Validation (25%), OCR (20%), Forensics (35%), '
-            'and Biometrics (20%). Fully evaluated modules earn 100% of their weight; partially '
-            'evaluated modules (e.g. unverified static liveness or missing AI forensic pass) '
-            'earn 70%; unrun, unavailable, or failed modules earn 0%.'
+            f'Weighted coverage = {weighted_coverage_units:.3f} / {total_weight:.2f} = {coverage_pct:.1f}%. '
+            'Fully evaluated modules earn 100% of their configured weight; partially evaluated '
+            'modules (e.g. unverified static liveness or missing AI forensic pass) earn 70%; '
+            'unrun, unavailable, or failed modules earn 0%.'
         ),
-        'formula': 'risk_index = sum(score_i * weight_i) / sum(weight_i) over eligible modules with usable evidence',
+        'formula': (
+            'raw_contribution_i = score_i * configured_weight_i; '
+            'risk_index = sum(score_i * configured_weight_i) / sum(configured_weight_i) over eligible modules'
+        ),
         'severity_breakdown': overall_sev,
         'recommendation_triggers': rec_triggers,
         'modules': {

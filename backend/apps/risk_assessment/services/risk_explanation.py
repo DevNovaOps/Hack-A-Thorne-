@@ -17,7 +17,7 @@ def generate_recommendation_and_explanation(
     """Return (recommendation_code, recommendation_explanation, assessment_explanation, triggers)."""
     if assessment_status == 'INSUFFICIENT_EVIDENCE' or risk_index is None:
         return (
-            'INSUFFICIENT EVIDENCE',
+            'INSUFFICIENT EVIDENCE — FURTHER VERIFICATION REQUIRED',
             (
                 'No screening module produced usable risk evidence yet. Complete OCR extraction, '
                 'document validation, forensic analysis, and face verification before reviewing risk.'
@@ -29,9 +29,14 @@ def generate_recommendation_and_explanation(
             ['Zero eligible screening modules with usable evidence.'],
         )
 
-    high_forensic = [
+    forensic_triggers = [
         f for f in findings
-        if f['source_module'] == 'FORENSICS' and f['severity'] in ('HIGH', 'CRITICAL')
+        if f['source_module'] == 'FORENSICS'
+        and (
+            f['severity'] in ('HIGH', 'CRITICAL')
+            or bool((f.get('metadata') or {}).get('mandatory_forensic_review'))
+            or str(f.get('dedup_key') or '').endswith(':POTENTIAL_ANOMALY')
+        )
     ]
     high_bio = [
         f for f in findings
@@ -49,25 +54,36 @@ def generate_recommendation_and_explanation(
     )
 
     triggers: list[str] = []
-    if risk_classification == 'CRITICAL' or (high_forensic and (high_bio or high_val_or_ocr)):
-        rec = 'ESCALATE FOR SECONDARY INSPECTION'
+    if risk_classification == 'CRITICAL' or (forensic_triggers and (high_bio or high_val_or_ocr)):
+        rec = 'SECONDARY INSPECTION REQUIRED'
         rec_expl = (
             'Multiple or severe cross-module risk indicators were detected. Refer this screening '
             'case for secondary human inspection and corroborating identity checks.'
         )
         if risk_classification == 'CRITICAL':
             triggers.append(f'Composite risk index {risk_index:.2f}/100 falls in CRITICAL band (70–100).')
-        for f in (high_forensic + high_bio + high_val_or_ocr)[:5]:
+        for f in (forensic_triggers + high_bio + high_val_or_ocr)[:5]:
             triggers.append(f"{f['source_module']}: {f['title']} ({f['severity']})")
-    elif high_forensic:
+    elif forensic_triggers:
         rec = 'FORENSIC REVIEW REQUIRED'
         rec_expl = (
-            'Elevated forensic tampering indicators were observed. Inspect evidence overlays and '
-            'physical-damage context alongside the original document.'
+            f'Although the numerical risk index is {risk_index:.2f}/100 ({risk_classification}), '
+            'mandatory forensic review was triggered by potential manipulation evidence. Inspect '
+            'evidence overlays and physical-damage context alongside the original document.'
+            if risk_classification == 'LOW'
+            else (
+                'Forensic tampering indicators triggered mandatory specialist review. Inspect '
+                'evidence overlays and physical-damage context alongside the original document.'
+            )
         )
-        triggers = [f"FORENSICS: {f['title']} ({f['severity']})" for f in high_forensic[:5]]
+        triggers = [
+            f"FORENSICS: {f['title']} ({f['severity']}"
+            + (', uncalibrated AI localization' if (f.get('metadata') or {}).get('calibrated') is False else '')
+            + ')'
+            for f in forensic_triggers[:5]
+        ]
     elif high_bio:
-        rec = 'SECONDARY IDENTITY VERIFICATION'
+        rec = 'BIOMETRIC REVIEW REQUIRED'
         rec_expl = (
             'Biometric comparison raised a mismatch or passive anti-spoofing warning. Conduct '
             'in-person or supervised camera verification.'
@@ -93,7 +109,7 @@ def generate_recommendation_and_explanation(
         for f in findings[:4]:
             triggers.append(f"{f['source_module']}: {f['title']} ({f['severity']})")
     elif assessment_status == 'PARTIAL_ASSESSMENT' or bio_incomplete:
-        rec = 'SECONDARY IDENTITY VERIFICATION' if bio_incomplete else 'ADDITIONAL DOCUMENT REVIEW'
+        rec = 'BIOMETRIC REVIEW REQUIRED' if bio_incomplete else 'ADDITIONAL DOCUMENT REVIEW'
         rec_expl = (
             'Numerical risk is low among completed checks, but one or more modules are incomplete '
             'or have unverified liveness. Officer verification is recommended.'
@@ -102,14 +118,16 @@ def generate_recommendation_and_explanation(
             if not c['eligible']:
                 triggers.append(f"{c['label']}: {c['evidence_status']}")
             elif c.get('coverage_state') == 'partial':
-                triggers.append(f"{c['label']}: partially evaluated")
+                why_list = c.get('why_partial') or []
+                detail = '; '.join(why_list) if why_list else 'partially evaluated'
+                triggers.append(f"{c['label']}: {detail}")
     else:
         rec = 'STANDARD REVIEW'
         rec_expl = (
-            'All evaluated modules completed with low risk contributions and no severe indicators. '
-            'Proceed with standard officer verification and documentation.'
+            'All evaluated modules completed with low risk contributions and no mandatory review '
+            'triggers. Proceed with standard officer verification and documentation.'
         )
-        triggers.append('All evaluated modules returned low or zero positive risk contributions.')
+        triggers.append('No mandatory review triggers activated across evaluated modules.')
 
     eligible_names = [c['label'] for c in components if c['eligible']]
     missing_names = [c['label'] for c in components if not c['eligible']]

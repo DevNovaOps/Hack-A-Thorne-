@@ -8,7 +8,17 @@ IMPORTANT LIMITATION:
 
 from __future__ import annotations
 
-SCORING_VERSION = 'verishield-risk-v1.0-provisional'
+SCORING_VERSION = 'verishield-risk-v1.1-provisional'
+
+# Standardized officer recommendation labels (decoupled from numerical risk band)
+RECOMMENDATION_LABELS = (
+    'STANDARD REVIEW',
+    'ADDITIONAL DOCUMENT REVIEW',
+    'FORENSIC REVIEW REQUIRED',
+    'SECONDARY INSPECTION REQUIRED',
+    'BIOMETRIC REVIEW REQUIRED',
+    'INSUFFICIENT EVIDENCE — FURTHER VERIFICATION REQUIRED',
+)
 
 # Provisional engineering weights (sum = 1.00 / 100%)
 COMPONENT_WEIGHTS: dict[str, float] = {
@@ -35,8 +45,8 @@ SOURCE_ROUTES: dict[str, str] = {
 }
 
 RISK_DISCLAIMER = (
-    'Risk index is an explainable screening aid, not a probability of fraud '
-    'or a final identity decision.'
+    'Composite risk index is an explainable screening aid derived from available evidence. '
+    'It is not a probability of fraud, proof of document forgery, or a final identity determination.'
 )
 
 WEIGHTING_LIMITATION = (
