@@ -5,8 +5,9 @@ export async function runForensicAnalysis(documentId, { page = 1 } = {}) {
   return res?.data || res;
 }
 
-export async function fetchDocumentForensicResults(documentId) {
-  const res = await api.get(`/forensics/documents/${encodeURIComponent(documentId)}/results/`);
+export async function fetchDocumentForensicResults(documentId, { page } = {}) {
+  const params = page ? { page } : undefined;
+  const res = await api.get(`/forensics/documents/${encodeURIComponent(documentId)}/results/`, { params });
   return res?.data || res;
 }
 

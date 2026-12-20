@@ -350,6 +350,111 @@
   border-radius: 8px;
   overflow: hidden;
   background: #0b1120;
+  transition: transform 0.14s ease;
+}
+
+.vs-tamper__img-viewport {
+  width: 100%;
+  max-height: 58dvh;
+  overflow: auto;
+  border-radius: 8px;
+  background: #0b1120;
+}
+
+.vs-tamper__viewer-head {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.vs-tamper__head-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vs-tamper__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--card-surface-alt);
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--primary-text);
+}
+
+.vs-tamper__controls button {
+  border: none;
+  background: transparent;
+  color: var(--secondary-text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  padding: 2px;
+}
+
+.vs-tamper__controls button:hover {
+  color: var(--primary-blue);
+}
+
+.vs-tamper__pagebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--card-surface-alt);
+}
+
+.vs-tamper__page-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--card-background);
+  color: var(--primary-text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vs-tamper__page-btn:hover:not(:disabled) {
+  border-color: var(--primary-blue);
+  color: var(--primary-blue);
+}
+
+.vs-tamper__page-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.vs-tamper__page-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--secondary-text);
+}
+
+.vs-tamper__page-badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-color);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--warning);
+}
+
+.vs-tamper__page-badge.is-ok {
+  color: var(--success);
+  border-color: rgba(34, 201, 133, 0.35);
 }
 
 .vs-tamper__img {

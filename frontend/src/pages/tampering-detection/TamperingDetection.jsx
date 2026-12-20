@@ -5,15 +5,19 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Database,
   Download,
   Eye,
   FileCheck,
-  Info,
   Layers,
+  Maximize2,
   MinusCircle,
   RefreshCw,
   ShieldAlert,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import DashboardLayout from '../../common/layouts/DashboardLayout';
 import ScreeningStepper from '../../common/components/ScreeningStepper/ScreeningStepper';
@@ -22,6 +26,7 @@ import Button from '../../common/components/Button/Button';
 import Modal from '../../common/components/Modal/Modal';
 import LoadingAnimation from '../../common/components/LoadingAnimation/LoadingAnimation';
 import { useScreening } from '../../hooks/useScreening';
+import { fetchDocumentPageBlobUrl, fetchDocumentPagesMeta } from '../../services/documentService';
 import { fetchForensicEvidenceBlobUrl } from '../../services/forensicsService';
 import { downloadJson, triggerPrintPdf } from '../../common/scripts/common';
 import './TamperingDetection.css';
@@ -99,12 +104,13 @@ function statusBannerMeta(status) {
   }
 }
 
-function formatEvidenceError(err) {
+function formatHttpError(err, resourceLabel = 'forensic evidence') {
   const httpStatus = err?.status || err?.response?.status;
-  if (httpStatus === 401) return 'Session expired (401). Please sign in again to view private forensic evidence.';
-  if (httpStatus === 403) return 'Access denied (403). You do not have permission to view this evidence artifact.';
-  if (httpStatus === 404) return 'Evidence image not found (404) for this analysis run.';
-  return err?.message || 'Unable to load private forensic evidence image from the server.';
+  if (httpStatus === 401) return `Authentication required (401). Please sign in again to access ${resourceLabel}.`;
+  if (httpStatus === 403) return `Access denied (403). You do not have permission to view this ${resourceLabel}.`;
+  if (httpStatus === 404) return `Requested ${resourceLabel} is unavailable (404).`;
+  if (httpStatus >= 500) return `Server error (${httpStatus}) while loading ${resourceLabel}.`;
+  return err?.message || `Unable to load ${resourceLabel}.`;
 }
 
 function renderValue(val) {
@@ -123,11 +129,20 @@ function MetadataPanel({ finding }) {
       'Dimensions',
       data.dimensions ? `${data.dimensions.width} × ${data.dimensions.height} px` : '—',
     ],
-    ['Color Mode / ICC', [data.mode, data.has_icc_profile != null ? `ICC: ${data.has_icc_profile ? 'Yes' : 'No'}` : ''].filter(Boolean).join(' · ') || '—'],
+    [
+      'Color Mode / ICC',
+      [data.mode, data.has_icc_profile != null ? `ICC: ${data.has_icc_profile ? 'Yes' : 'No'}` : '']
+        .filter(Boolean)
+        .join(' · ') || '—',
+    ],
     ['Software / Creator', data.software || [data.creator, data.producer].filter(Boolean).join(' | ') || 'Not present'],
     ['Created Timestamp', data.created_timestamp || 'Not present'],
     ['Modified Timestamp', data.modified_timestamp || 'Not present'],
-    ['EXIF Tags / Container', data.exif_tag_count != null ? `${data.exif_tag_count} EXIF / ${data.info_tag_count ?? 0} info` : '—'],
+    [
+      'EXIF Tags / Container',
+      data.exif_tag_count != null ? `${data.exif_tag_count} EXIF / ${data.info_tag_count ?? 0} info` : '—',
+    ],
+    ['PDF Page Count', data.page_count != null ? String(data.page_count) : 'N/A'],
     ['PDF Revisions (%%EOF)', data.eof_marker_count != null ? String(data.eof_marker_count) : 'N/A'],
     ['ExifTool Used', data.exiftool_used ? 'Yes' : 'No (Pillow / PyMuPDF fallback)'],
   ];
@@ -166,32 +181,58 @@ function MetadataPanel({ finding }) {
 
 export default function TamperingDetection() {
   const navigate = useNavigate();
-  const { workflowData, uploadedFile, runForensicsForDocument } = useScreening();
+  const { workflowData, uploadedFile, runForensicsForDocument, loadForensicPageResults } = useScreening();
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageCount, setPageCount] = useState(1);
+  const [zoom, setZoom] = useState(100);
   const [loading, setLoading] = useState(false);
+  const [pageSwitching, setPageSwitching] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [activeEvidenceKey, setActiveEvidenceKey] = useState('');
   const [evidenceUrls, setEvidenceUrls] = useState({});
   const [evidenceErrors, setEvidenceErrors] = useState({});
   const [evidenceLoadingKey, setEvidenceLoadingKey] = useState('');
+  const [origPageUrls, setOrigPageUrls] = useState({});
+  const [origPageErrors, setOrigPageErrors] = useState({});
+  const [origPageLoadingKey, setOrigPageLoadingKey] = useState('');
   const [showOverlays, setShowOverlays] = useState(true);
   const [selectedFinding, setSelectedFinding] = useState(null);
 
   const blobRegistryRef = useRef(new Map());
+  const origBlobRegistryRef = useRef(new Map());
   const inFlightKeysRef = useRef(new Set());
+  const inFlightOrigPagesRef = useRef(new Set());
+  const activeDocIdRef = useRef(null);
   const activeAnalysisIdRef = useRef(null);
+  const activePageRef = useRef(1);
+  const autoStartedDocIdRef = useRef(null);
 
   const documentId = uploadedFile?.documentId || workflowData.id;
-  const analysis =
-    workflowData.forensicAnalysis &&
-    (!documentId || workflowData.forensicAnalysis.document_id === documentId)
-      ? workflowData.forensicAnalysis
-      : null;
+  const isPdf = Boolean(
+    uploadedFile?.isPdf ||
+      String(workflowData.forensicSummary?.mime_type || '').toLowerCase() === 'application/pdf' ||
+      String(uploadedFile?.name || '').toLowerCase().endsWith('.pdf')
+  );
+
+  // Strictly match current document AND current PDF page so overlays from another page NEVER show
+  const analysis = useMemo(() => {
+    const candidate = workflowData.forensicAnalysis;
+    if (!candidate || candidate.document_id !== documentId) return null;
+    const candidatePage = Number(candidate.summary?.analyzed_page || 1);
+    return candidatePage === currentPage ? candidate : null;
+  }, [workflowData.forensicAnalysis, documentId, currentPage]);
+
   const findings = useMemo(
     () => (analysis ? workflowData.forensicFindings || analysis.findings || [] : []),
     [analysis, workflowData.forensicFindings]
   );
   const summary = analysis ? workflowData.forensicSummary || analysis.summary || null : null;
+  const analyzedPages = useMemo(
+    () => (Array.isArray(workflowData.forensicAnalyzedPages) ? workflowData.forensicAnalyzedPages : []),
+    [workflowData.forensicAnalyzedPages]
+  );
+  const effectivePageCount = Math.max(pageCount, Number(workflowData.forensicPageCount || 1));
 
   const metadataFinding = useMemo(
     () => findings.find((f) => f.detection_type === 'METADATA') || null,
@@ -209,53 +250,174 @@ export default function TamperingDetection() {
     return EVIDENCE_TAB_ORDER.filter((k) => set.has(k));
   }, [availableImageKeys, metadataFinding]);
 
-  // Revoke only stale blobs when switching to a different analysis or document
-  const revokeAllBlobs = useCallback(() => {
+  const revokeEvidenceBlobs = useCallback(() => {
     blobRegistryRef.current.forEach((url) => URL.revokeObjectURL(url));
     blobRegistryRef.current.clear();
     inFlightKeysRef.current.clear();
   }, []);
 
+  const revokeOrigPageBlobs = useCallback(() => {
+    origBlobRegistryRef.current.forEach((url) => URL.revokeObjectURL(url));
+    origBlobRegistryRef.current.clear();
+    inFlightOrigPagesRef.current.clear();
+  }, []);
+
+  // Reset caches cleanly when switching documents
   useEffect(() => {
-    const nextAnalysisId = analysis?.id || null;
-    if (activeAnalysisIdRef.current && activeAnalysisIdRef.current !== nextAnalysisId) {
-      revokeAllBlobs();
+    if (activeDocIdRef.current && activeDocIdRef.current !== documentId) {
+      revokeEvidenceBlobs();
+      revokeOrigPageBlobs();
       setEvidenceUrls({});
       setEvidenceErrors({});
       setEvidenceLoadingKey('');
+      setOrigPageUrls({});
+      setOrigPageErrors({});
+      setOrigPageLoadingKey('');
       setActiveEvidenceKey('');
+      setSelectedFinding(null);
+      setCurrentPage(1);
+      setPageCount(1);
+      setZoom(100);
+    }
+    activeDocIdRef.current = documentId || null;
+  }, [documentId, revokeEvidenceBlobs, revokeOrigPageBlobs]);
+
+  // Revoke evidence blobs when active analysis changes
+  useEffect(() => {
+    const nextAnalysisId = analysis?.id || null;
+    if (activeAnalysisIdRef.current && activeAnalysisIdRef.current !== nextAnalysisId) {
+      revokeEvidenceBlobs();
+      setEvidenceUrls({});
+      setEvidenceErrors({});
+      setEvidenceLoadingKey('');
       setSelectedFinding(null);
     }
     activeAnalysisIdRef.current = nextAnalysisId;
-  }, [analysis?.id, revokeAllBlobs]);
+  }, [analysis?.id, revokeEvidenceBlobs]);
+
+  useEffect(() => {
+    activePageRef.current = currentPage;
+  }, [currentPage]);
 
   useEffect(() => {
     return () => {
-      revokeAllBlobs();
+      revokeEvidenceBlobs();
+      revokeOrigPageBlobs();
     };
-  }, [revokeAllBlobs]);
+  }, [revokeEvidenceBlobs, revokeOrigPageBlobs]);
+
+  // Load page count metadata once per document (handles multi-page PDFs with mixed dimensions)
+  useEffect(() => {
+    if (!documentId) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const meta = await fetchDocumentPagesMeta(documentId);
+        if (!cancelled && activeDocIdRef.current === documentId && meta?.page_count) {
+          setPageCount(Number(meta.page_count));
+        }
+      } catch {
+        // Fallback gracefully to summary page_count if metadata endpoint fails
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [documentId]);
 
   const executeForensics = useCallback(
-    async ({ force = false } = {}) => {
+    async ({ force = false, page = currentPage } = {}) => {
       if (!documentId) return;
       try {
         setLoading(true);
         setErrorMsg('');
-        await runForensicsForDocument(documentId, { force });
+        await runForensicsForDocument(documentId, { force, page });
       } catch (err) {
-        setErrorMsg(err?.message || 'Forensic tampering analysis could not be completed.');
+        setErrorMsg(formatHttpError(err, 'forensic analysis'));
       } finally {
         setLoading(false);
       }
     },
-    [documentId, runForensicsForDocument]
+    [documentId, currentPage, runForensicsForDocument]
+  );
+
+  // Auto-run page 1 only once per document on initial arrival; subsequent page switches
+  // load persisted results strictly for that page and never fall back to page 1.
+  useEffect(() => {
+    if (!documentId) return;
+    if (autoStartedDocIdRef.current === documentId) return;
+    autoStartedDocIdRef.current = documentId;
+    if (workflowData.forensicAnalysis?.document_id !== documentId) {
+      executeForensics({ force: false, page: 1 });
+    }
+  }, [documentId, workflowData.forensicAnalysis, executeForensics]);
+
+  // Lazy load original PDF page PNG (matched pixel-for-pixel to forensic overlay coordinates)
+  const loadOriginalPageImage = useCallback(
+    async (targetDocId, targetPage) => {
+      if (!targetDocId || !isPdf) return;
+      const cacheKey = `${targetDocId}:${targetPage}`;
+      if (origBlobRegistryRef.current.has(cacheKey) || inFlightOrigPagesRef.current.has(cacheKey)) {
+        return;
+      }
+      inFlightOrigPagesRef.current.add(cacheKey);
+      setOrigPageLoadingKey(cacheKey);
+      setOrigPageErrors((prev) => {
+        if (!prev[cacheKey]) return prev;
+        const copy = { ...prev };
+        delete copy[cacheKey];
+        return copy;
+      });
+      try {
+        const blobUrl = await fetchDocumentPageBlobUrl(targetDocId, targetPage);
+        if (activeDocIdRef.current !== targetDocId) {
+          URL.revokeObjectURL(blobUrl);
+          return;
+        }
+        origBlobRegistryRef.current.set(cacheKey, blobUrl);
+        setOrigPageUrls((prev) => ({ ...prev, [cacheKey]: blobUrl }));
+      } catch (err) {
+        if (activeDocIdRef.current === targetDocId) {
+          setOrigPageErrors((prev) => ({ ...prev, [cacheKey]: formatHttpError(err, `PDF page ${targetPage}`) }));
+        }
+      } finally {
+        inFlightOrigPagesRef.current.delete(cacheKey);
+        setOrigPageLoadingKey((curr) => (curr === cacheKey ? '' : curr));
+      }
+    },
+    [isPdf]
   );
 
   useEffect(() => {
-    if (documentId && !analysis) {
-      executeForensics({ force: false });
+    if (documentId && isPdf) {
+      loadOriginalPageImage(documentId, currentPage);
     }
-  }, [documentId, analysis, executeForensics]);
+  }, [documentId, isPdf, currentPage, loadOriginalPageImage]);
+
+  // Synchronized page switch: updates BOTH original page panel and right forensic panel strictly for targetPage
+  const goToPage = useCallback(
+    async (nextPage) => {
+      const clamped = Math.max(1, Math.min(nextPage, effectivePageCount));
+      if (!documentId || clamped === currentPage) return;
+      activePageRef.current = clamped;
+      setSelectedFinding(null);
+      setCurrentPage(clamped);
+      setPageSwitching(true);
+      setErrorMsg('');
+      try {
+        await loadForensicPageResults(documentId, clamped);
+      } catch (err) {
+        if (activePageRef.current === clamped) {
+          setErrorMsg(formatHttpError(err, `forensic results for page ${clamped}`));
+        }
+      } finally {
+        if (activePageRef.current === clamped) {
+          setPageSwitching(false);
+        }
+      }
+    },
+    [documentId, currentPage, effectivePageCount, loadForensicPageResults]
+  );
 
   useEffect(() => {
     if (allTabKeys.length > 0 && !allTabKeys.includes(activeEvidenceKey)) {
@@ -284,7 +446,6 @@ export default function TamperingDetection() {
 
       try {
         const blobUrl = await fetchForensicEvidenceBlobUrl(targetAnalysisId, key);
-        // Guard against stale async completion after user switched documents/analyses
         if (activeAnalysisIdRef.current !== targetAnalysisId) {
           URL.revokeObjectURL(blobUrl);
           return;
@@ -293,7 +454,7 @@ export default function TamperingDetection() {
         setEvidenceUrls((prev) => ({ ...prev, [cacheKey]: blobUrl }));
       } catch (err) {
         if (activeAnalysisIdRef.current === targetAnalysisId) {
-          setEvidenceErrors((prev) => ({ ...prev, [cacheKey]: formatEvidenceError(err) }));
+          setEvidenceErrors((prev) => ({ ...prev, [cacheKey]: formatHttpError(err, 'evidence image') }));
         }
       } finally {
         inFlightKeysRef.current.delete(cacheKey);
@@ -330,6 +491,15 @@ export default function TamperingDetection() {
     [analysis?.id, availableImageKeys, loadEvidenceKey]
   );
 
+  const origCacheKey = documentId && isPdf ? `${documentId}:${currentPage}` : '';
+  const activeOrigUrl = isPdf
+    ? (origCacheKey ? origPageUrls[origCacheKey] || '' : '')
+    : uploadedFile?.isImage
+      ? uploadedFile?.previewUrl || ''
+      : '';
+  const activeOrigError = isPdf && origCacheKey ? origPageErrors[origCacheKey] || '' : '';
+  const isOrigLoading = Boolean(isPdf && origCacheKey && origPageLoadingKey === origCacheKey);
+
   const activeCacheKey =
     analysis?.id && activeEvidenceKey && activeEvidenceKey !== 'metadata_panel'
       ? `${analysis.id}:${activeEvidenceKey}`
@@ -355,19 +525,25 @@ export default function TamperingDetection() {
       : '';
 
   const overlayBoxes = useMemo(() => {
-    if (!showOverlays) return [];
+    if (!showOverlays || !analysis) return [];
     return findings
-      .filter((f) => f.bounding_box && typeof f.bounding_box.nx1 === 'number')
+      .filter(
+        (f) =>
+          f.bounding_box &&
+          typeof f.bounding_box.nx1 === 'number' &&
+          Number(f.bounding_box.page || 1) === currentPage
+      )
       .map((f) => ({
         id: f.id,
         label: f.bounding_box.label || MODULE_LABELS[f.detection_type] || f.detection_type,
         status: f.status,
         box: f.bounding_box,
       }));
-  }, [findings, showOverlays]);
+  }, [findings, showOverlays, analysis, currentPage]);
 
   const banner = statusBannerMeta(analysis?.status);
   const BannerIcon = banner.Icon;
+  const zoomStyle = zoom !== 100 ? { transform: `scale(${zoom / 100})`, transformOrigin: 'top center' } : undefined;
 
   if (!documentId) {
     return (
@@ -410,19 +586,19 @@ export default function TamperingDetection() {
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => executeForensics({ force: true })}
+            onClick={() => executeForensics({ force: true, page: currentPage })}
             disabled={loading}
           >
             <RefreshCw size={14} aria-hidden="true" />
-            <span>{loading ? 'Analyzing...' : 'Re-run Forensics'}</span>
+            <span>{loading ? 'Analyzing...' : isPdf ? `Re-run Page ${currentPage}` : 'Re-run Forensics'}</span>
           </Button>
           <Button
             variant="secondary"
             size="sm"
             onClick={() =>
               downloadJson(
-                { analysis, findings, summary },
-                `${workflowData.caseId || 'document'}-forensics.json`
+                { page: currentPage, pageCount: effectivePageCount, analysis, findings, summary },
+                `${workflowData.caseId || 'document'}-page-${currentPage}-forensics.json`
               )
             }
             disabled={!analysis}
@@ -441,14 +617,16 @@ export default function TamperingDetection() {
 
       {loading ? (
         <section className="vs-card vs-tamper__loading">
-          <LoadingAnimation label="Running ELA, metadata, ORB copy-move, noise integrity, and region forensics..." />
+          <LoadingAnimation
+            label={`Running ELA, metadata, ORB copy-move, noise integrity, and region forensics on page ${currentPage}...`}
+          />
         </section>
       ) : errorMsg ? (
         <section className="vs-card vs-tamper__error-card">
           <div className="vs-auth-alert is-error" role="alert">
             {errorMsg}
           </div>
-          <Button variant="primary" onClick={() => executeForensics({ force: true })}>
+          <Button variant="primary" onClick={() => executeForensics({ force: true, page: currentPage })}>
             <RefreshCw size={15} aria-hidden="true" />
             <span>Retry Forensic Analysis</span>
           </Button>
@@ -479,6 +657,9 @@ export default function TamperingDetection() {
                       N/A: {summary.not_applicable ?? 0}
                     </span>
                     <span className="vs-tamper__chip">
+                      Page {currentPage} of {effectivePageCount}
+                    </span>
+                    <span className="vs-tamper__chip">
                       Engine: {analysis.engine_version} (v{analysis.version})
                     </span>
                   </div>
@@ -488,25 +669,89 @@ export default function TamperingDetection() {
           )}
 
           <div className="vs-tamper__grid" data-testid="forensics-workspace-grid">
-            {/* Left Sticky Forensic Evidence Viewer */}
+            {/* Left Sticky Synchronized Document & Forensic Evidence Viewer */}
             <section
               className="vs-card vs-card--glow-blue vs-tamper__compare-card"
               data-testid="forensic-evidence-viewer"
             >
-              <div className="vs-card-head">
+              <div className="vs-card-head vs-tamper__viewer-head">
                 <div className="vs-card-head__title">
                   <Layers size={18} aria-hidden="true" />
                   <h2>Forensic evidence viewer</h2>
                 </div>
-                <label className="vs-tamper__toggle">
-                  <input
-                    type="checkbox"
-                    checked={showOverlays}
-                    onChange={(e) => setShowOverlays(e.target.checked)}
-                  />
-                  <span>Region overlays</span>
-                </label>
+                <div className="vs-tamper__head-controls">
+                  <div className="vs-tamper__controls" aria-label="Viewer zoom controls">
+                    <button
+                      type="button"
+                      onClick={() => setZoom((z) => Math.max(50, z - 25))}
+                      aria-label="Zoom out"
+                      title="Zoom out"
+                    >
+                      <ZoomOut size={14} aria-hidden="true" />
+                    </button>
+                    <span>{zoom}%</span>
+                    <button
+                      type="button"
+                      onClick={() => setZoom((z) => Math.min(250, z + 25))}
+                      aria-label="Zoom in"
+                      title="Zoom in"
+                    >
+                      <ZoomIn size={14} aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setZoom(100)}
+                      aria-label="Fit to panel"
+                      title="Fit to panel"
+                    >
+                      <Maximize2 size={13} aria-hidden="true" />
+                    </button>
+                  </div>
+                  <label className="vs-tamper__toggle">
+                    <input
+                      type="checkbox"
+                      checked={showOverlays}
+                      onChange={(e) => setShowOverlays(e.target.checked)}
+                    />
+                    <span>Overlays</span>
+                  </label>
+                </div>
               </div>
+
+              {(isPdf || effectivePageCount > 1) && (
+                <div className="vs-tamper__pagebar" data-testid="pdf-page-controls">
+                  <button
+                    type="button"
+                    className="vs-tamper__page-btn"
+                    onClick={() => goToPage(currentPage - 1)}
+                    disabled={currentPage <= 1 || pageSwitching}
+                    aria-label="Previous page"
+                  >
+                    <ChevronLeft size={15} aria-hidden="true" />
+                    <span>Prev</span>
+                  </button>
+                  <span className="vs-tamper__page-label">
+                    Page <strong>{currentPage}</strong> of <strong>{effectivePageCount}</strong>
+                    <span
+                      className={`vs-tamper__page-badge ${
+                        analyzedPages.includes(currentPage) ? 'is-ok' : ''
+                      }`}
+                    >
+                      {analyzedPages.includes(currentPage) ? 'Analyzed' : 'Not analyzed'}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="vs-tamper__page-btn"
+                    onClick={() => goToPage(currentPage + 1)}
+                    disabled={currentPage >= effectivePageCount || pageSwitching}
+                    aria-label="Next page"
+                  >
+                    <span>Next</span>
+                    <ChevronRight size={15} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
 
               {allTabKeys.length > 0 && (
                 <div className="vs-tamper__tabs" role="tablist" aria-label="Forensic evidence layers">
@@ -525,52 +770,79 @@ export default function TamperingDetection() {
                 </div>
               )}
 
-              {activeEvidenceKey === 'metadata_panel' ? (
+              {activeEvidenceKey === 'metadata_panel' && analysis ? (
                 <MetadataPanel finding={metadataFinding} />
               ) : (
                 <div className="vs-tamper__dual">
-                  <div className="vs-tamper__pane">
-                    <span className="vs-tamper__pane-tag">Original document</span>
-                    {uploadedFile?.isImage && uploadedFile?.previewUrl ? (
-                      <div className="vs-tamper__img-wrap">
-                        <img
-                          src={uploadedFile.previewUrl}
-                          alt={uploadedFile.name || 'Original uploaded document'}
-                          className="vs-tamper__img"
-                        />
-                        {overlayBoxes.map((item) => (
-                          <div
-                            key={item.id}
-                            className={`vs-tamper__bbox ${
-                              item.status === 'POTENTIAL_ANOMALY' ? 'is-danger' : 'is-warn'
-                            }`}
-                            style={{
-                              left: `${item.box.nx1 * 100}%`,
-                              top: `${item.box.ny1 * 100}%`,
-                              width: `${Math.max(1, (item.box.nx2 - item.box.nx1) * 100)}%`,
-                              height: `${Math.max(1, (item.box.ny2 - item.box.ny1) * 100)}%`,
-                            }}
-                            title={item.label}
+                  <div className="vs-tamper__pane" data-testid="original-document-pane">
+                    <span className="vs-tamper__pane-tag">
+                      Original document · Page {currentPage} of {effectivePageCount}
+                    </span>
+                    {isOrigLoading ? (
+                      <div className="vs-tamper__placeholder">
+                        <span>Rendering original page {currentPage}...</span>
+                      </div>
+                    ) : activeOrigError ? (
+                      <div className="vs-tamper__placeholder is-error" role="alert">
+                        <AlertTriangle size={18} aria-hidden="true" />
+                        <span>{activeOrigError}</span>
+                      </div>
+                    ) : activeOrigUrl ? (
+                      <div className="vs-tamper__img-viewport">
+                        <div className="vs-tamper__img-wrap" style={zoomStyle}>
+                          <img
+                            src={activeOrigUrl}
+                            alt={`Original document page ${currentPage} of ${effectivePageCount}`}
+                            className="vs-tamper__img"
                           />
-                        ))}
+                          {overlayBoxes.map((item) => (
+                            <div
+                              key={item.id}
+                              className={`vs-tamper__bbox ${
+                                item.status === 'POTENTIAL_ANOMALY' ? 'is-danger' : 'is-warn'
+                              }`}
+                              style={{
+                                left: `${item.box.nx1 * 100}%`,
+                                top: `${item.box.ny1 * 100}%`,
+                                width: `${Math.max(1, (item.box.nx2 - item.box.nx1) * 100)}%`,
+                                height: `${Math.max(1, (item.box.ny2 - item.box.ny1) * 100)}%`,
+                              }}
+                              title={item.label}
+                            />
+                          ))}
+                        </div>
                       </div>
                     ) : (
                       <div className="vs-tamper__placeholder">
-                        <Info size={18} aria-hidden="true" />
-                        <span>
-                          {uploadedFile?.isPdf
-                            ? 'PDF container inspected on page 1. View generated forensic overlays on the right.'
-                            : 'Original preview unavailable for this session.'}
-                        </span>
+                        <MinusCircle size={18} aria-hidden="true" />
+                        <span>Original preview unavailable for this session.</span>
                       </div>
                     )}
                   </div>
 
-                  <div className="vs-tamper__pane">
+                  <div className="vs-tamper__pane" data-testid="forensic-evidence-pane">
                     <span className="vs-tamper__pane-tag">
-                      {EVIDENCE_LABELS[activeEvidenceKey] || 'Evidence artifact'}
+                      {EVIDENCE_LABELS[activeEvidenceKey] || 'Forensic evidence'} · Page {currentPage} of{' '}
+                      {effectivePageCount}
                     </span>
-                    {isActiveEvidenceLoading ? (
+                    {pageSwitching ? (
+                      <div className="vs-tamper__placeholder">
+                        <span>Loading evidence for page {currentPage}...</span>
+                      </div>
+                    ) : !analysis ? (
+                      <div className="vs-tamper__placeholder" data-testid="no-page-evidence">
+                        <MinusCircle size={18} aria-hidden="true" />
+                        <span>No forensic evidence artifact is available for this page.</span>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={() => executeForensics({ force: true, page: currentPage })}
+                        >
+                          <RefreshCw size={13} aria-hidden="true" />
+                          <span>Analyze Page {currentPage}</span>
+                        </Button>
+                      </div>
+                    ) : isActiveEvidenceLoading ? (
                       <div className="vs-tamper__placeholder">
                         <span>Loading private evidence image...</span>
                       </div>
@@ -581,12 +853,14 @@ export default function TamperingDetection() {
                       </div>
                     ) : activeEvidenceUrl ? (
                       <div className="vs-tamper__heat-row">
-                        <div className="vs-tamper__img-wrap">
-                          <img
-                            src={activeEvidenceUrl}
-                            alt={EVIDENCE_LABELS[activeEvidenceKey] || 'Forensic evidence visualization'}
-                            className="vs-tamper__img"
-                          />
+                        <div className="vs-tamper__img-viewport">
+                          <div className="vs-tamper__img-wrap" style={zoomStyle}>
+                            <img
+                              src={activeEvidenceUrl}
+                              alt={`${EVIDENCE_LABELS[activeEvidenceKey] || 'Forensic evidence'} page ${currentPage}`}
+                              className="vs-tamper__img"
+                            />
+                          </div>
                         </div>
                         {activeEvidenceKey === 'ela_heatmap' && (
                           <div className="vs-tamper__spectrum" aria-hidden="true">
@@ -599,9 +873,7 @@ export default function TamperingDetection() {
                     ) : (
                       <div className="vs-tamper__placeholder">
                         <MinusCircle size={18} aria-hidden="true" />
-                        <span>
-                          No image artifact generated for this layer (e.g., ELA is JPEG-only, or no clone cluster was detected).
-                        </span>
+                        <span>No forensic evidence artifact is available for this page.</span>
                       </div>
                     )}
                   </div>
@@ -609,7 +881,7 @@ export default function TamperingDetection() {
               )}
 
               <p className="vs-tamper__disclaimer">
-                Note: Original files are never overwritten. Evidence visualizations are streamed privately to the authenticated document owner.
+                Note: Original files are never overwritten. PDF pages and evidence overlays share the exact same authenticated rendering frame.
               </p>
             </section>
 
@@ -621,14 +893,24 @@ export default function TamperingDetection() {
               <div className="vs-tamper__findings-head">
                 <div className="vs-card-head__title">
                   <ShieldAlert size={18} aria-hidden="true" />
-                  <h2>Forensic module findings ({findings.length})</h2>
+                  <h2>
+                    Forensic module findings ({findings.length})
+                    {isPdf ? ` · P${currentPage}` : ''}
+                  </h2>
                 </div>
                 <span className="vs-tamper__scroll-hint">Scroll to inspect all 7 modules</span>
               </div>
 
               <div className="vs-tamper__list" data-testid="forensic-findings-list">
-                {findings.length === 0 ? (
-                  <p className="vs-tamper__empty-note">No forensic findings recorded yet.</p>
+                {!analysis ? (
+                  <div className="vs-tamper__placeholder">
+                    <MinusCircle size={18} aria-hidden="true" />
+                    <span>
+                      Page {currentPage} has not been analyzed yet. Click <strong>Analyze Page {currentPage}</strong> to run all seven forensic modules.
+                    </span>
+                  </div>
+                ) : findings.length === 0 ? (
+                  <p className="vs-tamper__empty-note">No forensic findings recorded for this page yet.</p>
                 ) : (
                   findings.map((finding) => (
                     <article
@@ -683,8 +965,8 @@ export default function TamperingDetection() {
                 label={selectedFinding.status.replaceAll('_', ' ')}
               />
               <span className="vs-tamper__sev">
-                Module: <strong>{selectedFinding.detection_type}</strong> · Severity:{' '}
-                <strong>{selectedFinding.severity}</strong>
+                Module: <strong>{selectedFinding.detection_type}</strong> · Page:{' '}
+                <strong>{currentPage}</strong> · Severity: <strong>{selectedFinding.severity}</strong>
               </span>
             </div>
             <p className="vs-tamper-modal__desc">{selectedFinding.description}</p>
@@ -701,7 +983,7 @@ export default function TamperingDetection() {
                 <div className="vs-tamper-modal__img-wrap">
                   <img
                     src={selectedModalImageUrl}
-                    alt={`${MODULE_LABELS[selectedFinding.detection_type] || selectedFinding.detection_type} evidence`}
+                    alt={`${MODULE_LABELS[selectedFinding.detection_type] || selectedFinding.detection_type} evidence page ${currentPage}`}
                     className="vs-tamper__img"
                   />
                 </div>
