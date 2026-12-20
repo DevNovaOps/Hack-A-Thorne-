@@ -69,3 +69,17 @@ All endpoints return standardized envelopes:
 ### Phase 4 Database Schema
 - **`forensic_analyses`**: `id (UUID PK)`, `document_id (FK)`, `screening_id (FK, nullable)`, `ocr_result_id (FK, nullable)`, `user_id (FK)`, `version`, `status`, `engine_version`, `summary (JSON)`, `evidence_paths (JSON)`, `duration_ms`, `error_message`, `started_at`, `completed_at`, `created_at`.
 - **`forensic_findings`**: `id (UUID PK)`, `analysis_id (FK)`, `detection_type`, `status`, `severity`, `title`, `confidence (nullable)`, `description`, `algorithm_output (JSON)`, `evidence_reference`, `bounding_box (JSON, nullable)`, `created_at`.
+
+---
+
+## Independent AI Forensic Engine Integration (Bearer JWT Required)
+- **`POST /api/forensics/documents/{document_id}/ai-analyze/`**
+  - Body (optional): `{ "page": 1, "model": "trufor" }`.
+  - Runs the independent repo-root `ai/` engine (`TruFor` primary; `CAT-Net` honestly returns `503 MODEL_UNAVAILABLE`). For PDFs, renders the requested page to an image (`input_source_type="pdf_rendered_page"`).
+  - Returns `201 Created` (`{ analysis, page_count, analyzed_page }`), `503 Service Unavailable` when model/checkpoint/runtime is missing, or `422` for unsupported/corrupted inputs.
+- **`GET /api/forensics/documents/{document_id}/ai-results/?page=<n>&model=<name>`** — Strictly page-filtered persisted AI inference history plus honest `models` registry & `device_info`.
+- **`GET /api/forensics/ai-analyses/{analysis_id}/`** — Single `AIForensicAnalysis` record (ownership enforced).
+- **`GET /api/forensics/ai-analyses/{analysis_id}/evidence/?kind=localization|reliability`** — Authenticated streaming of private AI Inferno/Viridis heatmaps (`X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`).
+
+### AI Database Schema
+- **`ai_forensic_analyses`**: `id (UUID PK)`, `document_id (FK)`, `screening_id (FK, nullable)`, `user_id (FK)`, `version`, `page_num`, `input_source_type`, `model_name`, `model_version`, `checkpoint_identifier`, `device`, `status`, `assessment`, `manipulation_score (nullable)`, `inference_time_ms (nullable)`, `regions (JSON)`, `localization_artifact_path`, `reliability_artifact_path`, `raw_metadata (JSON)`, `error_message`, `created_at`.

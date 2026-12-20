@@ -1,0 +1,77 @@
+# VeriShield AI — Independent AI/ML Forensic Engine (`ai/`)
+
+Standalone deep-learning image forgery detection, localization, and reliability engine designed to be completely **independent of Django and React**. Any Python service, CLI, or backend can import `ai.src` directly.
+
+## Architecture
+
+```text
+ai/
+├── models/
+│   ├── trufor/          # Upstream GRIP-UNINA TruFor architecture + git-ignored weights/
+│   └── catnet/          # CAT-Net v2 metadata & blocker documentation + git-ignored weights/
+├── src/
+│   ├── base.py          # BaseForensicModel ABC & standardized dataclasses
+│   ├── errors.py        # Typed exceptions (CheckpointMissing, DependencyMissing, etc.)
+│   ├── registry.py      # YAML config loader & thread-safe single-load-per-process cache
+│   ├── adapters/        # TruForAdapter, CatNetAdapter
+│   ├── inference/       # CUDA/CPU device detection & memory hygiene
+│   ├── preprocessing/   # Strict image validation, EXIF orientation, safe max-dim resizing
+│   ├── postprocessing/  # Inferno localization & Viridis reliability heatmap generators
+│   ├── localization/    # Connected-component anomaly region & bounding-box extractor
+│   └── evaluation/      # Real pixel IoU, F1, precision & recall utilities
+├── configs/
+│   └── models.yaml      # Active model registry configuration
+├── scripts/
+│   ├── download_trufor.py       # Explicit CLI checkpoint fetcher w/ MD5 verification
+│   └── run_local_inference.py   # Standalone CLI inference runner (no Django required)
+├── tests/
+│   └── test_ai_engine.py        # Standalone unittest suite
+├── config.example.yaml
+└── requirements.txt
+```
+
+## Model Evaluation & Licenses
+
+| Model | Status | License (Code / Weights) | Commercial Use | Checkpoint Source |
+| :--- | :--- | :--- | :--- | :--- |
+| **TruFor (`grip-unina/TruFor`)** | **Integrated** | GRIP-UNINA Custom License (informational, academic, nonprofit only) | **No** (requires separate permission) | Official archive `https://www.grip.unina.it/download/prog/TruFor/TruFor_weights.zip` (MD5: `7bee48f3476c75616c3c5721ab256ff8`) |
+| **CAT-Net v2 (`mjkwon2021/CAT-Net`)** | **Blocked on Windows / Py 3.11** | Code: Apache-2.0 / Weights & datasets: CC-BY 4.0 (updated 2026-08-05) | **Yes** (with attribution; third-party dataset copyrights apply) | Google Drive / Baidu only; pins Python 3.6, `torch==1.1.0`, `jpegio` native C ext |
+
+*Note*: Checkpoints are **never** committed to Git and **never** automatically downloaded during document processing.
+
+## Installation & Setup
+
+```powershell
+# Using the repository Python 3.11 environment (or your own venv)
+.\backend\.venv\Scripts\python.exe -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+.\backend\.venv\Scripts\python.exe -m pip install timm yacs
+
+# Explicitly download & MD5-verify official TruFor weights (~249 MB)
+.\backend\.venv\Scripts\python.exe ai\scripts\download_trufor.py
+```
+
+For NVIDIA CUDA acceleration, install the matching CUDA wheel instead of the CPU wheel (`--index-url https://download.pytorch.org/whl/cu124`).
+
+## Standalone CLI Usage
+
+```powershell
+.\backend\.venv\Scripts\python.exe ai\scripts\run_local_inference.py `
+  --image path\to\image.jpg `
+  --model trufor `
+  --out-dir ai\outputs\sample
+```
+
+Outputs `localization_heatmap.png`, `reliability_map.png`, and JSON metadata containing the raw model score, connected anomaly regions, device, checkpoint MD5 prefix, and inference latency.
+
+## Running Standalone AI Tests
+
+```powershell
+.\backend\.venv\Scripts\python.exe -m unittest discover -s ai\tests -v
+```
+
+## Important Limitations
+
+- TruFor was trained on natural and synthetic photography (`COCO`, `RAISE`, `CASIA`, etc.), **not** scanned identity-document templates. High-contrast borders, holographic laminates, security guillotines, or aggressive compression can produce false positives.
+- Outputs are statistical indicators requiring manual officer review — never standalone proof of forgery.
+- For PDF documents, the calling backend renders individual pages to images (`pdf_rendered_page`) before inference; TruFor does **not** directly analyze PDF container structures.
+- CAT-Net v2 remains honestly marked `MODEL_UNAVAILABLE` until deployed inside a compatible legacy Linux/Conda worker environment.
