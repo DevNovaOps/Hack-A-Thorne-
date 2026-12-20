@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     'apps.face_verification',
     'apps.risk_assessment',
     'apps.reports',
+    'apps.watchlist',
     'apps.analytics',
 ]
 

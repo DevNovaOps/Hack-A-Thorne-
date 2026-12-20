@@ -41,6 +41,11 @@ class AuditEventType(models.TextChoices):
     REPORT_GENERATED = 'REPORT_GENERATED', 'Screening Report Generated'
     REPORT_PDF_DOWNLOADED = 'REPORT_PDF_DOWNLOADED', 'Screening Report PDF Downloaded'
     REPORT_JSON_EXPORTED = 'REPORT_JSON_EXPORTED', 'Screening Report JSON Exported'
+    WATCHLIST_ENTRY_CREATED = 'WATCHLIST_ENTRY_CREATED', 'Watchlist Entry Created'
+    WATCHLIST_ENTRY_UPDATED = 'WATCHLIST_ENTRY_UPDATED', 'Watchlist Entry Updated'
+    WATCHLIST_ENTRY_STATUS_CHANGED = 'WATCHLIST_ENTRY_STATUS_CHANGED', 'Watchlist Entry Status Changed'
+    WATCHLIST_CHECK_RUN = 'WATCHLIST_CHECK_RUN', 'Watchlist Screening Check Run'
+    WATCHLIST_MATCH_REVIEWED = 'WATCHLIST_MATCH_REVIEWED', 'Watchlist Match Reviewed'
 
 
 class AuditLog(models.Model):
