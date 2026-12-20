@@ -32,8 +32,24 @@ VeriShield AI is an intelligent document screening platform designed to identify
 - **Live MySQL Dashboard & Analytics (`apps.analytics`)**:
   - Real MySQL aggregations for uploaded documents, screening statuses, validation outcomes, document-type distributions, and average OCR confidence (`/api/analytics/dashboard/`, `/api/analytics/reports/`).
 - **Production Mock Data Removal (`frontend/`)**:
-  - Steps 1–4 (Upload, Preview, OCR Results, Document Validation), Dashboard, Screening History, Case Details, Analytics, and Officer Profile use live Django + MySQL data with zero mock fallbacks.
-  - Steps 5–8 (Tampering Detection, Face Verification, AI Risk Assessment, Automated Final Report) transparently indicate they are scheduled for Phase 4+.
+  - Steps 1–5 (Upload, Preview, OCR Results, Document Validation, Tampering Detection), Dashboard, Screening History, Case Details, Analytics, and Officer Profile use live Django + MySQL data with zero mock fallbacks.
+  - Steps 6–8 (Face Verification, AI Risk Assessment, Automated Final Report) transparently indicate they are scheduled for Phase 5+.
+
+### Phase 4 — Document Tampering Detection & Forensic Analysis
+- **Modular Forensic Engine (`apps.forensics`)**:
+  - **Error Level Analysis (`ela.py`)**: Controlled JPEG recompression diff + amplified Inferno heatmap (`PRIVATE_MEDIA_ROOT/forensics/<analysis_id>/ela_heatmap.png`) with median/MAD outlier detection. Explicitly reports `NOT_APPLICABLE` for PNG and PDF files instead of fabricating scores.
+  - **Metadata Inspection (`metadata.py`)**: Pillow EXIF/ICC + PyMuPDF PDF inspection (`%%EOF` incremental updates, creator/producer, date consistency) with optional `exiftool` integration. Missing metadata is treated as `UNKNOWN`, not suspicious by default.
+  - **Copy-Move Detection (`copy_move.py`)**: ORB keypoint matching + Hamming ratio filtering + translation-vector clustering with repetitive background/template suppression.
+  - **Image Integrity (`image_integrity.py`)**: Local noise MAD variance mapping, Viridis heatmap, and 8×8 JPEG blockiness ratio detection; records `source_type` (`pdf_rendered_page` vs `original_image`) and `page_num`.
+  - **OCR-Coupled Text Analysis (`text_analysis.py`)**: Compares sharpness, noise MAD, and ELA deltas across persisted OCR text boxes (no PII/text stored inside findings).
+  - **Portrait Localization (`portrait_analysis.py`)**: Preliminary face/portrait region localization (`OpenCV-YCrCbPortraitRegion` fallback on headless builds lacking `CascadeClassifier`). Does not perform face identity matching (Phase 5).
+  - **Stamp & Ink Analysis (`stamp_analysis.py`)**: Separate red and blue/violet HSV segmentation with heuristic `region_classification` (`stamp_candidate`, `handwritten_ink_or_signature`, `colored_artwork_or_banner`, `other_colored_region`) for manual review (no cryptographic seal verification).
+- **Synchronized PDF Original Document Viewer**:
+  - Authenticated server-side `PyMuPDF` page rendering (`GET /api/documents/{id}/pages/` and `GET /api/documents/{id}/pages/{page_num}/`) matched to forensic overlay resolution (`dpi=180` + `FORENSICS_MAX_IMAGE_DIM=2200`) for **0.0 px coordinate drift**.
+  - Strict per-page lookup (`GET /api/forensics/documents/{id}/results/?page=<n>`) ensures overlays from another page are never displayed on unanalyzed pages.
+  - Responsive dual-panel viewer with `Prev` / `Next` / `Page X of Y`, `Zoom Out` / `Zoom In` / `Fit to Panel` (`50%–250%`), independent scrollable findings panel, structured metadata modal, and blob URL cleanup.
+- **Private Evidence Streaming**: Authenticated, ownership-enforced streaming (`/api/forensics/analyses/{id}/evidence/{key}/`) with `nosniff` and `private, no-store` headers; original uploaded files are never overwritten.
+- **Evidence-Based Statuses**: `NO_ANOMALY_DETECTED`, `POTENTIAL_ANOMALY`, `NEEDS_REVIEW`, `ANALYSIS_FAILED`, `NOT_APPLICABLE` — no random or artificial fraud probability scores.
 
 ---
 

@@ -1,5 +1,6 @@
 """Document-specific multilingual field extraction with Aadhaar privacy masking & confidence separation."""
 
+import difflib
 import re
 
 from django.conf import settings
@@ -23,6 +24,7 @@ FIELD_SCHEMAS = {
         ('document_number', 'Passport Number'),
         ('nationality', 'Nationality'),
         ('date_of_birth', 'Date of Birth'),
+        ('place_of_birth', 'Place of Birth'),
         ('sex', 'Sex'),
         ('issue_date', 'Date of Issue'),
         ('expiry_date', 'Expiry Date'),
@@ -66,6 +68,7 @@ FIELD_SCHEMAS = {
         ('issue_date', 'Issue Date'),
         ('expiry_date', 'Expiry Date'),
         ('issuing_authority', 'Issuing Authority'),
+        ('address', 'Address'),
     ],
 }
 
@@ -125,6 +128,13 @@ LABEL_PATTERNS = {
         r'\bpassport\s*(?:no\.?|number)\b',
         r'\bvisa\s*(?:no\.?|number)\b',
         r'\blicen[cs]e\s*(?:no\.?|number)\b',
+        r'\bd\.?l\.?\s*(?:no\.?|number)\b',
+        r'\blic\.?\s*(?:no\.?|number)\b',
+        r'\breg(?:istration)?\.?\s*(?:no\.?|number)\b',
+        r'\bcard\s*(?:no\.?|number)\b',
+        r'\bepic\s*(?:no\.?|number)\b',
+        r'\bauthorization\s*(?:no\.?|number)\b',
+        r'\bserial\s*(?:no\.?|number)\b',
         r'\bid\s*(?:no\.?|number)\b',
         r'\baadhaar\s*(?:no\.?|number)\b',
         r'\bdocument\s*(?:no\.?|number)\b',
@@ -180,6 +190,8 @@ LABEL_PATTERNS = {
         r'\b[il1]ssue\s*date\b',
         r'\bdate\s*[il1]ssued\b',
         r'\b[il1]ssued\s*on\b',
+        r'\bd\.?o\.?i\.?\b',
+        r'\bdate\s*of\s*reg(?:istration)?\b',
         r'\bdate\s*de\s*d[ée]livrance\b',
         r'\bdate\s*d[\'’]?[ée]mission\b',
         r'\bfecha\s*de\s*(?:expedici[óo]n|emisi[óo]n)\b',
@@ -194,7 +206,9 @@ LABEL_PATTERNS = {
         r'\bdate\s*of\s*exp(?:iry|ry|iration)?\b',
         r'\bdateof\s*exp(?:iry|iration)?\b',
         r'\bexpir(?:y|ation)\s*date\b',
-        r'\bvalid\s*until\b',
+        r'\bvalid\s*(?:until|till|thru|through|up\s*to|upto|to)\b',
+        r'\bvalidity\b',
+        r'\bd\.?o\.?e\.?\b',
         r'\bexpires?\b',
         r'\bdate\s*d[\'’]?expiration\b',
         r'\bof\s*expir(?:y|ation)\b',
@@ -209,11 +223,20 @@ LABEL_PATTERNS = {
     'issuing_country': [
         r'\bissuing\s*country\b',
         r'\bcountry\s*(?:of\s*issue|code)\b',
+        r'\bcode\s*/\s*code\b',
         r'\bpays\s*d[\'’]?[ée]mission\b',
         r'\bpa[íi]s\s*(?:emisor|de\s*expedici[óo]n)\b',
         r'\bausstellendes\s*land\b',
         r'(?:जारीकर्ता\s*देश)',
         r'(?:بلد\s*الإصدار|دولة\s*الإصدار)',
+    ],
+    'place_of_birth': [
+        r'\bplace\s*of\s*birth\b',
+        r'\bbirth\s*place\b',
+        r'\blieu\s*de\s*naissance\b',
+        r'\blugar\s*de\s*nacimiento\b',
+        r'\bgeburtsort\b',
+        r'(?:जन्म\s*स्थान)',
     ],
     'issuing_authority': [
         r'\bissuing\s*authority\b',
@@ -232,6 +255,7 @@ LABEL_PATTERNS = {
     'entries': [r'\b(?:number\s*of\s*)?entries\b', r'\bnombre\s*d[\'’]?entr[ée]es\b'],
     'address': [
         r'\baddress\b',
+        r'\badd(?:r)?\.?(?=\s*[:：])',
         r'\bresidence\b',
         r'\badresse\b',
         r'\bdirecci[óo]n\b',
@@ -245,6 +269,8 @@ LABEL_PATTERNS = {
     ],
     'vehicle_categories': [
         r'\bvehicle\s*(?:categories|class(?:es)?)\b',
+        r'\bclass(?:es)?\s*of\s*vehicles?\b',
+        r'\bcov\b',
         r'\bcategories\b',
         r'\bcat[ée]gories\b',
     ],
@@ -262,6 +288,7 @@ KNOWN_LABEL_ONLY_WORDS = {
     'country code', 'type', 'place of birth', 'place of issue', 'signature', 'address',
     'visa', 'passport', 'aadhaar', 'driving licence', 'driving license', 'permit',
     'no of entries', 'number of entries', 'place of expiry', 'visa type',
+    'doi', 'doe', 'cov', 'valid till', 'dl no', 'add', 'bg',
     'लिंग', 'જાતિ', 'الجنس', 'النوع', '性别', '性別', 'пол',
     'राष्ट्रीयता', 'રાષ્ટ્રીયતા', 'الجنسية', '国籍', 'гражданство', 'पता', 'नाम', 'पूरा नाम', 'जन्म तिथि',
 }
@@ -276,7 +303,7 @@ DATE_VALUE_REGEX = re.compile(
     re.IGNORECASE,
 )
 
-_AADHAAR_12_RE = re.compile(r'(?<!\d)((?:\d{4}|[X*]{4})[\s\-]?\d{4}[\s\-]?(\d{4}))(?!\d)')
+_AADHAAR_12_RE = re.compile(r'(?<!\d)((?:(?:\d{4}|[X*]{4})[\s\-]?){2}(\d{4}))(?!\d)')
 _VID_16_RE = re.compile(r'\bVID\s*[:：]?\s*\d{4}[\s\-]?\d{4}[\s\-]?\d{4}[\s\-]?\d{4}\b', re.IGNORECASE)
 
 _AADHAAR_HEADER_NOISE_RE = re.compile(
@@ -428,6 +455,62 @@ def _normalize_sex_token(raw: str) -> tuple[str, str]:
     return '', ''
 
 
+FUZZY_LABEL_PHRASES = {
+    'surname': ('surname', 'last name', 'family name'),
+    'given_names': ('given names', 'given name', 'first name', 'forenames'),
+    'full_name': ('full name', 'applicant name', 'holder name'),
+    'document_number': ('passport no', 'passport number', 'visa no', 'visa number', 'licence no', 'license no', 'document no', 'document number'),
+    'nationality': ('nationality', 'citizenship', 'nationalite', 'nacionalidad'),
+    'date_of_birth': ('date of birth', 'birth date'),
+    'place_of_birth': ('place of birth', 'birth place'),
+    'sex': ('sex', 'gender'),
+    'issue_date': ('date of issue', 'issue date', 'date issued'),
+    'expiry_date': ('date of expiry', 'expiry date', 'expiration date', 'date of expiration'),
+    'issuing_country': ('issuing country', 'country code', 'country of issue'),
+    'issuing_authority': ('issuing authority', 'authority'),
+    'vehicle_categories': ('vehicle categories', 'vehicle class'),
+}
+
+
+def _fold_ocr_latin(text: str) -> str:
+    s = str(text or '').lower()
+    s = s.replace('rn', 'm').replace('vv', 'w').replace('0', 'o').replace('1', 'i')
+    s = re.sub(r'[^a-z\s]', ' ', s)
+    return re.sub(r'\s+', ' ', s).strip()
+
+
+def _fuzzy_match_label(line_text: str, field_key: str) -> str | None:
+    """Match common OCR-typoed field labels (e.g. 'Surmame', 'Dale of Exsiry', 'Cemudality') universally."""
+    phrases = FUZZY_LABEL_PHRASES.get(field_key)
+    if not phrases:
+        return None
+    norm = normalize_identity_value(line_text)
+    if not norm:
+        return None
+    # Inspect slash-delimited bilingual segments individually (e.g. 'q / Surmame', 'err of fef / Dale of Exsiry')
+    segments = [seg.strip() for seg in re.split(r'[/|]', norm) if seg.strip()]
+    for seg_idx, seg in enumerate(segments):
+        folded = _fold_ocr_latin(seg)
+        if not folded or len(folded) < 3 or len(folded) > 36:
+            continue
+        for target in phrases:
+            if abs(len(folded) - len(target)) > max(3, len(target) // 2):
+                continue
+            ratio = difflib.SequenceMatcher(None, folded, target).ratio()
+            if ratio >= 0.78:
+                # If an inline value follows on the next slash segment? No, usually next line or colon tail.
+                colon_split = re.split(r'[:：]', seg, maxsplit=1)
+                if len(colon_split) == 2 and colon_split[1].strip():
+                    return colon_split[1].strip()
+                if seg_idx + 1 < len(segments) and not _is_label_only(segments[seg_idx + 1]):
+                    # Guard against bilingual second label: only accept if segment looks like a value (e.g. date/digits)
+                    nxt_seg = segments[seg_idx + 1]
+                    if re.search(r'\d', nxt_seg):
+                        return nxt_seg
+                return ''
+    return None
+
+
 def _box_metrics(box) -> tuple[float, float, float, float] | None:
     if not box or len(box) < 4:
         return None
@@ -437,13 +520,17 @@ def _box_metrics(box) -> tuple[float, float, float, float] | None:
 
 
 def _find_associated_line(label_idx: int, label_line: dict, visual_lines: list[dict], field_key: str) -> dict | None:
-    """Find the value line associated with a label using spatial box alignment or sequential fallback."""
+    """Find the value line associated with a label using polygon-aware spatial matching and field-type filtering."""
     page = label_line.get('page', 1)
     label_box = _box_metrics(label_line.get('box'))
 
     if label_box is not None:
         lx1, ly1, lx2, ly2 = label_box
         l_height = max(12.0, ly2 - ly1)
+        l_raw = label_line.get('box')
+        # Estimate left-edge Y midpoint for angled/tilted document photos
+        l_left_y = (float(l_raw[0][1]) + float(l_raw[3][1])) / 2.0 if (l_raw and len(l_raw) >= 4) else (ly1 + ly2) / 2.0
+        l_right_y = (float(l_raw[1][1]) + float(l_raw[2][1])) / 2.0 if (l_raw and len(l_raw) >= 4) else (ly1 + ly2) / 2.0
         candidates = []
         for idx, cand in enumerate(visual_lines):
             if idx == label_idx or cand.get('page', 1) != page:
@@ -451,27 +538,43 @@ def _find_associated_line(label_idx: int, label_line: dict, visual_lines: list[d
             cand_text = normalize_identity_value(cand.get('text', ''))
             if not cand_text or _is_label_only(cand_text):
                 continue
+            # Filter out candidates incompatible with the target field type BEFORE picking closest neighbor
+            if field_key in {'issue_date', 'expiry_date', 'date_of_birth'} and not DATE_VALUE_REGEX.search(cand_text):
+                continue
+            if field_key in {'sex', 'gender'} and not _normalize_sex_token(cand_text)[1]:
+                continue
+            if field_key in {'document_number'} and (not re.search(r'\d', cand_text) or DATE_VALUE_REGEX.fullmatch(cand_text.strip())):
+                continue
+            if field_key in {'place_of_birth'} and (DATE_VALUE_REGEX.search(cand_text) or re.search(r'\d', cand_text)):
+                continue
+            if field_key in {'full_name', 'surname', 'given_names', 'nationality'} and not _is_valid_field_value(field_key, cand_text):
+                continue
+            if field_key == 'issuing_country' and not re.match(r'^[A-Z]{2,20}$', cand_text.upper().strip()):
+                continue
+
             cbox = _box_metrics(cand.get('box'))
             if cbox is None:
                 continue
             cx1, cy1, cx2, cy2 = cbox
+            c_raw = cand.get('box')
+            c_left_y = (float(c_raw[0][1]) + float(c_raw[3][1])) / 2.0 if (c_raw and len(c_raw) >= 4) else (cy1 + cy2) / 2.0
 
             cy_mid = (cy1 + cy2) / 2.0
             ly_mid = (ly1 + ly2) / 2.0
-            same_row_right = abs(cy1 - ly1) <= l_height * 0.9 and cx1 >= lx2 - 10
-            same_row_left = abs(cy1 - ly1) <= l_height * 0.9 and cx2 <= lx1 + 10
+            same_row_right = abs(cy1 - l_right_y) <= max(20.0, l_height * 0.75) and cx1 >= lx2 - 10 and (cx1 - lx2) <= 220
+            same_row_left = abs(cy1 - l_left_y) <= max(20.0, l_height * 0.75) and cx2 <= lx1 + 10 and (lx1 - cx2) <= 220
             below_col = (
-                cy_mid > ly_mid + 4.0
-                and cy1 >= ly1 + 6.0
-                and (cy1 - ly2) <= max(90.0, l_height * 4.0)
-                and (min(cx2, lx2 + 140) - max(cx1, lx1 - 140)) > 0
+                (c_left_y > l_left_y + 8.0 or cy_mid > ly_mid + 6.0)
+                and (cy1 - ly2) <= max(95.0, l_height * 4.2)
+                and (min(cx2, lx2 + 80) - max(cx1, lx1 - 80)) > 0
+                and abs(cx1 - lx1) <= max(110.0, (lx2 - lx1) * 0.9)
             )
-            if same_row_right or same_row_left or below_col:
+            if below_col or same_row_right or same_row_left:
                 horiz_dist = abs(cx1 - lx1) if below_col else min(abs(cx1 - lx2), abs(lx1 - cx2))
-                dist = abs(cy1 - ly1) + horiz_dist * 0.4
-                if field_key in {'issue_date', 'expiry_date', 'date_of_birth'} and DATE_VALUE_REGEX.search(cand_text):
-                    dist -= 25.0
-                if field_key in {'sex', 'gender'} and _normalize_sex_token(cand_text)[1]:
+                vert_dist = abs(c_left_y - l_left_y) if below_col else abs(cy1 - ly1)
+                dist = vert_dist + horiz_dist * (0.65 if below_col else 0.9)
+                # Prefer column-aligned values directly below a tilted label over neighbor-column text
+                if below_col and abs(cx1 - lx1) <= 45:
                     dist -= 25.0
                 candidates.append((dist, cand))
 
@@ -486,6 +589,12 @@ def _find_associated_line(label_idx: int, label_line: dict, visual_lines: list[d
                 break
             nxt_text = normalize_identity_value(nxt.get('text', ''))
             if nxt_text and ':' not in nxt_text and '：' not in nxt_text and not _is_label_only(nxt_text):
+                if field_key in {'issue_date', 'expiry_date', 'date_of_birth'} and not DATE_VALUE_REGEX.search(nxt_text):
+                    continue
+                if field_key in {'sex', 'gender'} and not _normalize_sex_token(nxt_text)[1]:
+                    continue
+                if field_key in {'full_name', 'surname', 'given_names'} and not _is_valid_field_value(field_key, nxt_text):
+                    continue
                 return nxt
     return None
 
@@ -502,10 +611,19 @@ def _is_valid_field_value(field_key: str, val: str) -> bool:
         if not re.search(r'[A-Za-z\u00C0-\u024F\u0900-\u097F\u0A80-\u0AFF\u0600-\u06FF\u0400-\u04FF\u4E00-\u9FFF\u3040-\u30FF]{3,}', val):
             return False
     if field_key == 'document_number':
-        # Document numbers must contain at least one digit and not be an OCR label fragment ending in 'No'
+        # Document numbers must contain at least one digit, not be a calendar date, and not be an OCR label fragment
         if not re.search(r'\d', val):
             return False
+        if re.fullmatch(r'\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|\d{4}[./-]\d{1,2}[./-]\d{1,2}', val.strip()):
+            return False
         if re.search(r'\b(?:no|number|pesspon|passport)\b', val, re.IGNORECASE):
+            return False
+    if field_key == 'place_of_birth':
+        if DATE_VALUE_REGEX.fullmatch(val.strip()) or re.search(r'\b\d{2}[./-]\d{2}[./-]\d{4}\b', val):
+            return False
+    if field_key in {'issue_date', 'expiry_date', 'date_of_birth'}:
+        # Reject placeholder templates like '(MY/MY/YYYY)' or '(DD/MM/YYYY)' — require at least 4 digits
+        if not DATE_VALUE_REGEX.search(val) or len(re.findall(r'\d', val)) < 4:
             return False
     return True
 
@@ -522,6 +640,7 @@ def _clean_extracted_value(field_key: str, raw_val: str) -> tuple[str, str]:
         if m:
             val = m.group(1).strip()
             return val, val
+        return '', ''
     return cleaned, cleaned
 
 
@@ -679,9 +798,11 @@ def extract_structured_fields(
                 continue
             for pat in patterns:
                 val = _extract_value_from_line(raw_line_text, pat, target_key)
-                if val is None:
-                    continue
-
+                if val is not None:
+                    break
+            else:
+                val = _fuzzy_match_label(raw_line_text, target_key)
+            if val is not None:
                 conf = ln.get('confidence')
                 page = ln.get('page', 1)
                 box = ln.get('box')
@@ -695,10 +816,10 @@ def extract_structured_fields(
                         box = assoc.get('box', box)
                         src_lang = detect_line_language(val) or src_lang
 
-                # If address continues onto subsequent lines up to PIN code (common on Aadhaar/National ID)
+                # If address continues onto subsequent lines up to PIN code (skipping short signature noise)
                 if target_key == 'address' and val and not re.search(r'\b\d{6}\b', val):
                     extra_parts = [val]
-                    for offset in (1, 2):
+                    for offset in (1, 2, 3):
                         if idx + offset < len(visual_lines):
                             nxt = normalize_identity_value(visual_lines[idx + offset].get('text', ''))
                             if (
@@ -707,12 +828,15 @@ def extract_structured_fields(
                                 and not _VID_16_RE.search(nxt)
                                 and not _AADHAAR_HEADER_NOISE_RE.search(nxt)
                                 and not _is_label_only(nxt)
-                                and not re.search(r'^\s*(?:DOB|Date of|पता|Address)\b', nxt, re.IGNORECASE)
+                                and not re.search(r'^\s*(?:DOB|Date of|पता|Address|Signature|Issuing)\b', nxt, re.IGNORECASE)
                             ):
+                                if not re.search(r'[,.\s\d]', nxt) and nxt.isupper() and len(nxt) <= 12:
+                                    # Skip likely scribbled signature OCR token between address and PIN
+                                    continue
                                 extra_parts.append(nxt)
                                 if re.search(r'\b\d{6}\b', nxt):
                                     break
-                    val = ', '.join(extra_parts)
+                    val = re.sub(r',(\s*,)+', ',', ', '.join(p.strip(' ,') for p in extra_parts if p.strip(' ,')))
 
                 orig_val, norm_val = _clean_extracted_value(target_key, val) if val else ('', '')
                 if _is_valid_field_value(target_key, orig_val):
@@ -725,7 +849,6 @@ def extract_structured_fields(
                         'source_page': page,
                         'bounding_box': box,
                     }
-                    break
 
     if document_type == DocumentType.AADHAAR:
         _extract_aadhaar_specifics(visual_lines, extracted_map, default_language)
@@ -919,7 +1042,61 @@ def extract_structured_fields(
             if 'nationality' in extracted_map:
                 break
 
-    # Compose full_name from given_names + surname if full_name was not directly labeled
+    # Universal Driving Licence vehicle-class token collector (Indian & international codes)
+    if 'vehicle_categories' in schema_keys:
+        existing_vc = extracted_map.get('vehicle_categories', {}).get('value', '')
+        vc_pattern = re.compile(
+            r'\b(MCWOG|MCWG|LMV-NT|LMV-TR|LMV|HPMV|HGV|HMV|HTV|MGV|TRANS|3W-NT|3W-TR|TRACTOR|ADAPTED\s*VEHICLE|INVALID\s*CARRIAGE|A1|A2|B1|C1|D1|BE|CE|DE)\b'
+        )
+        found_classes = []
+        found_confs = []
+        first_box = None
+        first_page = 1
+        for ln in visual_lines:
+            raw_t = ln.get('text', '').upper().strip()
+            # Ignore generic header lines like 'AUTHORISATION TO DRIVE...' or addresses
+            if re.search(r'\b(AUTHORISATION|NAGAR|MUMBAI|INDIA|STATE|ROAD|STREET|PIN)\b', raw_t):
+                continue
+            for m in vc_pattern.finditer(raw_t):
+                tok = re.sub(r'\s+', ' ', m.group(1)).strip()
+                if tok not in found_classes:
+                    found_classes.append(tok)
+                    if ln.get('confidence') is not None:
+                        found_confs.append(float(ln['confidence']))
+                    if first_box is None:
+                        first_box = ln.get('box')
+                        first_page = ln.get('page', 1)
+        if found_classes and (not existing_vc or len(existing_vc) < 3 or existing_vc.upper() in {'MCWG', 'LMV', 'DOI', 'COV'} or not vc_pattern.search(existing_vc.upper())):
+            joined_vc = ', '.join(found_classes)
+            avg_vc = round(sum(found_confs) / len(found_confs), 2) if found_confs else None
+            extracted_map['vehicle_categories'] = {
+                'value': joined_vc,
+                'normalized_value': joined_vc,
+                'source_language': 'en',
+                'confidence': avg_vc,
+                'field_confidence': avg_vc,
+                'source_page': first_page,
+                'bounding_box': first_box,
+            }
+
+    # Universal header issuing_country fallback across all schemas (Passport, Visa, Permit, etc.)
+    if 'issuing_country' in schema_keys and 'issuing_country' not in extracted_map:
+        for ln in visual_lines[:8]:
+            m = re.search(r'(?:REPUBLIC\s+OF|GOVERNMENT\s+OF|KINGDOM\s+OF|FEDERATION\s+OF)\s+([A-Z]{3,20})\b', ln.get('text', '').upper())
+            if m:
+                conf = ln.get('confidence')
+                extracted_map['issuing_country'] = {
+                    'value': m.group(1),
+                    'normalized_value': m.group(1),
+                    'source_language': 'en',
+                    'confidence': conf,
+                    'field_confidence': round(float(conf) * 0.94, 2) if conf is not None else None,
+                    'source_page': ln.get('page', 1),
+                    'bounding_box': ln.get('box'),
+                }
+                break
+
+    # Compose full_name from visual given_names + surname BEFORE MRZ fallback so visual mismatches are never masked
     if 'full_name' not in extracted_map and ('surname' in extracted_map or 'given_names' in extracted_map):
         given = extracted_map.get('given_names', {}).get('value', '')
         sur = extracted_map.get('surname', {}).get('value', '')
@@ -944,6 +1121,36 @@ def extract_structured_fields(
                 'source_page': src_meta.get('source_page', 1),
                 'bounding_box': src_meta.get('bounding_box'),
             }
+
+    # Universal MRZ fallback for any missing visual field (never overwrites visual extraction; flags REQUIRES_REVIEW)
+    if mrz_data.get('detected'):
+        mrz_conf = mrz_data.get('confidence')
+        mrz_page = mrz_data.get('page', 1)
+        mrz_sex_raw = mrz_data.get('sex') or ''
+        mrz_sex_disp, mrz_sex_norm = _normalize_sex_token(mrz_sex_raw) if mrz_sex_raw else ('', '')
+        mrz_fallbacks = {
+            'surname': mrz_data.get('surname', ''),
+            'given_names': mrz_data.get('given_names', ''),
+            'full_name': mrz_data.get('full_name', ''),
+            'document_number': mrz_data.get('document_number', ''),
+            'nationality': mrz_data.get('nationality_name') or mrz_data.get('nationality', ''),
+            'date_of_birth': mrz_data.get('date_of_birth') or '',
+            'sex': mrz_sex_disp,
+            'expiry_date': mrz_data.get('expiry_date') or '',
+            'issuing_country': mrz_data.get('issuing_country', ''),
+        }
+        for fk, fval in mrz_fallbacks.items():
+            if fk in schema_keys and fk not in extracted_map and fval:
+                extracted_map[fk] = {
+                    'value': str(fval),
+                    'normalized_value': mrz_sex_norm if fk == 'sex' and mrz_sex_norm else str(fval),
+                    'source_language': 'en',
+                    'confidence': mrz_conf,
+                    'field_confidence': round(float(mrz_conf) * 0.85, 2) if mrz_conf is not None else None,
+                    'source_page': mrz_page,
+                    'bounding_box': None,
+                    'force_review': True,
+                }
 
     if 'mrz_line_1' in schema_keys and mrz_data.get('detected'):
         mrz_lines = mrz_data.get('raw_lines') or []
@@ -1000,7 +1207,7 @@ def extract_structured_fields(
         f_conf = hit.get('field_confidence') if hit.get('field_confidence') is not None else conf
         if conf is not None and conf < 40.0:
             status = FieldExtractionStatus.UNREADABLE
-        elif conf is not None and conf < low_conf_threshold:
+        elif hit.get('force_review') or (conf is not None and conf < low_conf_threshold):
             status = FieldExtractionStatus.REQUIRES_REVIEW
         else:
             status = FieldExtractionStatus.EXTRACTED

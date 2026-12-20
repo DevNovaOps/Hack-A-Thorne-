@@ -170,6 +170,7 @@ def _run_rapidocr_v3(
     lang_rec: LangRec,
     det_ocr_version: OCRVersion = OCRVersion.PPOCRV4,
     lang_det: LangDet = LangDet.CH,
+    use_cls: bool = True,
 ) -> tuple[list[dict], float]:
     engine = get_rapidocr_v3(
         ocr_version=ocr_version,
@@ -177,9 +178,27 @@ def _run_rapidocr_v3(
         det_ocr_version=det_ocr_version,
         lang_det=lang_det,
     )
-    out = engine(bgr_image)
+    out = engine(bgr_image, use_cls=use_cls)
     lines = _parse_rapidv3_output(out, page_num)
+
+    # Guard against ch_ppocr_mobile_v2.0_cls flipping horizontal MRZ/text lines 180 degrees ('>>>∀λ')
+    if use_cls and any(_has_inverted_mrz_artifact(ln.get('text', '')) for ln in lines):
+        out_nocls = engine(bgr_image, use_cls=False)
+        nocls_lines = _parse_rapidv3_output(out_nocls, page_num)
+        if nocls_lines:
+            inv_cls = sum(1 for ln in lines if _has_inverted_mrz_artifact(ln.get('text', '')))
+            inv_nocls = sum(1 for ln in nocls_lines if _has_inverted_mrz_artifact(ln.get('text', '')))
+            if inv_nocls < inv_cls or (inv_nocls == inv_cls and _avg_conf(nocls_lines) >= _avg_conf(lines)):
+                lines = nocls_lines
+
     return lines, _avg_conf(lines)
+
+
+def _has_inverted_mrz_artifact(text: str) -> bool:
+    """Detect upside-down MRZ / glyph artifacts emitted when the 180-deg line classifier misfires."""
+    if not text:
+        return False
+    return bool(re.search(r'>{4,}|[∀λ∨∠∑∏]', text))
 
 
 def _run_tesseract(bgr_image, page_num: int, lang_spec: str, psm: int = 6) -> tuple[list[dict], float]:
@@ -375,6 +394,26 @@ def _merge_uncovered_dbnet_regions(
     return _sort_lines(merged)
 
 
+def _needs_multi_supplement(primary_lines: list[dict]) -> bool:
+    """Run the secondary MULTI detector only when a travel doc appears to miss stamped name lines or has sparse output."""
+    if not primary_lines:
+        return False
+    if len(primary_lines) < 6:
+        return True
+    upper_all = ' '.join(ln.get('text', '') for ln in primary_lines).upper()
+    if 'VISA' not in upper_all:
+        return False
+    # If a Visa already has an uppercase 2+ word line right after the 'Given Name' / 'Name' label, skip redundant pass
+    for idx, ln in enumerate(primary_lines):
+        if re.search(r'(?:given\s*name|surname|last\s*name|\bkame\b)', ln.get('text', ''), re.IGNORECASE):
+            for nxt in primary_lines[idx + 1:idx + 3]:
+                ntxt = (nxt.get('text') or '').strip()
+                if re.match(r'^[A-Z]{3,}(?:\s+[A-Z]{2,})+$', ntxt):
+                    return False
+            return True
+    return False
+
+
 def _supplement_stamped_latin_words(primary_lines: list[dict], preprocessed: dict, page_num: int) -> list[dict]:
     """Recover clean Latin words (e.g. names under ink stamps) missed by CH DBNet using MULTI DBNet."""
     probe_img = preprocessed.get('deskewed_bgr') if preprocessed.get('deskewed_bgr') is not None else preprocessed.get('enhanced_bgr')
@@ -388,6 +427,7 @@ def _supplement_stamped_latin_words(primary_lines: list[dict], preprocessed: dic
             LangRec.EN,
             det_ocr_version=OCRVersion.PPOCRV4,
             lang_det=LangDet.MULTI,
+            use_cls=False,
         )
     except Exception as exc:
         logger.debug('MULTI detector supplement skipped: %s', exc)
@@ -690,7 +730,7 @@ def run_multilingual_ocr_on_page(
                 'probe': {'osd': osd, 'latin_upgraded_from': 'en'},
             }
 
-    if has_mrz_or_travel_title or en_lang_info.get('detected_language') == 'en':
+    if (has_mrz_or_travel_title or en_lang_info.get('detected_language') == 'en') and _needs_multi_supplement(en_lines):
         en_lines = _supplement_stamped_latin_words(en_lines, preprocessed, page_num)
 
     if _looks_like_clean_latin_or_mrz(en_lines):

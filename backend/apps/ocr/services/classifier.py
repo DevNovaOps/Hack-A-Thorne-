@@ -22,20 +22,25 @@ CATEGORY_KEYWORDS = {
     ),
     DocumentType.NATIONAL_ID: (
         'NATIONAL ID', 'IDENTITY CARD', 'CARTE NATIONALE', 'DOCUMENTO NACIONAL', 'PERSONALAUSWEIS',
-        'CITIZEN', 'RESIDENT', 'ID NUMBER', 'IDENTIFICATION',
+        'CITIZEN', 'RESIDENT', 'ID NUMBER', 'IDENTIFICATION', 'ELECTION COMMISSION', 'ELECTOR',
+        'VOTER ID', 'EPIC', 'INCOME TAX', 'PERMANENT ACCOUNT NUMBER', 'EMIRATES ID', 'RESIDENT ID',
         'पहचान पत्र', 'ઓળખ કાર્ડ', 'بطاقة الهوية', 'الهوية الوطنية', '身份证', 'マイナンバー', 'УДОСТОВЕРЕНИЕ',
     ),
     DocumentType.DRIVING_LICENSE: (
-        'DRIVING LICENCE', 'DRIVING LICENSE', 'DRIVER LICENSE', 'DRIVER LICENCE', 'PERMIS DE CONDUIRE',
-        'PERMISO DE CONDUCIR', 'FÜHRERSCHEIN', 'VEHICLE', 'CATEGORIES',
+        'DRIVING LICENCE', 'DRIVING LICENSE', 'DRIVER LICENSE', 'DRIVER LICENCE', 'MOTOR DRIVING',
+        'PERMIS DE CONDUIRE', 'PERMISO DE CONDUCIR', 'FÜHRERSCHEIN', 'VEHICLE', 'CATEGORIES',
+        'DL NO', 'D.L. NO', 'VALID TILL', 'CLASS OF VEHICLE', 'AUTHORISATION TO DRIVE', 'FORM 7',
+        'MCWG', 'MCWOG', 'LMV', 'HMV', 'HGV', 'HPMV',
         'ड्राइविंग लाइसेंस', 'ડ્રાઇવિંગ લાયસન્સ', 'رخصة القيادة', '驾驶证', '運転免許', 'ВОДИТЕЛЬСКОЕ',
     ),
     DocumentType.PERMIT: (
-        'PERMIT', 'WORK PERMIT', 'RESIDENCE PERMIT', 'TITRE DE SÉJOUR', 'AUFENTHALTSTITEL',
-        'AUTHORIZATION TO WORK', 'अनुमति', 'परमिट', 'પરમિટ', 'تصريح', '居留许可', '在留カード', 'РАЗРЕШЕНИЕ',
+        'PERMIT', 'WORK PERMIT', 'RESIDENCE PERMIT', 'STUDY PERMIT', 'ENTRY PERMIT', 'EMPLOYMENT PASS',
+        'TITRE DE SÉJOUR', 'AUFENTHALTSTITEL', 'AUTHORIZATION TO WORK',
+        'अनुमति', 'परमिट', 'પરમિટ', 'تصريح', '居留许可', '在留カード', 'РАЗРЕШЕНИЕ',
     ),
     DocumentType.TRAVEL_AUTHORIZATION: (
-        'TRAVEL AUTHORIZATION', 'ESTA', 'ETA', 'ELECTRONIC TRAVEL', 'AUTORISATION DE VOYAGE',
+        'TRAVEL AUTHORIZATION', 'ELECTRONIC TRAVEL', 'ESTA', 'ETA', 'E-VISA', 'EVISA',
+        'AUTORISATION DE VOYAGE', 'AUTHORIZATION NUMBER',
     ),
 }
 

@@ -37,6 +37,31 @@ Benchmark measured on local CPU (10 rendered ground-truth identity documents, in
 - `zh`, `ja`, `de`, and `ru` are integrated and benchmarked offline, while the Django/MySQL API integration test suite exercises `en`, `hi`, `gu`, `ar` (RTL), `fr`, `es`, plus bilingual `hi+en` documents; real-world handwritten calligraphy or heavy specular glare still require manual officer review.
 - Currently runs synchronously in-request bounded by `OCR_MAX_PAGES=10`; long batch workloads in future phases can move `process_document_ocr` to Celery/Redis without changing `OCRJob` models.
 
+## Phase 4 — Document Forensics & Tampering Detection (`apps/forensics`)
+
+### Module Implementation Status
+
+| Forensic Module | Status | Supported Formats | Key Output / Evidence Artifact | Limitations |
+| :--- | :--- | :--- | :--- | :--- |
+| **Error Level Analysis (`ela.py`)** | Implemented & Tested | JPEG only | `ela_heatmap` (Inferno PNG) + median/MAD outliers | Returns `NOT_APPLICABLE` for PNG and PDF; repeated recompression reduces sensitivity |
+| **Image Integrity & Noise (`image_integrity.py`)** | Implemented & Tested | JPEG, PNG, PDF pages | `integrity_heatmap` (Viridis PNG), `source_type`, `page_num`, 8×8 blockiness | Statistical indicator only; high-texture seals/portraits can elevate local noise |
+| **Copy-Move Detection (`copy_move.py`)** | Implemented & Tested | JPEG, PNG, PDF pages | `copy_move_overlay` (ORB + Hamming + `(dx, dy)` clustering) | Suppresses uniform grids, but complex repeating security patterns still need review |
+| **Text-Region Analysis (`text_analysis.py`)** | Implemented & Tested | JPEG, PNG, PDF pages (with OCR) | `text_overlay` coupled to persisted `OCRResult` boxes | Distinguishes missing OCR from clean analysis; never stores raw PII text in findings |
+| **Portrait Localization (`portrait_analysis.py`)** | Implemented (Heuristic / Manual Review) | JPEG, PNG, PDF pages | `portrait_overlay` + normalized region coordinates | Uses `OpenCV-YCrCbPortraitRegion` fallback on headless builds lacking `CascadeClassifier`; face matching belongs to Phase 5 |
+| **Stamp & Ink Analysis (`stamp_analysis.py`)** | Implemented (Heuristic / Manual Review) | JPEG, PNG, PDF pages | `stamp_overlay` + `region_classification` & `circularity` | Red/blue/violet HSV cues only; monochrome stamps excluded; no cryptographic seal verification |
+| **Metadata Inspection (`metadata.py`)** | Implemented & Tested | JPEG, PNG, PDF | Structured JSON (`MetadataPanel` in React — no image) | `exiftool` optional (absent on current host); stripped metadata stays `UNKNOWN`, not suspicious |
+
+### PDF Rendering Architecture & Multi-Page Mapping
+
+- **Server-side `PyMuPDF` rendering**: Selected over `pdfjs-dist`/`react-pdf` to avoid duplicate npm/worker bloat and guarantee **0.0 px coordinate drift** between original PDF page previews and forensic overlays. Both `GET /api/documents/{id}/pages/{page_num}/` and the forensic pipeline render at `dpi=180` clamped to `FORENSICS_MAX_IMAGE_DIM=2200`.
+- **Strict per-page isolation**: `GET /api/forensics/documents/{id}/results/?page=<n>` returns `analysis: null` if page `n` has not been analyzed (`analyzed_pages` tracks completed pages). Out-of-range pages return `404` on `/pages/{n}/` and `400` on `/analyze/` and `/results/?page=`.
+- **Evidence Storage & Security**:
+  - Private generated PNGs live under `PRIVATE_MEDIA_ROOT/forensics/<analysis_id>/` and are streamed exclusively via JWT-authenticated endpoints with path-traversal protection, `X-Content-Type-Options: nosniff`, and `Cache-Control: private, no-store`.
+  - Original uploaded files are strictly read-only (SHA-256 verified unchanged across rendering and forensic runs).
+  - *Important*: Forensic anomalies are statistical/structural indicators requiring manual review, never standalone proof of forgery. No artificial fraud probabilities are computed.
+- **Not Supported in Phase 4**: Face identity comparison (Phase 5), automated final risk scoring (Phase 5+), cryptographic digital/stamp signature verification, and automated frontend unit-test runner (only `oxlint` and `vite build` exist in `frontend/package.json`).
+- **Latest Verified Test Suite**: `49/49` backend tests passing (`python manage.py test tests -v 2`, `118.956s`, `0` failures, `0` errors); frontend `oxlint` (`0` errors, `11` warnings) and `vite build` (`865ms`) clean.
+
 ## Installation & Testing (Windows)
 
 ```powershell

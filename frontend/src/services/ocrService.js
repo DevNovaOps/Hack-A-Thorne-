@@ -4,7 +4,7 @@ export async function processDocumentOcr(documentId, options = {}) {
   const payload = {};
   if (options.language) payload.language = options.language;
   if (typeof options.translate === 'boolean') payload.translate = options.translate;
-  const res = await api.post(`/ocr/documents/${encodeURIComponent(documentId)}/process/`, payload, { timeout: 60000 });
+  const res = await api.post(`/ocr/documents/${encodeURIComponent(documentId)}/process/`, payload, { timeout: 120000 });
   return res?.data || res;
 }
 

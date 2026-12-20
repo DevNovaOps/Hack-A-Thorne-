@@ -1,7 +1,14 @@
 """Document management API views with strict ownership and private streaming."""
 
+import io
+
+import cv2
+import numpy as np
+import pymupdf
+from django.conf import settings
 from django.db.models.deletion import ProtectedError
-from django.http import FileResponse
+from django.http import FileResponse, HttpResponse
+from PIL import Image, ImageOps, UnidentifiedImageError
 from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.parsers import FormParser, MultiPartParser
@@ -144,4 +151,136 @@ class DocumentContentView(APIView):
         response['Content-Disposition'] = f'inline; filename="{document.original_filename}"'
         response['X-Content-Type-Options'] = 'nosniff'
         response['Cache-Control'] = 'private, no-store'
+        return response
+
+
+class DocumentPagesMetaView(APIView):
+    """Return page count and dimensions for a private document without modifying the original."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, doc_id):
+        document = _get_owned_document(doc_id, request.user)
+        try:
+            with private_document_storage.open_file(document.file_path) as fh:
+                raw_bytes = fh.read()
+        except FileNotFoundError as exc:
+            raise NotFound('Stored document file could not be located.') from exc
+
+        pages = []
+        if document.mime_type == 'application/pdf':
+            try:
+                with pymupdf.open(stream=raw_bytes, filetype='pdf') as pdf_doc:
+                    for idx in range(pdf_doc.page_count):
+                        rect = pdf_doc[idx].rect
+                        w, h = float(rect.width), float(rect.height)
+                        pages.append(
+                            {
+                                'page': idx + 1,
+                                'width': round(w, 1),
+                                'height': round(h, 1),
+                                'orientation': 'landscape' if w > h else 'portrait',
+                            }
+                        )
+            except Exception:
+                return error_response(
+                    message='Unable to inspect PDF page structure.',
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+        else:
+            try:
+                with Image.open(io.BytesIO(raw_bytes)) as img:
+                    oriented = ImageOps.exif_transpose(img)
+                    w, h = int(oriented.width), int(oriented.height)
+                    pages.append(
+                        {
+                            'page': 1,
+                            'width': w,
+                            'height': h,
+                            'orientation': 'landscape' if w > h else 'portrait',
+                        }
+                    )
+            except (UnidentifiedImageError, OSError):
+                return error_response(
+                    message='Unable to inspect image dimensions.',
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+
+        return success_response(
+            data={
+                'document_id': str(document.id),
+                'mime_type': document.mime_type,
+                'page_count': len(pages),
+                'pages': pages,
+            },
+            message='Document page metadata retrieved successfully',
+        )
+
+
+class DocumentPageImageView(APIView):
+    """Render and stream a single private PDF/image page as PNG matched to the forensic coordinate frame."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, doc_id, page_num):
+        document = _get_owned_document(doc_id, request.user)
+        if page_num < 1:
+            raise NotFound('Page number must be at least 1.')
+
+        try:
+            with private_document_storage.open_file(document.file_path) as fh:
+                raw_bytes = fh.read()
+        except FileNotFoundError as exc:
+            raise NotFound('Stored document file could not be located.') from exc
+
+        max_dim = int(getattr(settings, 'FORENSICS_MAX_IMAGE_DIM', 2200))
+        if document.mime_type == 'application/pdf':
+            try:
+                with pymupdf.open(stream=raw_bytes, filetype='pdf') as pdf_doc:
+                    total_pages = pdf_doc.page_count
+                    if page_num > total_pages:
+                        raise NotFound(f'Requested page {page_num} exceeds PDF page count ({total_pages}).')
+                    # Match forensic pipeline dpi=180 + max_dim clamp for pixel-accurate overlay alignment
+                    pix = pdf_doc[page_num - 1].get_pixmap(dpi=180, alpha=False)
+                    arr = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.height, pix.width, pix.n)
+                    bgr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+            except NotFound:
+                raise
+            except Exception:
+                return error_response(
+                    message='Unable to render requested PDF page.',
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+        else:
+            if page_num != 1:
+                raise NotFound('Image documents contain only 1 page.')
+            try:
+                with Image.open(io.BytesIO(raw_bytes)) as img:
+                    oriented = ImageOps.exif_transpose(img).convert('RGB')
+                    bgr = cv2.cvtColor(np.asarray(oriented), cv2.COLOR_RGB2BGR)
+                    total_pages = 1
+            except (UnidentifiedImageError, OSError):
+                return error_response(
+                    message='Unable to render image document.',
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                )
+
+        h, w = bgr.shape[:2]
+        if max(h, w) > max_dim:
+            scale = float(max_dim) / float(max(h, w))
+            bgr = cv2.resize(bgr, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+
+        ok, encoded = cv2.imencode('.png', bgr)
+        if not ok:
+            return error_response(
+                message='Failed to encode rendered page preview.',
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+
+        response = HttpResponse(encoded.tobytes(), content_type='image/png')
+        response['Content-Disposition'] = f'inline; filename="page_{page_num}.png"'
+        response['X-Content-Type-Options'] = 'nosniff'
+        response['Cache-Control'] = 'private, no-store'
+        response['X-Page-Number'] = str(page_num)
+        response['X-Page-Count'] = str(total_pages)
         return response

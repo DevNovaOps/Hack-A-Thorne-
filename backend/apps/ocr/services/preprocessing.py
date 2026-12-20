@@ -44,30 +44,59 @@ def _resize_for_ocr(bgr_image: np.ndarray) -> np.ndarray:
 
 
 def _deskew_small_angle(bgr_image: np.ndarray) -> np.ndarray:
-    """Correct mild skew within [-12, +12] degrees when dominant text orientation is clear."""
+    """Correct skew within [-28, +28] degrees using median line angle without clipping corners."""
     gray = cv2.cvtColor(bgr_image, cv2.COLOR_BGR2GRAY)
     blur = cv2.GaussianBlur(gray, (5, 5), 0)
-    thresh = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
-    coords = np.column_stack(np.where(thresh > 0))
-    if len(coords) < 200:
-        return bgr_image
-
-    angle = cv2.minAreaRect(coords)[-1]
-    if angle < -45:
-        angle = -(90 + angle)
-    else:
-        angle = -angle
-
-    if abs(angle) < 0.8 or abs(angle) > 12.0:
-        return bgr_image
-
+    edges = cv2.Canny(blur, 50, 150, apertureSize=3)
     h, w = bgr_image.shape[:2]
-    center = (w // 2, h // 2)
+
+    # Prefer median angle of long near-horizontal text/border segments (robust on tilted photos)
+    lines = cv2.HoughLinesP(
+        edges,
+        rho=1,
+        theta=np.pi / 180.0,
+        threshold=100,
+        minLineLength=max(80, int(w * 0.16)),
+        maxLineGap=20,
+    )
+    angles = []
+    if lines is not None:
+        for seg in lines:
+            x1, y1, x2, y2 = np.asarray(seg).reshape(4)
+            if abs(x2 - x1) < 10:
+                continue
+            deg = float(np.degrees(np.arctan2(y2 - y1, x2 - x1)))
+            if -28.0 <= deg <= 28.0:
+                angles.append(deg)
+
+    if len(angles) >= 3:
+        angle = float(np.median(angles))
+    else:
+        thresh = cv2.threshold(blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)[1]
+        coords = np.column_stack(np.where(thresh > 0))
+        if len(coords) < 200:
+            return bgr_image
+        rect_angle = cv2.minAreaRect(coords)[-1]
+        angle = -(90 + rect_angle) if rect_angle < -45 else -rect_angle
+        if abs(angle) > 12.0:
+            return bgr_image
+
+    if abs(angle) < 1.0 or abs(angle) > 28.0:
+        return bgr_image
+
+    center = (w / 2.0, h / 2.0)
     matrix = cv2.getRotationMatrix2D(center, angle, 1.0)
+    # Expand output canvas so tilted document corners (like bottom MRZ) are never clipped
+    cos_a = abs(matrix[0, 0])
+    sin_a = abs(matrix[0, 1])
+    new_w = int((h * sin_a) + (w * cos_a))
+    new_h = int((h * cos_a) + (w * sin_a))
+    matrix[0, 2] += (new_w / 2.0) - center[0]
+    matrix[1, 2] += (new_h / 2.0) - center[1]
     return cv2.warpAffine(
         bgr_image,
         matrix,
-        (w, h),
+        (new_w, new_h),
         flags=cv2.INTER_CUBIC,
         borderMode=cv2.BORDER_REPLICATE,
     )

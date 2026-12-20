@@ -53,3 +53,16 @@ export async function fetchDocumentContentUrl(docId) {
   });
   return URL.createObjectURL(blob);
 }
+
+export async function fetchDocumentPagesMeta(docId) {
+  const res = await api.get(`/documents/${encodeURIComponent(docId)}/pages/`);
+  return res?.data || res;
+}
+
+export async function fetchDocumentPageBlobUrl(docId, pageNum = 1) {
+  const blob = await api.get(
+    `/documents/${encodeURIComponent(docId)}/pages/${encodeURIComponent(pageNum)}/`,
+    { responseType: 'blob' }
+  );
+  return URL.createObjectURL(blob);
+}

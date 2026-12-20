@@ -10,6 +10,10 @@ import {
   fetchDocumentValidationResults,
   runDocumentValidation,
 } from '../services/validationService';
+import {
+  fetchDocumentForensicResults,
+  runForensicAnalysis,
+} from '../services/forensicsService';
 
 export const ScreeningContext = createContext(null);
 
@@ -34,6 +38,11 @@ const EMPTY_WORKFLOW_DATA = {
   validationChecks: [],
   validationSummary: null,
   tamperingModules: [],
+  forensicAnalysis: null,
+  forensicFindings: [],
+  forensicSummary: null,
+  forensicPageCount: 1,
+  forensicAnalyzedPages: [],
   faceVerification: {
     similarity: null,
     verdict: 'Not Implemented',
@@ -177,6 +186,8 @@ export function ScreeningProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const inFlightOcrRef = useRef(new Map());
   const inFlightValidationRef = useRef(new Map());
+  const inFlightForensicsRef = useRef(new Map());
+  const latestForensicReqRef = useRef({ documentId: null, page: 1, seq: 0 });
 
   const addToast = useCallback(({ title, message, type = 'info' }) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -384,6 +395,80 @@ export function ScreeningProvider({ children }) {
     }
   }, [refreshCases]);
 
+  const runForensicsForDocument = useCallback(async (documentId, { force = false, page = 1 } = {}) => {
+    if (!documentId) return null;
+    const lockKey = `${documentId}:${page}`;
+    if (!force && inFlightForensicsRef.current.has(lockKey)) {
+      return inFlightForensicsRef.current.get(lockKey);
+    }
+
+    const seq = latestForensicReqRef.current.seq + 1;
+    latestForensicReqRef.current = { documentId, page: Number(page), seq };
+
+    const forensicPromise = (async () => {
+      let payload = null;
+      if (!force) {
+        const existing = await fetchDocumentForensicResults(documentId, { page });
+        if (existing?.analysis) {
+          payload = existing;
+        }
+      }
+      if (!payload) {
+        payload = await runForensicAnalysis(documentId, { page });
+      }
+      const isCurrent = latestForensicReqRef.current.seq === seq;
+      setWorkflowData((prev) => {
+        const nextAnalyzed = Array.isArray(payload?.analyzed_pages)
+          ? payload.analyzed_pages
+          : Array.from(new Set([...(prev.forensicAnalyzedPages || []), Number(page)])).sort((a, b) => a - b);
+        if (!isCurrent) {
+          return {
+            ...prev,
+            forensicPageCount: payload?.page_count || payload?.summary?.page_count || prev.forensicPageCount || 1,
+            forensicAnalyzedPages: nextAnalyzed,
+          };
+        }
+        return {
+          ...prev,
+          forensicAnalysis: payload?.analysis || null,
+          forensicFindings: payload?.findings || payload?.analysis?.findings || [],
+          forensicSummary: payload?.summary || payload?.analysis?.summary || null,
+          forensicPageCount: payload?.page_count || payload?.summary?.page_count || prev.forensicPageCount || 1,
+          forensicAnalyzedPages: nextAnalyzed,
+        };
+      });
+      return payload;
+    })();
+
+    inFlightForensicsRef.current.set(lockKey, forensicPromise);
+    try {
+      return await forensicPromise;
+    } finally {
+      if (inFlightForensicsRef.current.get(lockKey) === forensicPromise) {
+        inFlightForensicsRef.current.delete(lockKey);
+      }
+    }
+  }, []);
+
+  const loadForensicPageResults = useCallback(async (documentId, page = 1) => {
+    if (!documentId) return null;
+    const seq = latestForensicReqRef.current.seq + 1;
+    latestForensicReqRef.current = { documentId, page: Number(page), seq };
+    const payload = await fetchDocumentForensicResults(documentId, { page });
+    if (latestForensicReqRef.current.seq !== seq) {
+      return null;
+    }
+    setWorkflowData((prev) => ({
+      ...prev,
+      forensicAnalysis: payload?.analysis || null,
+      forensicFindings: payload?.findings || payload?.analysis?.findings || [],
+      forensicSummary: payload?.summary || payload?.analysis?.summary || null,
+      forensicPageCount: payload?.page_count || prev.forensicPageCount || 1,
+      forensicAnalyzedPages: Array.isArray(payload?.analyzed_pages) ? payload.analyzed_pages : prev.forensicAnalyzedPages || [],
+    }));
+    return payload;
+  }, []);
+
   const updateLiveCapture = useCallback((url) => {
     setWorkflowData((prev) => ({
       ...prev,
@@ -459,6 +544,8 @@ export function ScreeningProvider({ children }) {
       updateOcrField,
       persistEditedOcrFields,
       runValidationForDocument,
+      runForensicsForDocument,
+      loadForensicPageResults,
       updateLiveCapture,
       saveDecisionDraft,
       recordOfficerDecision,
@@ -486,6 +573,8 @@ export function ScreeningProvider({ children }) {
       updateOcrField,
       persistEditedOcrFields,
       runValidationForDocument,
+      runForensicsForDocument,
+      loadForensicPageResults,
       updateLiveCapture,
       saveDecisionDraft,
       recordOfficerDecision,
