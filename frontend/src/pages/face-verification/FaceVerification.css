@@ -206,6 +206,140 @@
   }
 }
 
+.vs-face__empty {
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+}
+
+.vs-face__consent {
+  padding: 16px 20px;
+  margin-bottom: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.vs-face__consent-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.vs-face__model-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vs-face__head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.vs-face__bbox {
+  position: absolute;
+  border: 2px solid var(--cyan);
+  border-radius: 6px;
+  pointer-events: none;
+  background: transparent;
+}
+
+.vs-face__live-pill.is-upload {
+  background: #d97706;
+}
+
+.vs-face__placeholder {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--muted-text);
+}
+
+.vs-face__placeholder.is-tall {
+  min-height: 160px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-color);
+}
+
+.vs-face__run-bar {
+  display: flex;
+  justify-content: center;
+}
+
+.vs-face__err-note {
+  font-size: 0.76rem;
+  color: #ff6b78;
+  text-align: center;
+}
+
+.vs-face__score-metric {
+  min-width: 132px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-color);
+  background: var(--card-background);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+}
+
+.vs-face__score-metric span {
+  font-size: 0.7rem;
+  color: var(--muted-text);
+}
+
+.vs-face__score-metric strong {
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  color: var(--cyan);
+}
+
+.vs-face__score-metric small {
+  font-size: 0.65rem;
+  color: var(--muted-text);
+  word-break: break-all;
+}
+
+.vs-face__disclaimer {
+  font-size: 0.74rem;
+  color: var(--muted-text);
+  line-height: 1.45;
+}
+
+.vs-face__review-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.vs-face__notes {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  background: var(--card-surface-alt);
+  color: var(--primary-text);
+  padding: 8px 10px;
+  font-size: 0.82rem;
+  resize: vertical;
+}
+
 .vs-face__cam-modal {
   display: flex;
   flex-direction: column;
