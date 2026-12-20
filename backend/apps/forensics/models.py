@@ -146,3 +146,84 @@ class ForensicFinding(models.Model):
 
     def __str__(self):
         return f'{self.detection_type}: {self.status} ({self.severity})'
+
+
+class AIForensicStatus(models.TextChoices):
+    COMPLETED = 'COMPLETED', 'Completed'
+    MODEL_UNAVAILABLE = 'MODEL_UNAVAILABLE', 'Model Unavailable'
+    UNSUPPORTED_FORMAT = 'UNSUPPORTED_FORMAT', 'Unsupported Format'
+    ANALYSIS_FAILED = 'ANALYSIS_FAILED', 'Analysis Failed'
+
+
+class AIForensicAssessment(models.TextChoices):
+    POTENTIAL_ANOMALY = 'POTENTIAL_ANOMALY', 'Potential Manipulation Detected'
+    NO_ANOMALY_DETECTED = 'NO_ANOMALY_DETECTED', 'No Anomaly Detected'
+    NEEDS_REVIEW = 'NEEDS_REVIEW', 'Needs Review'
+    UNAVAILABLE = 'UNAVAILABLE', 'Unavailable'
+    FAILED = 'FAILED', 'Failed'
+
+
+class AIForensicAnalysis(models.Model):
+    """Independent deep-learning forensic inference record persisted separately from traditional modules."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    document = models.ForeignKey(
+        'documents.Document',
+        on_delete=models.CASCADE,
+        related_name='ai_forensic_analyses',
+    )
+    screening = models.ForeignKey(
+        'screenings.Screening',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='ai_forensic_analyses',
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='ai_forensic_analyses',
+    )
+    version = models.PositiveIntegerField(default=1)
+    page_num = models.PositiveIntegerField(default=1)
+    input_source_type = models.CharField(max_length=32, default='original_image')
+    model_name = models.CharField(max_length=64, db_index=True)
+    model_version = models.CharField(max_length=64, blank=True, default='')
+    checkpoint_identifier = models.CharField(max_length=160, blank=True, default='')
+    device = models.CharField(max_length=32, default='cpu')
+    status = models.CharField(
+        max_length=32,
+        choices=AIForensicStatus.choices,
+        default=AIForensicStatus.COMPLETED,
+        db_index=True,
+    )
+    assessment = models.CharField(
+        max_length=32,
+        choices=AIForensicAssessment.choices,
+        default=AIForensicAssessment.NEEDS_REVIEW,
+    )
+    manipulation_score = models.DecimalField(max_digits=6, decimal_places=5, null=True, blank=True)
+    inference_time_ms = models.PositiveIntegerField(null=True, blank=True)
+    regions = models.JSONField(default=list, blank=True)
+    localization_artifact_path = models.CharField(max_length=255, blank=True, default='')
+    reliability_artifact_path = models.CharField(max_length=255, blank=True, default='')
+    raw_metadata = models.JSONField(default=dict, blank=True)
+    error_message = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = 'ai_forensic_analyses'
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['document', 'page_num', 'model_name', 'version']),
+            models.Index(fields=['user', 'status']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['document', 'page_num', 'model_name', 'version'],
+                name='unique_ai_forensic_version_per_doc_page_model',
+            ),
+        ]
+
+    def __str__(self):
+        return f'AIForensicAnalysis({self.model_name} v{self.version} p{self.page_num}: {self.status})'

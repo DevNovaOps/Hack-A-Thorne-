@@ -29,6 +29,9 @@ class AuditEventType(models.TextChoices):
     FORENSIC_ANALYSIS_STARTED = 'FORENSIC_ANALYSIS_STARTED', 'Forensic Analysis Started'
     FORENSIC_ANALYSIS_COMPLETED = 'FORENSIC_ANALYSIS_COMPLETED', 'Forensic Analysis Completed'
     FORENSIC_ANALYSIS_FAILED = 'FORENSIC_ANALYSIS_FAILED', 'Forensic Analysis Failed'
+    AI_FORENSIC_STARTED = 'AI_FORENSIC_STARTED', 'AI Forensic Analysis Started'
+    AI_FORENSIC_COMPLETED = 'AI_FORENSIC_COMPLETED', 'AI Forensic Analysis Completed'
+    AI_FORENSIC_FAILED = 'AI_FORENSIC_FAILED', 'AI Forensic Analysis Failed'
 
 
 class AuditLog(models.Model):
