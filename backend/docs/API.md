@@ -18,6 +18,8 @@ All endpoints return standardized envelopes:
 ## Phase 2 — Documents, Screenings & Cases (Bearer JWT Required)
 - `POST /api/documents/upload/` (`multipart/form-data`, `document`, `document_type`, `document_number?`)
 - `GET /api/documents/`, `GET /api/documents/{id}/`, `GET /api/documents/{id}/content/`, `DELETE /api/documents/{id}/`
+- **`GET /api/documents/{id}/pages/`** — Returns `{ document_id, mime_type, page_count, pages: [{ page, width, height, orientation }] }` (JWT + ownership enforced).
+- **`GET /api/documents/{id}/pages/{page_num}/`** — Streams an in-memory `PyMuPDF` PNG render (`dpi=180`, clamped to `FORENSICS_MAX_IMAGE_DIM=2200`) of a private PDF or image page matched 1:1 with forensic overlays. Returns `image/png`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`, `X-Page-Number`, `X-Page-Count` (`404` out of range, `401`/`403` auth/ownership).
 - `POST /api/screenings/`, `GET /api/screenings/`, `GET /api/screenings/{id}/`, `PATCH /api/screenings/{id}/`
 - `GET /api/cases/`, `GET /api/cases/{id}/`
 
@@ -55,11 +57,11 @@ All endpoints return standardized envelopes:
 
 ## Phase 4 — Document Tampering Detection & Forensic Analysis (Bearer JWT Required)
 - **`POST /api/forensics/documents/{document_id}/analyze/`**
-  - Body (optional): `{ "page": 1 }`.
-  - Runs ELA (JPEG only), metadata inspection, ORB copy-move detection, image integrity (noise MAD + blockiness), OCR-coupled text-region analysis, portrait localization, and stamp/ink analysis.
+  - Body (optional): `{ "page": 1 }`. Validates `1 <= page <= page_count` (`400 Bad Request` if out of range).
+  - Runs ELA (JPEG only; `NOT_APPLICABLE` for PNG/PDF), metadata inspection, ORB copy-move detection, image integrity (noise MAD + blockiness + `source_type`/`page_num`), OCR-coupled text-region analysis, portrait localization, and stamp/ink analysis (with heuristic `region_classification` and `circularity`).
   - Persists versioned `ForensicAnalysis` and `ForensicFinding` records in MySQL without modifying original uploads.
-  - Returns `201 Created` (`{ analysis, findings, summary }`) or `422 Unprocessable Entity` if unreadable/corrupted.
-- **`GET /api/forensics/documents/{document_id}/results/`** — Returns latest `analysis`, `findings`, `summary`, and version history `analyses`.
+  - Returns `201 Created` (`{ analysis, findings, summary, page_count, analyzed_page }`) or `422 Unprocessable Entity` if unreadable/corrupted.
+- **`GET /api/forensics/documents/{document_id}/results/?page=<n>`** — Returns latest `analysis`, `findings`, `summary`, version history `analyses`, `page_count`, `analyzed_pages`, and `requested_page`. When `?page=<n>` is provided, strictly filters to that page (`analysis: null` if page `n` has not been analyzed — never substitutes another page's overlay). Returns `400` if `page` is invalid or out of range.
 - **`GET /api/forensics/analyses/{analysis_id}/`** — Single forensic analysis record (ownership enforced).
 - **`GET /api/forensics/analyses/{analysis_id}/findings/`** — Findings list for an analysis (ownership enforced).
 - **`GET /api/forensics/analyses/{analysis_id}/evidence/{evidence_key}/`** — Authenticated streaming of private PNG evidence (`ela_heatmap`, `copy_move_overlay`, `integrity_heatmap`, `text_overlay`, `portrait_overlay`, `stamp_overlay`) with `X-Content-Type-Options: nosniff` and `Cache-Control: private, no-store`.
