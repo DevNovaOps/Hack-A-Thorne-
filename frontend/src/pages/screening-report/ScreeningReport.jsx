@@ -21,6 +21,7 @@ import DashboardLayout from '../../common/layouts/DashboardLayout';
 import ScreeningStepper from '../../common/components/ScreeningStepper/ScreeningStepper';
 import Button from '../../common/components/Button/Button';
 import Modal from '../../common/components/Modal/Modal';
+import PrivatePersonPhoto from '../../common/components/PrivatePersonPhoto/PrivatePersonPhoto';
 import { useScreening } from '../../hooks/useScreening';
 import {
   downloadScreeningReportJson,
@@ -341,13 +342,29 @@ export default function ScreeningReport() {
           {/* 3. Subject & Document Information */}
           <section className="vs-card vs-rep__section">
             <h3>2. Subject &amp; Document Information (Sensitive Values Masked)</h3>
-            <div className="vs-rep__kv-grid">
-              <div><span>Document Type</span><strong>{subj.document_type}</strong></div>
-              <div><span>Masked Document Number</span><strong>{subj.masked_document_number}</strong></div>
-              <div><span>Issuing Country</span><strong>{subj.issuing_country}</strong></div>
-              <div><span>Expiry Date</span><strong>{subj.expiry_date}</strong></div>
-              <div><span>Classification</span><strong>{subj.classification_status}</strong></div>
-              <div><span>OCR Status</span><strong>{subj.ocr_status}</strong></div>
+            <div style={{ display: 'flex', gap: '18px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                <PrivatePersonPhoto
+                  photoUrl={subj.photo_url}
+                  source={subj.photo_source}
+                  alt={subj.document_type || 'Screened subject'}
+                  size={84}
+                  rounded="square"
+                  thumb={false}
+                />
+                <small className="vs-rep__muted" style={{ fontSize: '0.68rem' }}>
+                  {subj.photo_source === 'SELFIE' ? 'Submitted Selfie' : 'No selfie stored'}
+                </small>
+              </div>
+              <div className="vs-rep__kv-grid" style={{ flex: 1, minWidth: '240px' }}>
+                <div><span>Document Type</span><strong>{subj.document_type}</strong></div>
+                <div><span>Masked Document Number</span><strong>{subj.masked_document_number}</strong></div>
+                <div><span>Issuing Country</span><strong>{subj.issuing_country}</strong></div>
+                <div><span>Expiry Date</span><strong>{subj.expiry_date}</strong></div>
+                <div><span>Classification</span><strong>{subj.classification_status}</strong></div>
+                <div><span>OCR Status</span><strong>{subj.ocr_status}</strong></div>
+                <div><span>Watchlist Cross-Check</span><strong>{(report.watchlist_matches || []).length > 0 ? `${report.watchlist_matches.length} potential match(es)` : 'No matches recorded'}</strong></div>
+              </div>
             </div>
           </section>
 

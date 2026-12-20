@@ -17,6 +17,7 @@ import SearchBar from '../../common/components/SearchBar/SearchBar';
 import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import DataTable from '../../common/components/DataTable/DataTable';
 import Button from '../../common/components/Button/Button';
+import PrivatePersonPhoto from '../../common/components/PrivatePersonPhoto/PrivatePersonPhoto';
 import { useScreening } from '../../hooks/useScreening';
 import { downloadJson, exportCsv } from '../../common/scripts/common';
 import {
@@ -143,7 +144,12 @@ export default function ScreeningHistory() {
       sortable: true,
       render: (row) => (
         <div className="vs-hist-person">
-          <img src={row.portraitUrl} alt={row.subjectName} />
+          <PrivatePersonPhoto
+            photoUrl={row.photoUrl}
+            source={row.photoSource}
+            alt={row.subjectName}
+            size={38}
+          />
           <div>
             <strong>{row.subjectName}</strong>
             <span>{row.documentNumber}</span>
@@ -157,7 +163,12 @@ export default function ScreeningHistory() {
       key: 'riskLevel',
       label: 'Risk Level',
       sortable: true,
-      render: (row) => <RiskBadge level={row.riskLevel} />,
+      render: (row) => (
+        <RiskBadge
+          level={row.riskLevel}
+          label={row.isStaleRisk ? `${row.riskLevel} (Stale)` : row.riskLevel}
+        />
+      ),
     },
     {
       key: 'status',
