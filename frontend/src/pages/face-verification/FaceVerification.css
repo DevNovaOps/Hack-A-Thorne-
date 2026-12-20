@@ -465,6 +465,18 @@
   word-break: break-word;
 }
 
+.vs-face__summary-decision.is-success {
+  color: #34d399;
+}
+
+.vs-face__summary-decision.is-warning {
+  color: #fbbf24;
+}
+
+.vs-face__summary-decision.is-danger {
+  color: #f87171;
+}
+
 @media (max-width: 640px) {
   .vs-face__summary-dl {
     grid-template-columns: 1fr;

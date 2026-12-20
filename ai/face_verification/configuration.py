@@ -77,11 +77,14 @@ class FaceEngineConfig:
 
     @classmethod
     def from_env(cls) -> 'FaceEngineConfig':
+        calibrated = os.getenv('VERISHIELD_FACE_THRESHOLD_CALIBRATED', 'false').lower() == 'true'
+        default_version = 'sface-cosine-custom-calibrated' if calibrated else DEFAULT_THRESHOLD_VERSION
         return cls(
             yunet_path=Path(os.getenv('VERISHIELD_YUNET_PATH', str(WEIGHTS_DIR / YUNET_FILENAME))),
             sface_path=Path(os.getenv('VERISHIELD_SFACE_PATH', str(WEIGHTS_DIR / SFACE_FILENAME))),
             liveness_path=Path(os.getenv('VERISHIELD_LIVENESS_PATH', str(WEIGHTS_DIR / MINIFASNET_FILENAME))),
             cosine_match_threshold=float(os.getenv('VERISHIELD_FACE_MATCH_THRESHOLD', '0.40')),
             cosine_no_match_threshold=float(os.getenv('VERISHIELD_FACE_NO_MATCH_THRESHOLD', '0.25')),
-            threshold_calibrated=os.getenv('VERISHIELD_FACE_THRESHOLD_CALIBRATED', 'false').lower() == 'true',
+            threshold_version=os.getenv('VERISHIELD_FACE_THRESHOLD_VERSION', default_version).strip() or default_version,
+            threshold_calibrated=calibrated,
         )

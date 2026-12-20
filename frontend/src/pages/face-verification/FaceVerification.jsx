@@ -781,13 +781,17 @@ export default function FaceVerification() {
                     <dt>Calibration</dt>
                     <dd>
                       {verification.threshold_calibrated
-                        ? 'CALIBRATED'
+                        ? String(verification.threshold_version || '').includes('lfw-ref')
+                          ? 'LFW REF (0.363)'
+                          : 'CALIBRATED'
                         : 'UNCALIBRATED (EXPERIMENTAL)'}
                     </dd>
                   </div>
                   <div>
                     <dt>Decision</dt>
-                    <dd>{verification.decision_label || 'OFFICER REVIEW REQUIRED'}</dd>
+                    <dd className={`vs-face__summary-decision is-${decisionTone}`}>
+                      {verification.decision_label || 'OFFICER REVIEW REQUIRED'}
+                    </dd>
                   </div>
                 </dl>
               </div>

@@ -332,11 +332,17 @@ def build_presentation(obj: FaceVerification) -> dict[str, Any]:
             'Passive single-frame anti-spoofing assessment is advisory only and does not prove physical presence.'
         )
 
-    decision_label = (
-        'OFFICER REVIEW REQUIRED'
-        if (not calibrated or unusable or obj.manual_review_required)
-        else 'SUBJECT TO STANDARD CHECKS'
-    )
+    # Reflect actual officer decision once recorded while never mutating AI output
+    if obj.officer_review_decision == OfficerReviewDecision.APPROVED:
+        decision_label = 'APPROVED'
+    elif obj.officer_review_decision == OfficerReviewDecision.ESCALATED:
+        decision_label = 'ESCALATED'
+    elif obj.officer_review_decision == OfficerReviewDecision.REJECTED:
+        decision_label = 'REJECTED'
+    elif not calibrated or unusable or obj.manual_review_required:
+        decision_label = 'OFFICER REVIEW REQUIRED'
+    else:
+        decision_label = 'SUBJECT TO STANDARD CHECKS'
 
     return {
         'assessment_status': assessment_status,

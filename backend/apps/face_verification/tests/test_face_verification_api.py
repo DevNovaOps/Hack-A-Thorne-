@@ -1,9 +1,15 @@
 """Comprehensive backend API, security, consent, privacy, and retention tests for Face Verification."""
 
 import io
+import sys
 import tempfile
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import MagicMock, patch
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
 
 import numpy as np
 import pymupdf
@@ -323,6 +329,7 @@ class FaceVerificationAPITests(APITestCase):
         self.assertEqual(ok_rev.status_code, status.HTTP_200_OK)
         ov = ok_rev.data['data']['verification']
         self.assertEqual(ov['officer_review_decision'], 'APPROVED')
+        self.assertEqual(ov['decision_label'], 'APPROVED')
         self.assertEqual(ov['verification_status'], FaceVerificationStatus.INCONCLUSIVE)
         self.assertEqual(ov['assessment_status'], 'HIGH SIMILARITY DETECTED')
         self.assertAlmostEqual(ov['similarity_score'], 0.8842, places=4)
