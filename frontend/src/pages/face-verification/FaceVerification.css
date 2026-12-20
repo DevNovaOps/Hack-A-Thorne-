@@ -79,6 +79,17 @@
   color: #f87171;
 }
 
+.vs-face__chip.is-neutral {
+  border-color: rgba(148, 163, 184, 0.35);
+  color: #94a3b8;
+}
+
+.vs-face__pipeline-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .vs-face__tag {
   display: inline-flex;
   align-items: center;

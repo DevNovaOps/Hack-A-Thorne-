@@ -28,6 +28,8 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
     liveness_display_explanation = serializers.SerializerMethodField()
     requires_override_reason = serializers.SerializerMethodField()
     pipeline_stages = serializers.SerializerMethodField()
+    pipeline_summary = serializers.SerializerMethodField()
+    probability_disclaimer = serializers.SerializerMethodField()
 
     class Meta:
         model = FaceVerification
@@ -70,6 +72,7 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
             'liveness_details',
             'stages',
             'pipeline_stages',
+            'pipeline_summary',
             'explanation',
             'probability_disclaimer',
             'error_message',
@@ -159,6 +162,12 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
 
     def get_pipeline_stages(self, obj: FaceVerification):
         return self._presentation(obj)['pipeline_stages']
+
+    def get_pipeline_summary(self, obj: FaceVerification):
+        return self._presentation(obj)['pipeline_summary']
+
+    def get_probability_disclaimer(self, obj: FaceVerification):
+        return self._presentation(obj)['probability_disclaimer']
 
 
 class FaceVerificationReviewSerializer(serializers.Serializer):

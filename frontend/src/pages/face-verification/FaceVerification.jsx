@@ -456,10 +456,7 @@ export default function FaceVerification() {
   const livenessTone = toneForLiveness(verification?.liveness_status);
   const decisionTone = toneForDecision(verification?.officer_review_decision);
   const pipelineStages = Array.isArray(verification?.pipeline_stages) ? verification.pipeline_stages : [];
-  const technicalStages = pipelineStages.filter((st) => st.key !== 'officer_review');
-  const completedTechnicalCount = technicalStages.filter(
-    (st) => st.status === 'COMPLETED'
-  ).length;
+  const pipelineSummary = verification?.pipeline_summary || null;
   const requiresOverrideReason = Boolean(verification?.requires_override_reason);
   const hasSimScore = verification?.similarity_score !== null && verification?.similarity_score !== undefined;
 
@@ -717,10 +714,22 @@ export default function FaceVerification() {
             <section className="vs-card vs-face__pipeline-card">
               <div className="vs-face__head-row">
                 <h3>Verification Pipeline Progress</h3>
-                <span className="vs-face__tag">
-                  {completedTechnicalCount} / {technicalStages.length} technical stages completed
-                </span>
+                {pipelineSummary && (
+                  <span className="vs-face__tag">
+                    {pipelineSummary.assessed} / {pipelineSummary.total_technical} technical stages assessed
+                  </span>
+                )}
               </div>
+              {pipelineSummary && (
+                <div className="vs-face__pipeline-summary">
+                  <span className="vs-face__chip is-ready">{pipelineSummary.passed} passed</span>
+                  <span className="vs-face__chip is-warn">{pipelineSummary.warnings} warnings</span>
+                  <span className="vs-face__chip is-neutral">{pipelineSummary.unverified} unverified</span>
+                  {pipelineSummary.not_completed > 0 && (
+                    <span className="vs-face__chip is-missing">{pipelineSummary.not_completed} skipped / failed</span>
+                  )}
+                </div>
+              )}
               <ol className="vs-face__pipeline-list">
                 {pipelineStages.map((st, idx) => {
                   const tone = toneForStage(st.key, st.status);
@@ -777,7 +786,9 @@ export default function FaceVerification() {
                     <dt>{verification.threshold_calibrated ? 'Calibrated match threshold' : 'Calibration'}</dt>
                     <dd>
                       {verification.threshold_calibrated
-                        ? Number(verification.match_threshold ?? 0.363).toFixed(3)
+                        ? verification.match_threshold !== null && verification.match_threshold !== undefined
+                          ? Number(verification.match_threshold).toFixed(3)
+                          : 'N/A'
                         : 'UNCALIBRATED (EXPERIMENTAL)'}
                     </dd>
                   </div>

@@ -64,8 +64,13 @@ def evaluate_similarity_outcome(
     degraded = (not unusable) and ((doc_tier == 'DEGRADED') or (selfie_tier == 'DEGRADED'))
 
     disclaimer = (
-        'Cosine similarity is an uncalibrated embedding distance metric in [-1, 1], '
+        'Cosine similarity is a mathematical embedding similarity metric in [-1, 1], '
         'NOT a percentage probability of identity.'
+        if config.threshold_calibrated
+        else (
+            'Cosine similarity is an experimental, uncalibrated mathematical similarity metric '
+            'in [-1, 1], NOT a percentage probability of identity.'
+        )
     )
 
     if unusable:

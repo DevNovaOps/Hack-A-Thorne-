@@ -38,6 +38,64 @@ REVIEW_REQUIRED_STATUSES = {
 }
 
 
+CALIBRATED_SIMILARITY_DISCLAIMER = (
+    'Cosine similarity is a mathematical embedding similarity metric in [-1, 1], '
+    'NOT a percentage probability of identity.'
+)
+UNCALIBRATED_SIMILARITY_DISCLAIMER = (
+    'Cosine similarity is an experimental, uncalibrated mathematical similarity metric '
+    'in [-1, 1], NOT a percentage probability of identity.'
+)
+
+_PASSED_STAGE_STATUSES = {'COMPLETED'}
+_WARNING_STAGE_STATUSES = {
+    'DEGRADED_USABLE',
+    'ABOVE_MATCH_THRESHOLD',
+    'BELOW_MATCH_THRESHOLD',
+    'UNCERTAIN_BORDERLINE',
+    'HIGH_SIMILARITY_DETECTED',
+    'HIGH_SIMILARITY_MANUAL_REVIEW',
+    'LOW_SIMILARITY_DETECTED',
+    'REVIEW_REQUIRED',
+    'ADVISORY_LIVE_EVIDENCE',
+    'LIVENESS_REVIEW',
+    'PRINT_ATTACK_SUSPECTED',
+    'SCREEN_REPLAY_SUSPECTED',
+}
+_UNVERIFIED_STAGE_STATUSES = {
+    'NOT_VERIFIED',
+    'LIVENESS_NOT_VERIFIED',
+    'LIVENESS_UNAVAILABLE',
+}
+
+
+def summarize_pipeline_stages(stages: list[dict[str, Any]]) -> dict[str, int]:
+    """Count the 8 technical stages strictly from backend stage statuses (excludes officer review)."""
+    tech = [st for st in stages if st.get('key') != 'officer_review']
+    passed = 0
+    warnings = 0
+    unverified = 0
+    not_completed = 0
+    for st in tech:
+        status = str(st.get('status') or '').upper()
+        if status in _PASSED_STAGE_STATUSES:
+            passed += 1
+        elif status in _WARNING_STAGE_STATUSES:
+            warnings += 1
+        elif status in _UNVERIFIED_STAGE_STATUSES:
+            unverified += 1
+        else:
+            not_completed += 1
+    return {
+        'total_technical': len(tech),
+        'assessed': passed + warnings + unverified,
+        'passed': passed,
+        'warnings': warnings,
+        'unverified': unverified,
+        'not_completed': not_completed,
+    }
+
+
 def _effective_quality_summary(quality: dict[str, Any] | None, cfg: FaceEngineConfig) -> dict[str, Any]:
     """Derive effective GOOD / DEGRADED (USABLE) / UNUSABLE state from actual measurements."""
     if not isinstance(quality, dict):
@@ -386,10 +444,24 @@ def build_presentation(obj: FaceVerification) -> dict[str, Any]:
     else:
         decision_label = 'PENDING REVIEW'
 
+    # Accurate calibration-aware disclaimer (never call a calibrated threshold "uncalibrated")
+    if sim is None:
+        probability_disclaimer = (
+            'No similarity score was computed because usable facial evidence was missing.'
+        )
+    elif calibrated:
+        probability_disclaimer = CALIBRATED_SIMILARITY_DISCLAIMER
+    else:
+        probability_disclaimer = UNCALIBRATED_SIMILARITY_DISCLAIMER
+
+    pipeline_stages = build_pipeline_stages(obj, sim_stage_status=sim_stage_status, cfg=cfg)
+    pipeline_summary = summarize_pipeline_stages(pipeline_stages)
+
     return {
         'assessment_status': assessment_status,
         'assessment_explanation': assessment_explanation,
         'similarity_interpretation': similarity_interpretation,
+        'probability_disclaimer': probability_disclaimer,
         'calibration_status': 'CALIBRATED' if calibrated else 'UNCALIBRATED',
         'match_threshold': cfg.cosine_match_threshold,
         'no_match_threshold': cfg.cosine_no_match_threshold,
@@ -402,5 +474,6 @@ def build_presentation(obj: FaceVerification) -> dict[str, Any]:
         'liveness_display_status': liveness_display_status,
         'liveness_display_explanation': liveness_display_explanation,
         'requires_override_reason': requires_override_reason(obj),
-        'pipeline_stages': build_pipeline_stages(obj, sim_stage_status=sim_stage_status, cfg=cfg),
+        'pipeline_stages': pipeline_stages,
+        'pipeline_summary': pipeline_summary,
     }

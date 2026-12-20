@@ -249,6 +249,17 @@ class FaceVerificationAPITests(APITestCase):
         smap = {s['key']: s['status'] for s in ver['pipeline_stages']}
         self.assertEqual(smap['face_alignment'], 'SKIPPED')
         self.assertEqual(smap['embedding_generation'], 'SKIPPED')
+        self.assertEqual(
+            ver['pipeline_summary'],
+            {
+                'total_technical': 8,
+                'assessed': 1,
+                'passed': 0,
+                'warnings': 0,
+                'unverified': 1,
+                'not_completed': 7,
+            },
+        )
 
     def _run_mocked_verify(self, *, sim, calibrated, ver_status, liveness_status, capture_source='upload', doc_usable=True, selfie_usable=True, ad_hoc_liveness=None):
         fake_pipe = MagicMock()
@@ -302,6 +313,7 @@ class FaceVerificationAPITests(APITestCase):
         self.assertAlmostEqual(hv['similarity_score'], 0.8842, places=4)
         self.assertIn('high facial embedding similarity', hv['assessment_explanation'].lower())
         self.assertIn('cannot independently establish identity', hv['assessment_explanation'])
+        self.assertIn('experimental, uncalibrated', hv['probability_disclaimer'].lower())
         self.assertNotIn('88.42%', hv['assessment_explanation'])
         self.assertEqual(hv['liveness_display_status'], 'NOT VERIFIED — STATIC IMAGE')
         self.assertEqual(
@@ -541,6 +553,19 @@ class FaceVerificationAPITests(APITestCase):
             self.assertEqual(smap['similarity_analysis'], 'ABOVE_MATCH_THRESHOLD')
             self.assertEqual(smap['liveness_assessment'], 'NOT_VERIFIED')
             self.assertEqual(smap['officer_review'], 'PENDING_REVIEW')
+            self.assertEqual(
+                v['pipeline_summary'],
+                {
+                    'total_technical': 8,
+                    'assessed': 8,
+                    'passed': 5,
+                    'warnings': 2,
+                    'unverified': 1,
+                    'not_completed': 0,
+                },
+            )
+            self.assertNotIn('uncalibrated', v['probability_disclaimer'].lower())
+            self.assertIn('mathematical embedding similarity metric', v['probability_disclaimer'])
 
             # Officer ESCALATED must NEVER rewrite similarity interpretation or score
             esc = self.client.post(

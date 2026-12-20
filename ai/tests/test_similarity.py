@@ -50,6 +50,8 @@ class TestFaceSimilarity(unittest.TestCase):
         self.assertEqual(high['calibration_status'], 'UNCALIBRATED')
         self.assertTrue(high['manual_review_required'])
         self.assertIn('cannot independently establish identity', high['explanation'])
+        self.assertIn('uncalibrated', high['probability_disclaimer'].lower())
+        self.assertIn('experimental', high['probability_disclaimer'].lower())
         self.assertIn('NOT a percentage probability', high['probability_disclaimer'])
         self.assertNotIn('88.42%', high['explanation'])
 
@@ -90,6 +92,9 @@ class TestFaceSimilarity(unittest.TestCase):
         self.assertEqual(exact_m['similarity_interpretation'], 'ABOVE MATCH THRESHOLD')
         self.assertEqual(exact_m['similarity_stage_status'], 'ABOVE_MATCH_THRESHOLD')
         self.assertEqual(exact_m['calibration_status'], 'CALIBRATED')
+        self.assertNotIn('uncalibrated', exact_m['probability_disclaimer'].lower())
+        self.assertIn('mathematical embedding similarity metric', exact_m['probability_disclaimer'])
+        self.assertIn('NOT a percentage probability', exact_m['probability_disclaimer'])
 
         just_below = evaluate_similarity_outcome(0.3629, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
         self.assertEqual(just_below['outcome'], 'INCONCLUSIVE')
