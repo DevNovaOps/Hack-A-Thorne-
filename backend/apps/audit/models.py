@@ -32,6 +32,10 @@ class AuditEventType(models.TextChoices):
     AI_FORENSIC_STARTED = 'AI_FORENSIC_STARTED', 'AI Forensic Analysis Started'
     AI_FORENSIC_COMPLETED = 'AI_FORENSIC_COMPLETED', 'AI Forensic Analysis Completed'
     AI_FORENSIC_FAILED = 'AI_FORENSIC_FAILED', 'AI Forensic Analysis Failed'
+    FACE_VERIFICATION_STARTED = 'FACE_VERIFICATION_STARTED', 'Face Verification Started'
+    FACE_VERIFICATION_COMPLETED = 'FACE_VERIFICATION_COMPLETED', 'Face Verification Completed'
+    FACE_VERIFICATION_FAILED = 'FACE_VERIFICATION_FAILED', 'Face Verification Failed'
+    FACE_VERIFICATION_REVIEWED = 'FACE_VERIFICATION_REVIEWED', 'Face Verification Reviewed'
 
 
 class AuditLog(models.Model):

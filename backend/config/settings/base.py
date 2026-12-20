@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     'apps.ocr',
     'apps.validation',
     'apps.forensics',
+    'apps.face_verification',
     'apps.analytics',
 ]
 
@@ -137,6 +138,11 @@ FORENSICS_EXIFTOOL_CMD = os.getenv('FORENSICS_EXIFTOOL_CMD', shutil.which('exift
 # Independent AI forensic engine settings (delegates to repo-root ai/ directory)
 AI_DEFAULT_MODEL = os.getenv('VERISHIELD_AI_DEFAULT_MODEL', 'trufor')
 AI_DEVICE = os.getenv('VERISHIELD_AI_DEVICE', 'auto')
+
+# Phase 5 biometric face verification privacy & retention settings
+MAX_SELFIE_UPLOAD_SIZE = int(os.getenv('MAX_SELFIE_UPLOAD_SIZE', str(5 * 1024 * 1024)))
+FACE_STORE_SELFIE_ARTIFACTS = os.getenv('FACE_STORE_SELFIE_ARTIFACTS', 'true').lower() == 'true'
+FACE_SELFIE_RETENTION_HOURS = int(os.getenv('FACE_SELFIE_RETENTION_HOURS', '24'))
 
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
