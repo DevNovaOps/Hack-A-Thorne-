@@ -328,3 +328,170 @@ class Phase4ForensicsTests(APITestCase):
 
         self.assertEqual(clean_fp, 0, f'Expected 0 false positives on clean synthetic JPEGs, got {clean_fp}/5')
         self.assertEqual(tampered_tp, 3, f'Expected 3/3 true positives on spliced synthetic JPEGs, got {tampered_tp}/3')
+
+    def _build_multipage_pdf(self, pages_spec: list[dict]) -> bytes:
+        doc = pymupdf.open()
+        for spec in pages_spec:
+            page = doc.new_page(width=spec['width'], height=spec['height'])
+            page.insert_text((45, 70), spec.get('text', 'VERISHIELD MULTIPAGE PDF'), fontsize=16)
+            if spec.get('draw_red_stamp'):
+                cx, cy = spec['width'] * 0.72, spec['height'] * 0.55
+                page.draw_oval(
+                    pymupdf.Rect(cx - 55, cy - 55, cx + 55, cy + 55),
+                    color=(0.85, 0.12, 0.12),
+                    width=5,
+                )
+                page.insert_text((cx - 34, cy + 5), 'STAMP', fontsize=14, color=(0.85, 0.12, 0.12))
+            if spec.get('draw_signature_line'):
+                y0 = spec['height'] * 0.72
+                page.draw_line((60, y0), (240, y0 - 6), color=(0.08, 0.15, 0.75), width=3)
+                page.draw_line((90, y0 + 18), (275, y0 - 14), color=(0.08, 0.15, 0.75), width=3)
+        raw = doc.tobytes()
+        doc.close()
+        return raw
+
+    def test_single_and_multipage_pdf_original_rendering_and_strict_page_sync(self):
+        # 1-page PDF metadata & PNG rendering
+        one_page_pdf = self._build_multipage_pdf([{'width': 595, 'height': 842, 'text': 'SINGLE PAGE PORTRAIT'}])
+        single_id = self._upload_doc('single.pdf', one_page_pdf, 'application/pdf', DocumentType.OTHER)
+        single_meta = self.client.get(f'/api/documents/{single_id}/pages/')
+        self.assertEqual(single_meta.status_code, status.HTTP_200_OK, single_meta.data)
+        self.assertEqual(single_meta.data['data']['page_count'], 1)
+        self.assertEqual(single_meta.data['data']['pages'][0]['orientation'], 'portrait')
+        single_png = self.client.get(f'/api/documents/{single_id}/pages/1/')
+        self.assertEqual(single_png.status_code, status.HTTP_200_OK)
+        self.assertEqual(single_png['Content-Type'], 'image/png')
+        self.assertEqual(single_png['X-Page-Number'], '1')
+        self.assertEqual(single_png['X-Page-Count'], '1')
+        self.assertEqual(single_png['X-Content-Type-Options'], 'nosniff')
+        self.assertIn('no-store', single_png['Cache-Control'])
+
+        # 3-page PDF with mixed dimensions + portrait & landscape pages
+        multi_pdf = self._build_multipage_pdf(
+            [
+                {'width': 595, 'height': 842, 'text': 'PAGE 1 PORTRAIT CLEAN'},
+                {'width': 842, 'height': 595, 'text': 'PAGE 2 LANDSCAPE STAMP', 'draw_red_stamp': True},
+                {'width': 480, 'height': 640, 'text': 'PAGE 3 SMALL PORTRAIT', 'draw_signature_line': True},
+            ]
+        )
+        multi_id = self._upload_doc('multipage_mixed.pdf', multi_pdf, 'application/pdf', DocumentType.OTHER)
+        doc_obj = Document.objects.get(pk=multi_id)
+        with private_document_storage.open_file(doc_obj.file_path) as fh:
+            orig_sha = hashlib.sha256(fh.read()).hexdigest()
+
+        # Verify page metadata reflects exact mixed orientations
+        meta_res = self.client.get(f'/api/documents/{multi_id}/pages/')
+        self.assertEqual(meta_res.status_code, status.HTTP_200_OK)
+        self.assertEqual(meta_res.data['data']['page_count'], 3)
+        orientations = [p['orientation'] for p in meta_res.data['data']['pages']]
+        self.assertEqual(orientations, ['portrait', 'landscape', 'portrait'])
+
+        # Render each page and verify distinct pixel dimensions match portrait/landscape
+        p1_png = self.client.get(f'/api/documents/{multi_id}/pages/1/')
+        p2_png = self.client.get(f'/api/documents/{multi_id}/pages/2/')
+        self.assertEqual(p1_png.status_code, status.HTTP_200_OK)
+        self.assertEqual(p2_png.status_code, status.HTTP_200_OK)
+        with Image.open(io.BytesIO(p1_png.content)) as im1, Image.open(io.BytesIO(p2_png.content)) as im2:
+            w1, h1 = im1.size
+            w2, h2 = im2.size
+        self.assertGreater(h1, w1)
+        self.assertGreater(w2, h2)
+
+        # Out-of-range page rejected honestly
+        self.assertEqual(self.client.get(f'/api/documents/{multi_id}/pages/99/').status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(self.client.get(f'/api/documents/{multi_id}/pages/0/').status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(
+            self.client.post(f'/api/forensics/documents/{multi_id}/analyze/', {'page': 99}, format='json').status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertEqual(
+            self.client.get(f'/api/forensics/documents/{multi_id}/results/?page=99').status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        # Analyze ONLY page 1 -> page 2 query MUST return analysis: None (never page 1's overlay!)
+        an1 = self.client.post(f'/api/forensics/documents/{multi_id}/analyze/', {'page': 1}, format='json')
+        self.assertEqual(an1.status_code, status.HTTP_201_CREATED, an1.data)
+        an1_id = an1.data['data']['analysis']['id']
+        self.assertEqual(an1.data['data']['analyzed_page'], 1)
+        self.assertEqual(an1.data['data']['page_count'], 3)
+
+        # Verify ELA is NOT_APPLICABLE for PDF
+        p1_findings = {f['detection_type']: f for f in an1.data['data']['findings']}
+        self.assertEqual(p1_findings[ForensicDetectionType.ELA]['status'], ForensicFindingStatus.NOT_APPLICABLE)
+        # Verify Image Integrity distinguishes PDF rendered page & page number
+        p1_integrity_out = p1_findings[ForensicDetectionType.IMAGE_INTEGRITY]['algorithm_output']
+        self.assertEqual(p1_integrity_out['source_type'], 'pdf_rendered_page')
+        self.assertEqual(p1_integrity_out['page_num'], 1)
+
+        # Strict isolation check before analyzing page 2
+        res_p2_empty = self.client.get(f'/api/forensics/documents/{multi_id}/results/?page=2')
+        self.assertEqual(res_p2_empty.status_code, status.HTTP_200_OK)
+        self.assertIsNone(res_p2_empty.data['data']['analysis'])
+        self.assertEqual(res_p2_empty.data['data']['findings'], [])
+        self.assertEqual(res_p2_empty.data['data']['analyzed_pages'], [1])
+        self.assertEqual(res_p2_empty.data['data']['requested_page'], 2)
+
+        # Now analyze page 2 (landscape + red circular stamp)
+        an2 = self.client.post(f'/api/forensics/documents/{multi_id}/analyze/', {'page': 2}, format='json')
+        self.assertEqual(an2.status_code, status.HTTP_201_CREATED, an2.data)
+        an2_id = an2.data['data']['analysis']['id']
+        self.assertNotEqual(an1_id, an2_id)
+        p2_findings = {f['detection_type']: f for f in an2.data['data']['findings']}
+        self.assertEqual(p2_findings[ForensicDetectionType.IMAGE_INTEGRITY]['algorithm_output']['page_num'], 2)
+        self.assertEqual(p2_findings[ForensicDetectionType.IMAGE_INTEGRITY]['algorithm_output']['source_type'], 'pdf_rendered_page')
+        self.assertEqual(p2_findings[ForensicDetectionType.STAMP_SIGNATURE]['status'], ForensicFindingStatus.NEEDS_REVIEW)
+
+        # Verify pixel-exact coordinate alignment between original page 2 PNG and page 2 forensic overlay PNG
+        ev_p2 = self.client.get(f'/api/forensics/analyses/{an2_id}/evidence/stamp_overlay/')
+        self.assertEqual(ev_p2.status_code, status.HTTP_200_OK)
+        overlay_bytes = b''.join(ev_p2.streaming_content)
+        for closer in list(getattr(ev_p2, '_resource_closers', [])):
+            closer()
+        with Image.open(io.BytesIO(overlay_bytes)) as ov_im:
+            self.assertEqual(ov_im.size, (w2, h2), 'Original PDF page and forensic overlay dimensions must match exactly')
+
+        # Strict page lookup returns the exact matching analysis for page 1 vs page 2 vs unanalyzed page 3
+        res_p1 = self.client.get(f'/api/forensics/documents/{multi_id}/results/?page=1')
+        res_p2 = self.client.get(f'/api/forensics/documents/{multi_id}/results/?page=2')
+        res_p3 = self.client.get(f'/api/forensics/documents/{multi_id}/results/?page=3')
+        self.assertEqual(res_p1.data['data']['analysis']['id'], an1_id)
+        self.assertEqual(res_p2.data['data']['analysis']['id'], an2_id)
+        self.assertIsNone(res_p3.data['data']['analysis'])
+        self.assertEqual(res_p2.data['data']['analyzed_pages'], [1, 2])
+
+        # Original PDF bytes MUST remain bit-for-bit identical
+        with private_document_storage.open_file(doc_obj.file_path) as fh:
+            after_sha = hashlib.sha256(fh.read()).hexdigest()
+        self.assertEqual(orig_sha, after_sha)
+
+        # Auth & ownership checks on /pages/ and /pages/{n}/
+        self.client.force_authenticate(user=self.user_b)
+        self.assertEqual(self.client.get(f'/api/documents/{multi_id}/pages/').status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.client.get(f'/api/documents/{multi_id}/pages/1/').status_code, status.HTTP_403_FORBIDDEN)
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.get(f'/api/documents/{multi_id}/pages/').status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertEqual(self.client.get(f'/api/documents/{multi_id}/pages/1/').status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_stamp_analysis_region_classification_heuristics(self):
+        # Circular red seal -> stamp_candidate
+        seal_img = np.full((600, 900, 3), 245, dtype=np.uint8)
+        cv2.circle(seal_img, (450, 300), 85, (30, 30, 210), 8)
+        cv2.putText(seal_img, 'OK', (420, 310), cv2.FONT_HERSHEY_SIMPLEX, 1.2, (30, 30, 210), 3)
+        seal_out = analyze_stamps_and_signatures(seal_img, None, 'unit-cls-seal')
+        self.assertEqual(seal_out['findings'][0]['status'], ForensicFindingStatus.NEEDS_REVIEW)
+        seal_candidates = seal_out['findings'][0]['algorithm_output']['regions']
+        self.assertTrue(any(c['region_classification'] == 'stamp_candidate' for c in seal_candidates))
+        self.assertTrue(all('circularity' in c for c in seal_candidates))
+
+        # Wide thin blue handwritten-like stroke (aspect ~2.45, low ink density) -> handwritten_ink_or_signature
+        sig_img = np.full((600, 900, 3), 245, dtype=np.uint8)
+        pts = np.array([[220, 360], [275, 225], [335, 360], [395, 235], [465, 355], [535, 240], [575, 350]], dtype=np.int32)
+        cv2.polylines(sig_img, [pts], isClosed=False, color=(200, 45, 25), thickness=6)
+        sig_out = analyze_stamps_and_signatures(sig_img, None, 'unit-cls-sig')
+        self.assertEqual(sig_out['findings'][0]['status'], ForensicFindingStatus.NEEDS_REVIEW)
+        sig_candidates = sig_out['findings'][0]['algorithm_output']['regions']
+        self.assertTrue(
+            any(c['region_classification'] in {'handwritten_ink_or_signature', 'other_colored_region'} for c in sig_candidates)
+        )
+        self.assertFalse(sig_out['findings'][0]['algorithm_output']['official_verification'])
