@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 18" width="1200" height="18" role="img" aria-label="VeriShield AI neon divider">
+  <defs>
+    <linearGradient id="baseGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#060B16" stop-opacity="0"/>
+      <stop offset="18%" stop-color="#00D9FF" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#A855F7" stop-opacity="0.75"/>
+      <stop offset="82%" stop-color="#F97316" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#060B16" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="pulseGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#00D9FF" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#00D9FF" stop-opacity="1"/>
+      <stop offset="55%" stop-color="#A855F7" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#F97316" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="glow" x="-20%" y="-200%" width="140%" height="500%">
+      <feGaussianBlur stdDeviation="2.5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect x="0" y="8" width="1200" height="2" rx="1" fill="url(#baseGrad)"/>
+  <rect x="-260" y="7" width="260" height="4" rx="2" fill="url(#pulseGrad)" filter="url(#glow)">
+    <animate attributeName="x" from="-260" to="1200" dur="3.6s" repeatCount="indefinite"/>
+  </rect>
+  <polygon points="600,2 606,9 600,16 594,9" fill="#00D9FF" filter="url(#glow)">
+    <animate attributeName="opacity" values="0.45;1;0.45" dur="2.2s" repeatCount="indefinite"/>
+  </polygon>
+</svg>
