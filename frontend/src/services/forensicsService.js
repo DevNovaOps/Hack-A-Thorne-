@@ -18,3 +18,31 @@ export async function fetchForensicEvidenceBlobUrl(analysisId, evidenceKey) {
   );
   return URL.createObjectURL(blob);
 }
+
+export async function runAIForensicAnalysis(documentId, { page = 1, model = 'trufor' } = {}) {
+  const res = await api.post(
+    `/forensics/documents/${encodeURIComponent(documentId)}/ai-analyze/`,
+    { page, model },
+    { timeout: 180000 }
+  );
+  return res?.data || res;
+}
+
+export async function fetchDocumentAIForensicResults(documentId, { page, model } = {}) {
+  const params = {};
+  if (page) params.page = page;
+  if (model) params.model = model;
+  const res = await api.get(
+    `/forensics/documents/${encodeURIComponent(documentId)}/ai-results/`,
+    { params }
+  );
+  return res?.data || res;
+}
+
+export async function fetchAIEvidenceBlobUrl(analysisId, kind = 'localization') {
+  const blob = await api.get(
+    `/forensics/ai-analyses/${encodeURIComponent(analysisId)}/evidence/`,
+    { params: { kind }, responseType: 'blob' }
+  );
+  return URL.createObjectURL(blob);
+}

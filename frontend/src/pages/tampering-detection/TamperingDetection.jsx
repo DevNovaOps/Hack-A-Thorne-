@@ -28,6 +28,7 @@ import LoadingAnimation from '../../common/components/LoadingAnimation/LoadingAn
 import { useScreening } from '../../hooks/useScreening';
 import { fetchDocumentPageBlobUrl, fetchDocumentPagesMeta } from '../../services/documentService';
 import { fetchForensicEvidenceBlobUrl } from '../../services/forensicsService';
+import AIForensicPanel from './AIForensicPanel';
 import { downloadJson, triggerPrintPdf } from '../../common/scripts/common';
 import './TamperingDetection.css';
 
@@ -950,6 +951,15 @@ export default function TamperingDetection() {
           </div>
         </>
       )}
+
+      <AIForensicPanel
+        documentId={documentId}
+        currentPage={currentPage}
+        effectivePageCount={effectivePageCount}
+        isPdf={isPdf}
+        activeOrigUrl={activeOrigUrl}
+        onSelectPage={goToPage}
+      />
 
       <Modal
         isOpen={Boolean(selectedFinding)}
