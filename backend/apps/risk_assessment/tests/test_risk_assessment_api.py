@@ -213,9 +213,53 @@ class RiskAssessmentAPITests(APITestCase):
         self.assertEqual(a['assessment_status'], AssessmentStatus.COMPLETE)
         self.assertIn(a['risk_classification'], (RiskClassification.HIGH, RiskClassification.CRITICAL))
         self.assertGreaterEqual(a['risk_index'], 55.0)
-        self.assertEqual(a['recommendation'], 'ESCALATE FOR SECONDARY INSPECTION')
+        self.assertEqual(a['recommendation'], 'SECONDARY INSPECTION REQUIRED')
         # Missing metadata MUST NOT add a positive risk finding
         self.assertFalse(any('Missing metadata' in f['title'] for f in a['findings']))
+
+    def test_low_numerical_risk_with_uncalibrated_trufor_triggers_forensic_review_required(self):
+        self._add_ocr()
+        self._add_validation([
+            ('REQ_FIELDS_CHECK', 'Mandatory', ValidationStatus.PASS, ValidationSeverity.LOW, 'All ok'),
+        ])
+        # Uncalibrated TruFor POTENTIAL_ANOMALY with clean traditional forensics
+        self._add_forensics(phys_damage=False, ai_assessment=AIForensicAssessment.POTENTIAL_ANOMALY)
+        self._add_face(sim=0.91, calibrated=True, liveness=LivenessStatus.LIVE_EVIDENCE, capture='camera')
+
+        res = self.client.post(f'/api/risk-assessment/screenings/{self.screening.id}/calculate/')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        a = res.data['data']['assessment']
+        # Raw weighted: 24 * 0.35 = 8.4/100 (LOW numerical category)
+        self.assertEqual(a['risk_classification'], RiskClassification.LOW)
+        self.assertLess(a['risk_index'], 20.0)
+        # MUST NOT inflate uncalibrated TruFor alone to HIGH severity
+        ai_findings = [f for f in a['findings'] if f['source_module'] == 'FORENSICS']
+        self.assertEqual(len(ai_findings), 1)
+        self.assertEqual(ai_findings[0]['severity'], 'MEDIUM')
+        self.assertFalse(ai_findings[0]['metadata']['calibrated'])
+        # Recommendation MUST decouple from LOW numerical risk and trigger mandatory forensic review!
+        self.assertEqual(a['recommendation'], 'FORENSIC REVIEW REQUIRED')
+        self.assertTrue(len(a['evidence_summary']['recommendation_triggers']) >= 1)
+
+    def test_biometric_check_level_coverage_below_100_for_static_liveness(self):
+        self._add_ocr()
+        self._add_validation([('REQ_FIELDS_CHECK', 'Mandatory', ValidationStatus.PASS, ValidationSeverity.LOW, 'Ok')])
+        self._add_forensics(ai_assessment=AIForensicAssessment.NO_ANOMALY_DETECTED)
+        self._add_face(sim=0.9318, calibrated=True, liveness=LivenessStatus.LIVENESS_NOT_VERIFIED, capture='upload')
+
+        res = self.client.post(f'/api/risk-assessment/screenings/{self.screening.id}/calculate/')
+        a = res.data['data']['assessment']
+        # Biometrics 20% * 0.70 = 14%; total coverage = 25 + 20 + 35 + 14 = 94.0%
+        self.assertAlmostEqual(a['evidence_coverage'], 94.0, places=2)
+        self.assertEqual(a['evidence_summary']['coverage_numerator'], 0.94)
+        self.assertEqual(a['evidence_summary']['coverage_denominator'], 1.0)
+        self.assertTrue(len(a['evidence_summary']['coverage_why_partial']) >= 1)
+        bmap = {c['component']: c for c in a['component_breakdown']}
+        checks = bmap['BIOMETRICS']['check_breakdown']
+        self.assertEqual(len(checks), 6)
+        cmap = {ch['check']: ch['status'] for ch in checks}
+        self.assertEqual(cmap['liveness_verification'], 'NOT_VERIFIED')
+        self.assertEqual(cmap['similarity_comparison'], 'COMPLETED')
 
     def test_physical_damage_and_static_liveness_and_uncalibrated_bio_do_not_penalize_as_fraud(self):
         self._add_ocr()
