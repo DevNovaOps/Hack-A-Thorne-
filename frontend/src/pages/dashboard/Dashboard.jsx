@@ -27,6 +27,7 @@ import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import SearchBar from '../../common/components/SearchBar/SearchBar';
 import DataTable from '../../common/components/DataTable/DataTable';
 import Button from '../../common/components/Button/Button';
+import PrivatePersonPhoto from '../../common/components/PrivatePersonPhoto/PrivatePersonPhoto';
 import { useScreening } from '../../hooks/useScreening';
 import { fetchDashboardOverview } from '../../services/analyticsService';
 import { DASHBOARD_RANGE_OPTIONS } from './Dashboard.js';
@@ -103,13 +104,27 @@ export default function Dashboard() {
         </Link>
       ),
     },
-    { key: 'subjectName', label: 'Document / Subject' },
+    {
+      key: 'subjectName',
+      label: 'Person / Document',
+      render: (row) => (
+        <div className="vs-hist-person" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <PrivatePersonPhoto photoUrl={row.photoUrl} source={row.photoSource} alt={row.subjectName} size={30} />
+          <span>{row.subjectName}</span>
+        </div>
+      ),
+    },
     { key: 'documentType', label: 'Document Type' },
     { key: 'screenedAt', label: 'Created At' },
     {
       key: 'riskLevel',
       label: 'Risk Signal',
-      render: (row) => <RiskBadge level={row.riskLevel} />,
+      render: (row) => (
+        <RiskBadge
+          level={row.riskLevel}
+          label={row.isStaleRisk ? `${row.riskLevel} (Stale)` : row.riskLevel}
+        />
+      ),
     },
     {
       key: 'status',

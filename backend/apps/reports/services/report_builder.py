@@ -31,6 +31,7 @@ from apps.risk_assessment.models import RiskAssessment
 from apps.risk_assessment.services.configuration import RISK_DISCLAIMER, SCORING_VERSION, WEIGHTING_LIMITATION
 from apps.screenings.models import Screening
 from apps.validation.models import DocumentValidationResult, ValidationStatus
+from apps.watchlist.models import WatchlistMatch
 
 from .masking import mask_identifier, safe_filename_token, sanitize_ocr_field_value
 
@@ -681,7 +682,23 @@ def build_screening_report(
             'expiry_date': expiry_date or 'Not detected',
             'classification_status': ocr_result.classification_status if ocr_result else 'NOT_STARTED',
             'ocr_status': ocr_status,
+            'photo_url': f'/api/screenings/{screening.id}/photo/' if (face_ver is not None and bool(face_ver.selfie_storage_path)) else None,
+            'photo_source': 'SELFIE' if (face_ver is not None and bool(face_ver.selfie_storage_path)) else 'NONE',
         },
+        'watchlist_matches': [
+            {
+                'id': str(m.id),
+                'watchlist_id': m.watchlist_entry.watchlist_id,
+                'subject_name': m.watchlist_entry.subject_name,
+                'document_number_masked': m.watchlist_entry.document_number_masked,
+                'severity': m.watchlist_entry.severity,
+                'match_type': m.match_type,
+                'similarity_score': float(m.similarity_score),
+                'review_status': m.review_status,
+                'explanation': m.explanation,
+            }
+            for m in WatchlistMatch.objects.filter(screening=screening).select_related('watchlist_entry')
+        ],
         'pipeline': pipeline,
         'ocr': ocr_section,
         'validation': val_summary,

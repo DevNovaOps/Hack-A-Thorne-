@@ -9,7 +9,13 @@ Strictly separates FOUR independent results so one status never overwrites anoth
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from typing import Any
+
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 from ai.face_verification.configuration import FaceEngineConfig
 from ai.face_verification.quality import resolve_quality_tier

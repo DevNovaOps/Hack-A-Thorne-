@@ -1,0 +1,25 @@
+.vs-person-photo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(15, 23, 42, 0.85);
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.vs-person-photo.is-circle {
+  border-radius: 999px;
+}
+
+.vs-person-photo.is-square {
+  border-radius: 10px;
+}
+
+.vs-person-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
