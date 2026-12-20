@@ -23,6 +23,10 @@ class TestLiveness(unittest.TestCase):
         img = np.full((240, 240, 3), 180, dtype=np.uint8)
         out = assessor.assess(img, {'bbox': [40, 40, 180, 180]}, capture_source='upload')
         self.assertEqual(out['status'], 'LIVENESS_NOT_VERIFIED')
+        self.assertEqual(
+            out['explanation'],
+            'Liveness not verified — a static image cannot establish physical presence.',
+        )
         self.assertTrue(out['advisory_only'])
         self.assertFalse(out['validated_liveness'])
         self.assertIsNone(out['scores'])

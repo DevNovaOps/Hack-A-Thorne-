@@ -28,6 +28,17 @@ def cosine_similarity(emb_a: np.ndarray, emb_b: np.ndarray) -> float:
     return float(np.clip(sim, -1.0, 1.0))
 
 
+def interpret_raw_similarity(raw_cosine: float, cfg: FaceEngineConfig | None = None) -> str:
+    """Return an experimental, non-probabilistic label for a raw cosine similarity score."""
+    config = cfg or FaceEngineConfig()
+    sim = float(raw_cosine)
+    if sim >= config.cosine_match_threshold:
+        return 'HIGH RAW SIMILARITY (EXPERIMENTAL)'
+    if sim <= config.cosine_no_match_threshold:
+        return 'LOW RAW SIMILARITY (EXPERIMENTAL)'
+    return 'BORDERLINE RAW SIMILARITY (EXPERIMENTAL)'
+
+
 def evaluate_similarity_outcome(
     raw_cosine: float,
     *,
@@ -41,11 +52,18 @@ def evaluate_similarity_outcome(
 
     doc_usable = bool(doc_quality.get('usable', False))
     selfie_usable = bool(selfie_quality.get('usable', False))
+    disclaimer = (
+        'Cosine similarity is an uncalibrated embedding distance metric in [-1, 1], '
+        'NOT a percentage probability of identity.'
+    )
 
     if not doc_usable or not selfie_usable:
         return {
             'similarity_metric': 'cosine',
             'similarity_score': sim,
+            'similarity_interpretation': 'INSUFFICIENT IMAGE QUALITY',
+            'presentation_status': 'INSUFFICIENT EVIDENCE',
+            'calibration_status': 'CALIBRATED' if config.threshold_calibrated else 'UNCALIBRATED',
             'threshold_version': config.threshold_version,
             'threshold_calibrated': config.threshold_calibrated,
             'match_threshold': config.cosine_match_threshold,
@@ -55,24 +73,41 @@ def evaluate_similarity_outcome(
             'outcome': 'INCONCLUSIVE',
             'manual_review_required': True,
             'explanation': (
-                'Image quality degradation detected on document portrait and/or selfie; '
-                'similarity cannot be relied upon to declare a match or identity mismatch.'
+                'Image quality degradation detected on document portrait and/or selfie. '
+                'Available evidence is insufficient to establish identity or confirm a mismatch.'
             ),
-            'probability_disclaimer': (
-                'Cosine similarity is an uncalibrated embedding distance metric in [-1, 1], '
-                'NOT a percentage probability of identity.'
-            ),
+            'probability_disclaimer': disclaimer,
         }
 
     if not config.threshold_calibrated:
-        band = (
-            'above experimental match reference'
-            if sim >= config.cosine_match_threshold
-            else ('below experimental non-match reference' if sim <= config.cosine_no_match_threshold else 'in borderline zone')
-        )
+        interpretation = interpret_raw_similarity(sim, config)
+        if sim >= config.cosine_match_threshold:
+            explanation = (
+                'A high facial embedding similarity was observed between the document portrait and '
+                'submitted selfie. However, the matching threshold has not been calibrated using an '
+                'authorized identity-verification dataset. This result cannot independently establish '
+                'identity. Manual officer verification is required.'
+            )
+        elif sim <= config.cosine_no_match_threshold:
+            explanation = (
+                'A low facial embedding similarity was observed between the document portrait and '
+                'submitted selfie. However, the matching threshold has not been calibrated using an '
+                'authorized identity-verification dataset. This result cannot independently establish '
+                'identity or confirm a mismatch. Manual officer verification is required.'
+            )
+        else:
+            explanation = (
+                'A borderline facial embedding similarity was observed between the document portrait '
+                'and submitted selfie. However, the matching threshold has not been calibrated using '
+                'an authorized identity-verification dataset. This result cannot independently '
+                'establish identity. Manual officer verification is required.'
+            )
         return {
             'similarity_metric': 'cosine',
             'similarity_score': sim,
+            'similarity_interpretation': interpretation,
+            'presentation_status': 'REVIEW REQUIRED',
+            'calibration_status': 'UNCALIBRATED',
             'threshold_version': config.threshold_version,
             'threshold_calibrated': False,
             'match_threshold': config.cosine_match_threshold,
@@ -81,36 +116,46 @@ def evaluate_similarity_outcome(
             'model_version': SFACE_MODEL_VERSION,
             'outcome': 'INCONCLUSIVE',
             'manual_review_required': True,
-            'explanation': (
-                f'Raw cosine similarity is {sim:.4f} ({band}). Because thresholds have not yet been calibrated '
-                'on an authorized ID-document-to-selfie evaluation dataset, this model is experimental and '
-                'returns INCONCLUSIVE for officer review.'
-            ),
-            'probability_disclaimer': (
-                'Cosine similarity is an uncalibrated embedding distance metric in [-1, 1], '
-                'NOT a percentage probability of identity.'
-            ),
+            'explanation': explanation,
+            'probability_disclaimer': disclaimer,
         }
 
     if sim >= config.cosine_match_threshold:
         outcome = 'MATCH'
+        presentation_status = 'MATCH THRESHOLD CALIBRATED'
+        interpretation = 'ABOVE CALIBRATED MATCH THRESHOLD'
         manual = False
-        explanation = f'Cosine similarity {sim:.4f} meets configured match threshold ({config.cosine_match_threshold:.2f}).'
+        explanation = (
+            f'Cosine similarity {sim:.4f} meets the calibrated match threshold '
+            f'({config.cosine_match_threshold:.2f}). Final acceptance remains subject to liveness '
+            'and document checks.'
+        )
     elif sim <= config.cosine_no_match_threshold:
         outcome = 'NO_MATCH'
-        manual = True
-        explanation = f'Cosine similarity {sim:.4f} is below configured non-match threshold ({config.cosine_no_match_threshold:.2f}).'
-    else:
-        outcome = 'INCONCLUSIVE'
+        presentation_status = 'NO MATCH THRESHOLD CALIBRATED'
+        interpretation = 'BELOW CALIBRATED NON-MATCH THRESHOLD'
         manual = True
         explanation = (
-            f'Cosine similarity {sim:.4f} falls in the uncertain band '
-            f'({config.cosine_no_match_threshold:.2f}–{config.cosine_match_threshold:.2f}); manual review required.'
+            f'Cosine similarity {sim:.4f} falls below the calibrated non-match threshold '
+            f'({config.cosine_no_match_threshold:.2f}). Manual officer review is required.'
+        )
+    else:
+        outcome = 'INCONCLUSIVE'
+        presentation_status = 'REVIEW REQUIRED'
+        interpretation = 'BORDERLINE (CALIBRATED UNCERTAIN BAND)'
+        manual = True
+        explanation = (
+            f'Cosine similarity {sim:.4f} falls in the calibrated uncertain band '
+            f'({config.cosine_no_match_threshold:.2f}–{config.cosine_match_threshold:.2f}). '
+            'Manual officer verification is required.'
         )
 
     return {
         'similarity_metric': 'cosine',
         'similarity_score': sim,
+        'similarity_interpretation': interpretation,
+        'presentation_status': presentation_status,
+        'calibration_status': 'CALIBRATED',
         'threshold_version': config.threshold_version,
         'threshold_calibrated': True,
         'match_threshold': config.cosine_match_threshold,
@@ -120,8 +165,5 @@ def evaluate_similarity_outcome(
         'outcome': outcome,
         'manual_review_required': manual,
         'explanation': explanation,
-        'probability_disclaimer': (
-            'Cosine similarity is an uncalibrated embedding distance metric in [-1, 1], '
-            'NOT a percentage probability of identity.'
-        ),
+        'probability_disclaimer': disclaimer,
     }

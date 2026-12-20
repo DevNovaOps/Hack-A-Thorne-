@@ -138,22 +138,40 @@ class FaceVerificationPipeline:
         doc_face_local = doc_faces[0] if doc_faces else None
         selfie_face = selfie_faces[0] if selfie_faces else None
 
-        # Stage 4: Quality checks
+        # Stage 4: Quality checks (independent per source)
         doc_quality = assess_face_quality(doc_search_bgr, doc_face_local, cfg=self.cfg)
         selfie_quality = assess_face_quality(selfie_bgr, selfie_face, cfg=self.cfg)
+        doc_q_stage = (
+            'NO_FACE_DETECTED'
+            if doc_face_local is None
+            else ('COMPLETED' if doc_quality.get('usable') else 'INSUFFICIENT_EVIDENCE')
+        )
+        selfie_q_stage = (
+            'NO_FACE_DETECTED'
+            if selfie_face is None
+            else ('COMPLETED' if selfie_quality.get('usable') else 'INSUFFICIENT_EVIDENCE')
+        )
         stages.append({
-            'stage': 'image_quality_assessment',
-            'status': 'COMPLETED',
-            'document_status': doc_quality['overall_status'],
-            'selfie_status': selfie_quality['overall_status'],
+            'stage': 'document_image_quality_assessment',
+            'status': doc_q_stage,
+            'quality_status': doc_quality.get('overall_status', 'UNKNOWN'),
+        })
+        stages.append({
+            'stage': 'selfie_image_quality_assessment',
+            'status': selfie_q_stage,
+            'quality_status': selfie_quality.get('overall_status', 'UNKNOWN'),
         })
 
         # Stage 5: Liveness / Presentation-Attack Assessment (independent of similarity!)
         liveness_result = self.liveness.assess(selfie_bgr, selfie_face, capture_source=capture_source)
-        stages.append({'stage': 'liveness_assessment', 'status': liveness_result['status']})
 
-        # Missing face -> honest INCONCLUSIVE/PROCESSING_FAILED without fake scores
+        # Missing face -> honest INCONCLUSIVE without fake scores or falsely completed downstream stages
         if doc_face_local is None or selfie_face is None:
+            stages.append({'stage': 'face_alignment', 'status': 'SKIPPED'})
+            stages.append({'stage': 'embedding_generation', 'status': 'SKIPPED'})
+            stages.append({'stage': 'similarity_analysis', 'status': 'INSUFFICIENT_EVIDENCE'})
+            stages.append({'stage': 'liveness_assessment', 'status': liveness_result['status']})
+            stages.append({'stage': 'officer_review', 'status': 'PENDING'})
             elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
             missing = []
             if doc_face_local is None:
@@ -162,6 +180,9 @@ class FaceVerificationPipeline:
                 missing.append('selfie')
             return {
                 'verification_status': 'INCONCLUSIVE',
+                'presentation_status': 'INSUFFICIENT EVIDENCE',
+                'similarity_interpretation': 'NOT AVAILABLE',
+                'calibration_status': 'CALIBRATED' if self.cfg.threshold_calibrated else 'UNCALIBRATED',
                 'model_name': self.embedder.metadata()['name'],
                 'model_version': self.embedder.metadata()['version'],
                 'detector_model': self.detector.metadata()['name'],
@@ -188,7 +209,8 @@ class FaceVerificationPipeline:
         # Stage 6: Alignment + in-memory 128-D deep embeddings (discarded immediately on return!)
         _, doc_emb = self.embedder.extract_embedding(doc_search_bgr, doc_face_local)
         _, selfie_emb = self.embedder.extract_embedding(selfie_bgr, selfie_face)
-        stages.append({'stage': 'alignment_and_embedding', 'status': 'COMPLETED', 'embedding_dim': int(doc_emb.size)})
+        stages.append({'stage': 'face_alignment', 'status': 'COMPLETED'})
+        stages.append({'stage': 'embedding_generation', 'status': 'COMPLETED', 'embedding_dim': int(doc_emb.size)})
 
         # Stage 7: Cosine similarity comparison
         raw_sim = cosine_similarity(doc_emb, selfie_emb)
@@ -200,23 +222,34 @@ class FaceVerificationPipeline:
             selfie_quality=selfie_quality,
             cfg=self.cfg,
         )
-        stages.append({'stage': 'similarity_comparison', 'status': sim_eval['outcome']})
+        stages.append({
+            'stage': 'similarity_analysis',
+            'status': sim_eval['presentation_status'].replace(' ', '_'),
+        })
+        stages.append({'stage': 'liveness_assessment', 'status': liveness_result['status']})
+        stages.append({'stage': 'officer_review', 'status': 'PENDING'})
 
         # Final status integrates liveness honestly without hiding identity similarity outcome
         l_status = liveness_result['status']
         if l_status in {'PRINT_ATTACK_SUSPECTED', 'SCREEN_REPLAY_SUSPECTED', 'LIVENESS_REVIEW'}:
             final_status = 'LIVENESS_REVIEW'
+            presentation_status = 'REVIEW REQUIRED'
             manual_review = True
         elif l_status == 'LIVENESS_NOT_VERIFIED' and sim_eval['outcome'] == 'MATCH':
             final_status = 'LIVENESS_NOT_VERIFIED'
+            presentation_status = 'NOT VERIFIED'
             manual_review = True
         else:
             final_status = sim_eval['outcome']
+            presentation_status = sim_eval['presentation_status']
             manual_review = bool(sim_eval['manual_review_required']) or (l_status != 'LIVE_EVIDENCE')
 
         elapsed_ms = int(round((time.perf_counter() - t0) * 1000))
         return {
             'verification_status': final_status,
+            'presentation_status': presentation_status,
+            'similarity_interpretation': sim_eval['similarity_interpretation'],
+            'calibration_status': sim_eval['calibration_status'],
             'model_name': sim_eval['model_name'],
             'model_version': sim_eval['model_version'],
             'detector_model': self.detector.metadata()['name'],

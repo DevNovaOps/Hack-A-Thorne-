@@ -28,21 +28,51 @@ class TestFaceSimilarity(unittest.TestCase):
     def test_uncalibrated_threshold_returns_inconclusive(self):
         good_q = {'usable': True, 'overall_status': 'GOOD'}
         cfg = FaceEngineConfig(threshold_calibrated=False, cosine_match_threshold=0.40, cosine_no_match_threshold=0.25)
-        out = evaluate_similarity_outcome(0.88, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
-        self.assertEqual(out['outcome'], 'INCONCLUSIVE')
-        self.assertTrue(out['manual_review_required'])
-        self.assertIn('NOT a percentage probability', out['probability_disclaimer'])
+
+        high = evaluate_similarity_outcome(0.8842, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
+        self.assertEqual(high['outcome'], 'INCONCLUSIVE')
+        self.assertEqual(high['presentation_status'], 'REVIEW REQUIRED')
+        self.assertEqual(high['similarity_interpretation'], 'HIGH RAW SIMILARITY (EXPERIMENTAL)')
+        self.assertEqual(high['calibration_status'], 'UNCALIBRATED')
+        self.assertTrue(high['manual_review_required'])
+        self.assertIn('cannot independently establish identity', high['explanation'])
+        self.assertIn('NOT a percentage probability', high['probability_disclaimer'])
+        self.assertNotIn('88.42%', high['explanation'])
+
+        low = evaluate_similarity_outcome(0.12, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
+        self.assertEqual(low['outcome'], 'INCONCLUSIVE')
+        self.assertEqual(low['presentation_status'], 'REVIEW REQUIRED')
+        self.assertEqual(low['similarity_interpretation'], 'LOW RAW SIMILARITY (EXPERIMENTAL)')
+        self.assertEqual(low['calibration_status'], 'UNCALIBRATED')
+        self.assertTrue(low['manual_review_required'])
+
+        mid = evaluate_similarity_outcome(0.32, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
+        self.assertEqual(mid['outcome'], 'INCONCLUSIVE')
+        self.assertEqual(mid['presentation_status'], 'REVIEW REQUIRED')
+        self.assertEqual(mid['similarity_interpretation'], 'BORDERLINE RAW SIMILARITY (EXPERIMENTAL)')
 
     def test_calibrated_threshold_boundaries(self):
         good_q = {'usable': True, 'overall_status': 'GOOD'}
         bad_q = {'usable': False, 'overall_status': 'DEGRADED'}
         cfg = FaceEngineConfig(threshold_calibrated=True, cosine_match_threshold=0.40, cosine_no_match_threshold=0.25)
 
-        self.assertEqual(evaluate_similarity_outcome(0.40, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)['outcome'], 'MATCH')
-        self.assertEqual(evaluate_similarity_outcome(0.32, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)['outcome'], 'INCONCLUSIVE')
-        self.assertEqual(evaluate_similarity_outcome(0.25, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)['outcome'], 'NO_MATCH')
-        # Poor quality MUST yield INCONCLUSIVE instead of identity mismatch
-        self.assertEqual(evaluate_similarity_outcome(0.05, doc_quality=good_q, selfie_quality=bad_q, cfg=cfg)['outcome'], 'INCONCLUSIVE')
+        m = evaluate_similarity_outcome(0.40, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
+        self.assertEqual(m['outcome'], 'MATCH')
+        self.assertEqual(m['presentation_status'], 'MATCH THRESHOLD CALIBRATED')
+        self.assertEqual(m['calibration_status'], 'CALIBRATED')
+
+        mid = evaluate_similarity_outcome(0.32, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
+        self.assertEqual(mid['outcome'], 'INCONCLUSIVE')
+        self.assertEqual(mid['presentation_status'], 'REVIEW REQUIRED')
+
+        nm = evaluate_similarity_outcome(0.25, doc_quality=good_q, selfie_quality=good_q, cfg=cfg)
+        self.assertEqual(nm['outcome'], 'NO_MATCH')
+        self.assertEqual(nm['presentation_status'], 'NO MATCH THRESHOLD CALIBRATED')
+
+        # Poor quality MUST yield INSUFFICIENT EVIDENCE instead of identity mismatch
+        pq = evaluate_similarity_outcome(0.05, doc_quality=good_q, selfie_quality=bad_q, cfg=cfg)
+        self.assertEqual(pq['outcome'], 'INCONCLUSIVE')
+        self.assertEqual(pq['presentation_status'], 'INSUFFICIENT EVIDENCE')
 
 
 if __name__ == '__main__':

@@ -13,8 +13,9 @@ from apps.audit.services import record_audit_event
 from apps.screenings.models import Screening
 from common.responses import error_response, success_response
 
-from .models import FaceVerification, FaceVerificationStatus
+from .models import FaceVerification, FaceVerificationStatus, LivenessStatus
 from .permissions import IsOwner
+from .presentation import requires_override_reason
 from .serializers import FaceVerificationReviewSerializer, FaceVerificationSerializer
 from .services import (
     get_face_models_status,
@@ -92,9 +93,16 @@ class ScreeningFaceVerifyView(APIView):
         data = FaceVerificationSerializer(verification).data
 
         if verification.verification_status == FaceVerificationStatus.PROCESSING_FAILED:
+            err_lower = (verification.error_message or '').lower()
+            is_model_unavailable = (
+                verification.liveness_status == LivenessStatus.LIVENESS_UNAVAILABLE
+                or ('not found' in err_lower and 'model' in err_lower)
+                or 'sha-256 mismatch' in err_lower
+                or 'lacks cv2.' in err_lower
+            )
             code = (
                 status.HTTP_503_SERVICE_UNAVAILABLE
-                if 'not found' in (verification.error_message or '').lower() and 'model' in (verification.error_message or '').lower()
+                if is_model_unavailable
                 else status.HTTP_422_UNPROCESSABLE_ENTITY
             )
             return error_response(
@@ -176,9 +184,21 @@ class FaceVerificationReviewView(APIView):
         serializer = FaceVerificationReviewSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        decision = serializer.validated_data['decision']
+        notes = (serializer.validated_data.get('notes') or '').strip()
+        is_manual_override = requires_override_reason(verification)
+        if is_manual_override and decision in {'APPROVED', 'REJECTED'} and not notes:
+            return error_response(
+                message=(
+                    'A review reason is required when manually approving or rejecting an '
+                    'uncalibrated or inconclusive biometric result.'
+                ),
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
         # Officer review NEVER mutates original model output (verification_status, similarity_score, etc.)
-        verification.officer_review_decision = serializer.validated_data['decision']
-        verification.officer_review_notes = serializer.validated_data.get('notes', '')
+        verification.officer_review_decision = decision
+        verification.officer_review_notes = notes
         verification.reviewed_by = request.user
         verification.reviewed_at = timezone.now()
         verification.save(
@@ -200,6 +220,10 @@ class FaceVerificationReviewView(APIView):
             metadata={
                 'screening_id': str(verification.screening_id),
                 'decision': verification.officer_review_decision,
+                'manual_override': is_manual_override,
+                'original_verification_status': verification.verification_status,
+                'original_threshold_calibrated': verification.threshold_calibrated,
+                'notes_provided': bool(notes),
             },
         )
         return success_response(

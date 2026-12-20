@@ -118,8 +118,7 @@ class MiniFASNetLivenessAssessor:
                 'capture_source': src,
                 'scores': None,
                 'explanation': (
-                    'Static uploaded images cannot establish genuine liveness. '
-                    'Use live camera capture with explicit consent for passive anti-spoofing assessment.'
+                    'Liveness not verified — a static image cannot establish physical presence.'
                 ),
             }
 

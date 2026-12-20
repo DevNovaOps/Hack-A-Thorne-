@@ -3,6 +3,7 @@
 from rest_framework import serializers
 
 from .models import FaceVerification, OfficerReviewDecision
+from .presentation import build_presentation
 
 
 class FaceVerificationSerializer(serializers.ModelSerializer):
@@ -11,6 +12,14 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
     reviewed_by_id = serializers.SerializerMethodField()
     reviewed_by_name = serializers.SerializerMethodField()
     reviewed_by_email = serializers.SerializerMethodField()
+    assessment_status = serializers.SerializerMethodField()
+    assessment_explanation = serializers.SerializerMethodField()
+    similarity_interpretation = serializers.SerializerMethodField()
+    calibration_status = serializers.SerializerMethodField()
+    liveness_display_status = serializers.SerializerMethodField()
+    liveness_display_explanation = serializers.SerializerMethodField()
+    requires_override_reason = serializers.SerializerMethodField()
+    pipeline_stages = serializers.SerializerMethodField()
 
     class Meta:
         model = FaceVerification
@@ -24,25 +33,33 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
             'consent_given',
             'consent_timestamp',
             'verification_status',
+            'assessment_status',
+            'assessment_explanation',
             'model_name',
             'model_version',
             'detector_model',
             'similarity_metric',
             'similarity_score',
+            'similarity_interpretation',
             'threshold_version',
             'threshold_calibrated',
+            'calibration_status',
             'document_face',
             'selfie_face',
             'document_quality',
             'selfie_quality',
             'liveness_status',
+            'liveness_display_status',
+            'liveness_display_explanation',
             'liveness_details',
             'stages',
+            'pipeline_stages',
             'explanation',
             'probability_disclaimer',
             'error_message',
             'processing_time_ms',
             'manual_review_required',
+            'requires_override_reason',
             'officer_review_decision',
             'officer_review_notes',
             'reviewed_by_id',
@@ -54,6 +71,13 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
             'updated_at',
         )
         read_only_fields = fields
+
+    def _presentation(self, obj: FaceVerification) -> dict:
+        cache = self.context.setdefault('_presentation_cache', {})
+        key = str(obj.id)
+        if key not in cache:
+            cache[key] = build_presentation(obj)
+        return cache[key]
 
     def get_similarity_score(self, obj: FaceVerification):
         return float(obj.similarity_score) if obj.similarity_score is not None else None
@@ -71,6 +95,30 @@ class FaceVerificationSerializer(serializers.ModelSerializer):
 
     def get_reviewed_by_email(self, obj: FaceVerification):
         return obj.reviewed_by.email if obj.reviewed_by_id and obj.reviewed_by else None
+
+    def get_assessment_status(self, obj: FaceVerification):
+        return self._presentation(obj)['assessment_status']
+
+    def get_assessment_explanation(self, obj: FaceVerification):
+        return self._presentation(obj)['assessment_explanation']
+
+    def get_similarity_interpretation(self, obj: FaceVerification):
+        return self._presentation(obj)['similarity_interpretation']
+
+    def get_calibration_status(self, obj: FaceVerification):
+        return self._presentation(obj)['calibration_status']
+
+    def get_liveness_display_status(self, obj: FaceVerification):
+        return self._presentation(obj)['liveness_display_status']
+
+    def get_liveness_display_explanation(self, obj: FaceVerification):
+        return self._presentation(obj)['liveness_display_explanation']
+
+    def get_requires_override_reason(self, obj: FaceVerification):
+        return self._presentation(obj)['requires_override_reason']
+
+    def get_pipeline_stages(self, obj: FaceVerification):
+        return self._presentation(obj)['pipeline_stages']
 
 
 class FaceVerificationReviewSerializer(serializers.Serializer):

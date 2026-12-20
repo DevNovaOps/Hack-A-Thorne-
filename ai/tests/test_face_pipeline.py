@@ -38,9 +38,16 @@ class TestFacePipeline(unittest.TestCase):
         blank = _png_bytes(np.full((300, 300, 3), 240, dtype=np.uint8))
         out = pipe.verify_bytes(blank, blank, capture_source='upload')
         self.assertEqual(out['verification_status'], 'INCONCLUSIVE')
+        self.assertEqual(out['presentation_status'], 'INSUFFICIENT EVIDENCE')
         self.assertIsNone(out['similarity_score'])
         self.assertEqual(out['liveness']['status'], 'LIVENESS_NOT_VERIFIED')
         self.assertTrue(out['manual_review_required'])
+        stage_map = {s['stage']: s['status'] for s in out['stages']}
+        self.assertEqual(len(out['stages']), 9)
+        self.assertEqual(stage_map['face_alignment'], 'SKIPPED')
+        self.assertEqual(stage_map['embedding_generation'], 'SKIPPED')
+        self.assertEqual(stage_map['similarity_analysis'], 'INSUFFICIENT_EVIDENCE')
+        self.assertEqual(stage_map['officer_review'], 'PENDING')
 
     def test_multiple_faces_in_selfie_rejected(self):
         pipe = FaceVerificationPipeline()
@@ -60,7 +67,15 @@ class TestFacePipeline(unittest.TestCase):
         ), patch('ai.face_verification.pipeline.assess_face_quality', return_value={'usable': True, 'overall_status': 'GOOD', 'issues': [], 'metrics': {}}):
             out = pipe.verify_bytes(blank, blank, capture_source='upload')
         self.assertAlmostEqual(out['similarity_score'], 1.0, places=4)
+        self.assertEqual(out['presentation_status'], 'REVIEW REQUIRED')
+        self.assertEqual(out['similarity_interpretation'], 'HIGH RAW SIMILARITY (EXPERIMENTAL)')
         self.assertEqual(out['liveness']['status'], 'LIVENESS_NOT_VERIFIED')
+        self.assertEqual(len(out['stages']), 9)
+        stage_map = {s['stage']: s['status'] for s in out['stages']}
+        self.assertEqual(stage_map['face_alignment'], 'COMPLETED')
+        self.assertEqual(stage_map['embedding_generation'], 'COMPLETED')
+        self.assertEqual(stage_map['similarity_analysis'], 'REVIEW_REQUIRED')
+        self.assertEqual(stage_map['officer_review'], 'PENDING')
         # Raw 128-D embedding vectors MUST never appear anywhere in the returned payload
         self.assertNotIn('embedding', out)
         self.assertNotIn('doc_embedding', out)

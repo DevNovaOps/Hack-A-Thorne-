@@ -6,7 +6,11 @@ import {
   ArrowRight,
   Camera,
   CheckCircle2,
+  Clock,
   Eye,
+  MinusCircle,
+  ScanFace,
+  ShieldAlert,
   ShieldCheck,
   Upload,
   UserCheck,
@@ -14,7 +18,6 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '../../common/layouts/DashboardLayout';
 import ScreeningStepper from '../../common/components/ScreeningStepper/ScreeningStepper';
-import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import Button from '../../common/components/Button/Button';
 import { useScreening } from '../../hooks/useScreening';
 import { fetchDocumentPageBlobUrl, fetchDocumentPagesMeta } from '../../services/documentService';
@@ -36,10 +39,78 @@ function formatFaceError(err, fallback) {
   return msg || fallback;
 }
 
-function outcomeBadgeLevel(status) {
-  if (status === 'MATCH') return 'NO_ANOMALY_DETECTED';
-  if (status === 'NO_MATCH' || status === 'PROCESSING_FAILED') return 'ANALYSIS_FAILED';
-  return 'NEEDS_REVIEW';
+/**
+ * Semantic color token strictly separating technical completion, review states,
+ * validated negative outcomes/errors, and unavailable/insufficient evidence.
+ * Green is NEVER used to imply uncalibrated identity verification.
+ */
+function toneForAssessment(assessmentStatus) {
+  const s = String(assessmentStatus || '').toUpperCase();
+  if (s === 'MATCH THRESHOLD CALIBRATED') return 'success';
+  if (s === 'NO MATCH THRESHOLD CALIBRATED' || s === 'PROCESSING FAILED') return 'danger';
+  if (s === 'INSUFFICIENT EVIDENCE') return 'neutral';
+  return 'warning';
+}
+
+function toneForLiveness(livenessStatus) {
+  const s = String(livenessStatus || '').toUpperCase();
+  if (s === 'LIVE_EVIDENCE' || s === 'LIVE EVIDENCE') return 'warning';
+  if (s === 'PRINT_ATTACK_SUSPECTED' || s === 'PRINT ATTACK SUSPECTED' || s === 'SCREEN_REPLAY_SUSPECTED' || s === 'SCREEN REPLAY SUSPECTED') {
+    return 'danger';
+  }
+  if (s === 'LIVENESS_UNAVAILABLE' || s === 'LIVENESS UNAVAILABLE' || s === 'INSUFFICIENT_EVIDENCE' || s === 'INSUFFICIENT EVIDENCE') {
+    return 'neutral';
+  }
+  return 'warning';
+}
+
+function toneForStage(stageKey, status) {
+  const s = String(status || '').toUpperCase();
+  if (s === 'COMPLETED' || s === 'MATCH_THRESHOLD_CALIBRATED' || s === 'APPROVED') return 'success';
+  if (
+    s === 'FAILED' ||
+    s === 'PROCESSING_FAILED' ||
+    s === 'MULTIPLE_FACES_DETECTED' ||
+    s === 'NO_MATCH_THRESHOLD_CALIBRATED' ||
+    s === 'PRINT_ATTACK_SUSPECTED' ||
+    s === 'SCREEN_REPLAY_SUSPECTED' ||
+    s === 'REJECTED'
+  ) {
+    return 'danger';
+  }
+  if (
+    s === 'SKIPPED' ||
+    s === 'NO_FACE_DETECTED' ||
+    s === 'INSUFFICIENT_EVIDENCE' ||
+    s === 'LIVENESS_UNAVAILABLE'
+  ) {
+    return 'neutral';
+  }
+  if (stageKey === 'liveness_assessment' && s === 'LIVE_EVIDENCE') return 'warning';
+  return 'warning';
+}
+
+function toneForDecision(decision) {
+  const d = String(decision || 'PENDING').toUpperCase();
+  if (d === 'APPROVED') return 'success';
+  if (d === 'REJECTED') return 'danger';
+  if (d === 'ESCALATED' || d === 'PENDING') return 'warning';
+  return 'neutral';
+}
+
+function formatDecisionLabel(decision) {
+  const d = String(decision || 'PENDING').toUpperCase();
+  if (d === 'APPROVED') return 'Approved';
+  if (d === 'ESCALATED') return 'Escalated';
+  if (d === 'REJECTED') return 'Rejected';
+  return 'Pending review';
+}
+
+function StageIcon({ tone }) {
+  if (tone === 'success') return <CheckCircle2 size={14} aria-hidden="true" />;
+  if (tone === 'danger') return <XCircle size={14} aria-hidden="true" />;
+  if (tone === 'neutral') return <MinusCircle size={14} aria-hidden="true" />;
+  return <AlertTriangle size={14} aria-hidden="true" />;
 }
 
 export default function FaceVerification() {
@@ -84,6 +155,7 @@ export default function FaceVerification() {
   const [reviewNotes, setReviewNotes] = useState('');
   const [reviewSaving, setReviewSaving] = useState(false);
   const [reviewMessage, setReviewMessage] = useState('');
+  const [reviewError, setReviewError] = useState('');
 
   const videoRef = useRef(null);
   const streamRef = useRef(null);
@@ -109,7 +181,6 @@ export default function FaceVerification() {
     };
   }, [stopCamera]);
 
-  // Load PDF page count
   useEffect(() => {
     if (!documentId) return;
     let cancelled = false;
@@ -126,7 +197,6 @@ export default function FaceVerification() {
     };
   }, [documentId]);
 
-  // Load authentic private document preview (handles both PDF pages and images)
   useEffect(() => {
     if (!documentId) return undefined;
     let cancelled = false;
@@ -158,7 +228,6 @@ export default function FaceVerification() {
     };
   }, [documentId, sourcePage, isPdf, uploadedFile?.isImage, uploadedFile?.previewUrl]);
 
-  // Load persisted verification results + model readiness
   const loadResults = useCallback(async () => {
     if (!screeningId) return;
     try {
@@ -177,7 +246,6 @@ export default function FaceVerification() {
     loadResults();
   }, [loadResults]);
 
-  // Load private persisted selfie when verification exists
   useEffect(() => {
     let cancelled = false;
     if (persistedSelfieRef.current) {
@@ -305,6 +373,7 @@ export default function FaceVerification() {
     setLoading(true);
     setErrorMsg('');
     setReviewMessage('');
+    setReviewError('');
     try {
       const data = await verifyFaceForScreening(screeningId, {
         selfieBlob,
@@ -314,6 +383,7 @@ export default function FaceVerification() {
         page: sourcePage,
       });
       setVerification(data?.verification || null);
+      setReviewNotes('');
     } catch (err) {
       const failedRec = err?.response?.data?.errors?.verification;
       if (failedRec) setVerification(failedRec);
@@ -325,17 +395,28 @@ export default function FaceVerification() {
 
   const handleOfficerReview = async (decision) => {
     if (!verification?.id) return;
-    setReviewSaving(true);
+    const trimmedNotes = reviewNotes.trim();
+    const overrideNeedsReason = Boolean(verification.requires_override_reason);
+    setReviewError('');
     setReviewMessage('');
+
+    if (overrideNeedsReason && (decision === 'APPROVED' || decision === 'REJECTED') && !trimmedNotes) {
+      setReviewError(
+        'A written reason is required before manually approving or rejecting an uncalibrated or inconclusive biometric result.'
+      );
+      return;
+    }
+
+    setReviewSaving(true);
     try {
       const data = await submitFaceVerificationReview(verification.id, {
         decision,
-        notes: reviewNotes,
+        notes: trimmedNotes,
       });
       setVerification(data?.verification || verification);
-      setReviewMessage(`Officer review recorded: ${decision}.`);
+      setReviewMessage(`Officer decision recorded: ${formatDecisionLabel(decision)} (AI model output preserved).`);
     } catch (err) {
-      setErrorMsg(formatFaceError(err, 'Unable to record officer review decision.'));
+      setReviewError(formatFaceError(err, 'Unable to record officer review decision.'));
     } finally {
       setReviewSaving(false);
     }
@@ -344,6 +425,18 @@ export default function FaceVerification() {
   const displayedSelfieUrl = selfiePreviewUrl || persistedSelfieUrl;
   const docFaceBox = verification?.document_face?.normalized_bbox || null;
   const selfieFaceBox = verification?.selfie_face?.normalized_bbox || null;
+
+  const assessmentStatus = verification?.assessment_status || '';
+  const assessmentTone = toneForAssessment(assessmentStatus);
+  const livenessDisplayStatus = verification?.liveness_display_status || verification?.liveness_status?.replaceAll('_', ' ') || '';
+  const livenessTone = toneForLiveness(verification?.liveness_status);
+  const decisionTone = toneForDecision(verification?.officer_review_decision);
+  const pipelineStages = Array.isArray(verification?.pipeline_stages) ? verification.pipeline_stages : [];
+  const completedTechnicalCount = pipelineStages.filter(
+    (st) => st.key !== 'officer_review' && st.status === 'COMPLETED'
+  ).length;
+  const requiresOverrideReason = Boolean(verification?.requires_override_reason);
+  const hasSimScore = verification?.similarity_score !== null && verification?.similarity_score !== undefined;
 
   if (!documentId || !screeningId) {
     return (
@@ -384,7 +477,7 @@ export default function FaceVerification() {
     >
       <ScreeningStepper currentStep={6} />
 
-      {/* Consent & Purpose Disclosure */}
+      {/* Consent & Model Readiness */}
       <section className="vs-card vs-face__consent">
         <label className="vs-face__consent-label">
           <input
@@ -400,14 +493,17 @@ export default function FaceVerification() {
         </label>
         {modelsInfo && (
           <div className="vs-face__model-chips">
-            <span className="vs-face__tag">
+            <span className={`vs-face__chip ${modelsInfo.detector?.available ? 'is-ready' : 'is-missing'}`}>
               Detector: {modelsInfo.detector?.name} ({modelsInfo.detector?.available ? 'Ready' : 'Missing'})
             </span>
-            <span className="vs-face__tag">
+            <span className={`vs-face__chip ${modelsInfo.embedder?.available ? 'is-ready' : 'is-missing'}`}>
               Embedder: {modelsInfo.embedder?.name} ({modelsInfo.embedder?.available ? 'Ready' : 'Missing'})
             </span>
-            <span className="vs-face__tag">
+            <span className={`vs-face__chip ${modelsInfo.liveness?.available ? 'is-ready' : 'is-missing'}`}>
               PAD: {modelsInfo.liveness?.name} ({modelsInfo.liveness?.available ? 'Ready' : 'Missing'})
+            </span>
+            <span className={`vs-face__chip ${modelsInfo.threshold_calibrated ? 'is-ready' : 'is-warn'}`}>
+              Threshold: {modelsInfo.threshold_calibrated ? 'Calibrated' : 'Uncalibrated'}
             </span>
           </div>
         )}
@@ -421,157 +517,215 @@ export default function FaceVerification() {
       )}
 
       <div className="vs-face__grid">
-        {/* Left: Dual Comparison & Capture */}
-        <section className="vs-card vs-card--glow-cyan vs-face__compare-card">
-          <div className="vs-face__head-row">
-            <h2>Portrait &amp; Selfie Comparison</h2>
-            {isPdf && pageCount > 1 && (
-              <div className="vs-face__capture-actions">
-                <Button size="sm" variant="secondary" disabled={sourcePage <= 1} onClick={() => setSourcePage((p) => p - 1)}>
-                  Prev
-                </Button>
-                <span className="vs-face__tag">
-                  Page {sourcePage} of {pageCount}
-                </span>
-                <Button size="sm" variant="secondary" disabled={sourcePage >= pageCount} onClick={() => setSourcePage((p) => p + 1)}>
-                  Next
-                </Button>
-              </div>
-            )}
-          </div>
-
-          <div className="vs-face__dual">
-            {/* Document Portrait */}
-            <div className="vs-face__portrait-box">
-              <span className="vs-face__label">Document Source (P{sourcePage})</span>
-              <div className="vs-face__frame is-fit">
-                {docPreviewUrl ? (
-                  <div className="vs-face__img-wrap">
-                    <img src={docPreviewUrl} alt={`Document page ${sourcePage} portrait`} className="vs-face__img-fit" />
-                    {docFaceBox && (
-                      <div
-                        className="vs-face__bbox"
-                        style={{
-                          left: `${docFaceBox.nx1 * 100}%`,
-                          top: `${docFaceBox.ny1 * 100}%`,
-                          width: `${(docFaceBox.nx2 - docFaceBox.nx1) * 100}%`,
-                          height: `${(docFaceBox.ny2 - docFaceBox.ny1) * 100}%`,
-                        }}
-                      />
-                    )}
-                  </div>
-                ) : (
-                  <div className="vs-face__placeholder">{docPreviewError || 'Loading preview...'}</div>
-                )}
-              </div>
-              <span className="vs-face__caption">
-                {verification?.document_face?.detected
-                  ? `Face detected (${verification.document_face.face_count} found)`
-                  : 'Face detection runs on verification'}
-              </span>
-            </div>
-
-            <div className="vs-face__swap" aria-hidden="true">
-              <UserCheck size={24} />
-            </div>
-
-            {/* Live Selfie / Upload */}
-            <div className="vs-face__portrait-box">
-              <span className="vs-face__label">
-                {captureSource === 'camera' ? 'Live Camera Capture' : 'Submitted Selfie'}
-              </span>
-              <div className="vs-face__frame is-fit">
-                {cameraActive ? (
-                  <video ref={videoRef} playsInline muted className="vs-face__img-fit" />
-                ) : displayedSelfieUrl ? (
-                  <div className="vs-face__img-wrap">
-                    <img src={displayedSelfieUrl} alt="Submitted selfie preview" className="vs-face__img-fit" />
-                    {selfieFaceBox && (
-                      <div
-                        className="vs-face__bbox"
-                        style={{
-                          left: `${selfieFaceBox.nx1 * 100}%`,
-                          top: `${selfieFaceBox.ny1 * 100}%`,
-                          width: `${(selfieFaceBox.nx2 - selfieFaceBox.nx1) * 100}%`,
-                          height: `${(selfieFaceBox.ny2 - selfieFaceBox.ny1) * 100}%`,
-                        }}
-                      />
-                    )}
-                    <span className={`vs-face__live-pill ${captureSource === 'camera' ? 'is-cam' : 'is-upload'}`}>
-                      {captureSource === 'camera' ? 'CAM' : 'UPLOAD'}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="vs-face__placeholder">No selfie captured yet</div>
-                )}
-              </div>
-
-              <div className="vs-face__capture-actions">
-                {!cameraActive ? (
-                  <>
-                    <Button size="sm" variant="secondary" onClick={handleEnableCamera}>
-                      <Camera size={13} aria-hidden="true" />
-                      <span>Enable Camera</span>
-                    </Button>
-                    <Button size="sm" variant="secondary" onClick={() => fileInputRef.current?.click()}>
-                      <Upload size={13} aria-hidden="true" />
-                      <span>Upload Image</span>
-                    </Button>
-                    {selfiePreviewUrl && (
-                      <Button size="sm" variant="secondary" onClick={handleRetake}>
-                        Retake
-                      </Button>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <Button size="sm" variant="primary" onClick={handleCaptureFrame}>
-                      Capture Frame
-                    </Button>
-                    <Button size="sm" variant="secondary" onClick={stopCamera}>
-                      Cancel
-                    </Button>
-                  </>
-                )}
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={handleFileSelected}
-                  hidden
-                />
-              </div>
-              {cameraError && <span className="vs-face__err-note">{cameraError}</span>}
-              {captureSource === 'upload' && selfieBlob && (
-                <span className="vs-face__caption">
-                  Static upload: liveness will be reported as LIVENESS_NOT_VERIFIED.
-                </span>
+        {/* Left Column: Dual Portrait Comparison + 9-Stage Pipeline */}
+        <div className="vs-face__left-col">
+          <section className="vs-card vs-card--glow-cyan vs-face__compare-card">
+            <div className="vs-face__head-row">
+              <h2>Portrait &amp; Selfie Comparison</h2>
+              {isPdf && pageCount > 1 && (
+                <div className="vs-face__capture-actions">
+                  <Button size="sm" variant="secondary" disabled={sourcePage <= 1} onClick={() => setSourcePage((p) => p - 1)}>
+                    Prev
+                  </Button>
+                  <span className="vs-face__tag">
+                    Page {sourcePage} of {pageCount}
+                  </span>
+                  <Button size="sm" variant="secondary" disabled={sourcePage >= pageCount} onClick={() => setSourcePage((p) => p + 1)}>
+                    Next
+                  </Button>
+                </div>
               )}
             </div>
-          </div>
 
-          <div className="vs-face__run-bar">
-            <Button
-              variant="primary"
-              size="lg"
-              onClick={handleVerify}
-              disabled={loading || !selfieBlob || !consentGiven}
-            >
-              <ShieldCheck size={16} aria-hidden="true" />
-              <span>{loading ? 'Running Verification Pipeline...' : 'Run Face Verification'}</span>
-            </Button>
-          </div>
-        </section>
+            <div className="vs-face__dual">
+              {/* Document Portrait */}
+              <div className="vs-face__portrait-box">
+                <span className="vs-face__label">Document Source (P{sourcePage})</span>
+                <div className="vs-face__frame is-fit">
+                  {docPreviewUrl ? (
+                    <div className="vs-face__img-wrap">
+                      <img src={docPreviewUrl} alt={`Document page ${sourcePage} portrait`} className="vs-face__img-fit" />
+                      {docFaceBox && (
+                        <div
+                          className="vs-face__bbox"
+                          style={{
+                            left: `${docFaceBox.nx1 * 100}%`,
+                            top: `${docFaceBox.ny1 * 100}%`,
+                            width: `${(docFaceBox.nx2 - docFaceBox.nx1) * 100}%`,
+                            height: `${(docFaceBox.ny2 - docFaceBox.ny1) * 100}%`,
+                          }}
+                        />
+                      )}
+                    </div>
+                  ) : (
+                    <div className="vs-face__placeholder">{docPreviewError || 'Loading preview...'}</div>
+                  )}
+                </div>
+                <div className="vs-face__meta-row">
+                  <span className="vs-face__caption">
+                    {verification?.document_face?.detected
+                      ? `${verification.document_face.face_count} face detected`
+                      : verification
+                        ? 'No face detected'
+                        : 'Pending detection'}
+                  </span>
+                  {verification?.document_quality?.overall_status && (
+                    <span className={`vs-face__mini-pill is-${verification.document_quality.usable ? 'success' : 'neutral'}`}>
+                      Q: {verification.document_quality.overall_status}
+                    </span>
+                  )}
+                </div>
+              </div>
 
-        {/* Right: Real Results Dashboard */}
+              <div className="vs-face__swap" aria-hidden="true">
+                <ScanFace size={24} />
+              </div>
+
+              {/* Submitted / Live Selfie */}
+              <div className="vs-face__portrait-box">
+                <span className="vs-face__label">
+                  {captureSource === 'camera' || (verification?.capture_source === 'camera' && !selfieBlob)
+                    ? 'Live Camera Capture'
+                    : 'Submitted Selfie'}
+                </span>
+                <div className="vs-face__frame is-fit">
+                  {cameraActive ? (
+                    <video ref={videoRef} playsInline muted className="vs-face__img-fit" />
+                  ) : displayedSelfieUrl ? (
+                    <div className="vs-face__img-wrap">
+                      <img src={displayedSelfieUrl} alt="Submitted selfie preview" className="vs-face__img-fit" />
+                      {selfieFaceBox && (
+                        <div
+                          className="vs-face__bbox"
+                          style={{
+                            left: `${selfieFaceBox.nx1 * 100}%`,
+                            top: `${selfieFaceBox.ny1 * 100}%`,
+                            width: `${(selfieFaceBox.nx2 - selfieFaceBox.nx1) * 100}%`,
+                            height: `${(selfieFaceBox.ny2 - selfieFaceBox.ny1) * 100}%`,
+                          }}
+                        />
+                      )}
+                      <span
+                        className={`vs-face__live-pill ${
+                          (selfieBlob ? captureSource : verification?.capture_source) === 'camera'
+                            ? 'is-cam'
+                            : 'is-upload'
+                        }`}
+                      >
+                        {(selfieBlob ? captureSource : verification?.capture_source) === 'camera' ? 'CAM' : 'STATIC'}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="vs-face__placeholder">No selfie captured yet</div>
+                  )}
+                </div>
+
+                <div className="vs-face__meta-row">
+                  <span className="vs-face__caption">
+                    {verification?.selfie_face?.detected
+                      ? `${verification.selfie_face.face_count} face detected`
+                      : selfieBlob
+                        ? 'Ready for verification'
+                        : 'Pending capture'}
+                  </span>
+                  {verification?.selfie_quality?.overall_status && (
+                    <span className={`vs-face__mini-pill is-${verification.selfie_quality.usable ? 'success' : 'neutral'}`}>
+                      Q: {verification.selfie_quality.overall_status}
+                    </span>
+                  )}
+                </div>
+
+                <div className="vs-face__capture-actions">
+                  {!cameraActive ? (
+                    <>
+                      <Button size="sm" variant="secondary" onClick={handleEnableCamera}>
+                        <Camera size={13} aria-hidden="true" />
+                        <span>Camera</span>
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={() => fileInputRef.current?.click()}>
+                        <Upload size={13} aria-hidden="true" />
+                        <span>Upload</span>
+                      </Button>
+                      {selfiePreviewUrl && (
+                        <Button size="sm" variant="secondary" onClick={handleRetake}>
+                          Retake
+                        </Button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <Button size="sm" variant="primary" onClick={handleCaptureFrame}>
+                        Capture Frame
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={stopCamera}>
+                        Cancel
+                      </Button>
+                    </>
+                  )}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleFileSelected}
+                    hidden
+                  />
+                </div>
+                {cameraError && <span className="vs-face__err-note">{cameraError}</span>}
+              </div>
+            </div>
+
+            <div className="vs-face__run-bar">
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={handleVerify}
+                disabled={loading || !selfieBlob || !consentGiven}
+              >
+                <ShieldCheck size={16} aria-hidden="true" />
+                <span>{loading ? 'Running Verification Pipeline...' : 'Run Face Verification'}</span>
+              </Button>
+            </div>
+          </section>
+
+          {/* 9-Stage Pipeline Progress */}
+          {pipelineStages.length > 0 && (
+            <section className="vs-card vs-face__pipeline-card">
+              <div className="vs-face__head-row">
+                <h3>Verification Pipeline Progress</h3>
+                <span className="vs-face__tag">
+                  {completedTechnicalCount} / {pipelineStages.length - 1} technical checks completed
+                </span>
+              </div>
+              <ol className="vs-face__pipeline-list">
+                {pipelineStages.map((st, idx) => {
+                  const tone = toneForStage(st.key, st.status);
+                  return (
+                    <li key={st.key} className={`vs-face__pipeline-item is-${tone}`}>
+                      <span className="vs-face__stage-num">{idx + 1}</span>
+                      <div className="vs-face__stage-body">
+                        <span className="vs-face__stage-label">{st.label}</span>
+                        {st.detail && <small className="vs-face__stage-detail">{st.detail}</small>}
+                      </div>
+                      <span className={`vs-face__status-pill is-${tone}`}>
+                        <StageIcon tone={tone} />
+                        <span>{String(st.status || '').replaceAll('_', ' ')}</span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          )}
+        </div>
+
+        {/* Right Column: Three Independent Assessment Sections */}
         <section className="vs-card vs-card--glow-purple vs-face__result-card">
           <div className="vs-face__head-row">
             <h2>Verification Results</h2>
-            {verification && (
-              <RiskBadge
-                level={outcomeBadgeLevel(verification.verification_status)}
-                label={verification.verification_status.replaceAll('_', ' ')}
-              />
+            {verification?.processing_time_ms !== null && verification?.processing_time_ms !== undefined && (
+              <span className="vs-face__tag">
+                <Clock size={12} aria-hidden="true" /> {verification.processing_time_ms} ms
+              </span>
             )}
           </div>
 
@@ -582,104 +736,166 @@ export default function FaceVerification() {
             </div>
           ) : (
             <>
-              <div className="vs-face__score-band">
-                <div className="vs-face__score-metric">
-                  <span>Cosine Similarity (Raw)</span>
-                  <strong>
-                    {verification.similarity_score !== null && verification.similarity_score !== undefined
-                      ? Number(verification.similarity_score).toFixed(4)
-                      : 'N/A'}
-                  </strong>
-                  <small>{verification.threshold_version || 'uncalibrated'}</small>
+              {/* Top Biometric Assessment Banner */}
+              <div className={`vs-face__assessment-banner is-${assessmentTone}`}>
+                <div className="vs-face__assessment-label">Biometric Assessment</div>
+                <div className="vs-face__assessment-status">
+                  <StageIcon tone={assessmentTone} />
+                  <span>{assessmentStatus}</span>
                 </div>
-                <div className="vs-face__verdict-copy">
-                  <p>{verification.explanation}</p>
-                  <p className="vs-face__disclaimer">{verification.probability_disclaimer}</p>
-                </div>
-              </div>
-
-              <div className="vs-face__checks-box">
-                <h3>Checks &amp; Model Metadata</h3>
-                <ul className="vs-face__checks-list">
-                  <li>
-                    <Eye size={14} aria-hidden="true" />
-                    <span>Liveness / Anti-Spoofing</span>
-                    <strong>
-                      {verification.liveness_status}
-                      {verification.liveness_details?.advisory_only ? ' (advisory)' : ''}
-                    </strong>
-                  </li>
-                  <li>
-                    <CheckCircle2 size={14} aria-hidden="true" />
-                    <span>Document Quality</span>
-                    <strong>{verification.document_quality?.overall_status || 'UNKNOWN'}</strong>
-                  </li>
-                  <li>
-                    <CheckCircle2 size={14} aria-hidden="true" />
-                    <span>Selfie Quality</span>
-                    <strong>{verification.selfie_quality?.overall_status || 'UNKNOWN'}</strong>
-                  </li>
-                  <li>
-                    <UserCheck size={14} aria-hidden="true" />
-                    <span>Model &amp; Runtime</span>
-                    <strong>
-                      {verification.model_name || 'N/A'} ({verification.processing_time_ms ?? '—'} ms)
-                    </strong>
-                  </li>
-                </ul>
-              </div>
-
-              {verification.liveness_details?.explanation && (
-                <p className="vs-face__disclaimer">{verification.liveness_details.explanation}</p>
-              )}
-
-              {Array.isArray(verification.stages) && verification.stages.length > 0 && (
-                <div className="vs-face__checks-box">
-                  <h3>Pipeline Stages</h3>
-                  <ul className="vs-face__checks-list">
-                    {verification.stages.map((st, idx) => (
-                      <li key={`${st.stage}-${idx}`}>
-                        {st.status === 'COMPLETED' ? (
-                          <CheckCircle2 size={14} className="ok" aria-hidden="true" />
-                        ) : (
-                          <XCircle size={14} aria-hidden="true" />
-                        )}
-                        <span>{st.stage.replaceAll('_', ' ')}</span>
-                        <strong>{st.status}</strong>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {/* Explicit Human Officer Review */}
-              <div className="vs-face__review-box">
-                <h3>Officer Review ({verification.officer_review_decision})</h3>
-                {verification.reviewed_by_name && (
-                  <span className="vs-face__caption">
-                    Last reviewed by <strong>{verification.reviewed_by_name}</strong> ({verification.reviewed_by_email})
-                    {verification.reviewed_at ? ` at ${new Date(verification.reviewed_at).toLocaleString()}` : ''}
-                  </span>
+                {verification.threshold_calibrated === false && assessmentStatus === 'REVIEW REQUIRED' && (
+                  <small>
+                    AI assessment cannot independently establish or reject identity without a calibrated threshold.
+                  </small>
                 )}
+              </div>
+
+              {/* A. FACE SIMILARITY */}
+              <div className="vs-face__section">
+                <div className="vs-face__section-head">
+                  <h3>A. Face Similarity</h3>
+                  <span className={`vs-face__status-pill is-${verification.threshold_calibrated ? 'success' : 'warning'}`}>
+                    {verification.calibration_status || (verification.threshold_calibrated ? 'CALIBRATED' : 'UNCALIBRATED')}
+                  </span>
+                </div>
+
+                <div className="vs-face__sim-grid">
+                  <div className="vs-face__score-metric">
+                    <span>Raw cosine similarity</span>
+                    <strong>{hasSimScore ? Number(verification.similarity_score).toFixed(4) : 'N/A'}</strong>
+                    <small>Scale: −1.0 to +1.0 (not %)</small>
+                  </div>
+                  <div className="vs-face__sim-meta">
+                    <div className="vs-face__interp-block">
+                      <span className="vs-face__meta-key">Similarity interpretation</span>
+                      <span className={`vs-face__interp-pill is-${hasSimScore && verification.threshold_calibrated && verification.verification_status === 'MATCH' ? 'success' : hasSimScore && verification.threshold_calibrated && verification.verification_status === 'NO_MATCH' ? 'danger' : hasSimScore ? 'warning' : 'neutral'}`}>
+                        {verification.similarity_interpretation || 'NOT AVAILABLE'}
+                      </span>
+                    </div>
+                    <div className="vs-face__kv-row">
+                      <span>Model</span>
+                      <strong>
+                        {verification.model_name || 'N/A'}
+                        {verification.model_version ? ` (${verification.model_version})` : ''}
+                      </strong>
+                    </div>
+                    <div className="vs-face__kv-row">
+                      <span>Threshold</span>
+                      <strong>
+                        {verification.calibration_status === 'CALIBRATED' ? 'Calibrated' : 'Uncalibrated'}
+                        {verification.threshold_version ? ` · ${verification.threshold_version}` : ''}
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+
+                <p className="vs-face__explanation">{verification.assessment_explanation || verification.explanation}</p>
+                {verification.probability_disclaimer && (
+                  <p className="vs-face__disclaimer">{verification.probability_disclaimer}</p>
+                )}
+              </div>
+
+              {/* B. LIVENESS / ANTI-SPOOFING */}
+              <div className="vs-face__section">
+                <div className="vs-face__section-head">
+                  <h3>
+                    <Eye size={14} aria-hidden="true" /> B. Liveness / Anti-Spoofing
+                  </h3>
+                  <span className={`vs-face__status-pill is-${livenessTone}`}>
+                    <StageIcon tone={livenessTone} />
+                    <span>{livenessDisplayStatus}</span>
+                  </span>
+                </div>
+
+                <p className="vs-face__explanation">
+                  {verification.liveness_display_explanation ||
+                    verification.liveness_details?.explanation ||
+                    'Liveness status unavailable.'}
+                </p>
+
+                <div className="vs-face__meta-tags">
+                  <span className="vs-face__tag">
+                    Input: {verification.capture_source === 'camera' ? 'Live camera frame' : 'Static uploaded image'}
+                  </span>
+                  <span className="vs-face__tag">
+                    Model: {verification.liveness_details?.model_name || 'minifasnet_v2_2.7_80x80'}
+                  </span>
+                  <span className="vs-face__tag is-warn">
+                    Advisory only — passive single-frame check does not prove physical presence
+                  </span>
+                </div>
+              </div>
+
+              {/* C. OFFICER DECISION (Strictly separate from AI assessment) */}
+              <div className="vs-face__section vs-face__section--officer">
+                <div className="vs-face__section-head">
+                  <h3>
+                    <ShieldAlert size={14} aria-hidden="true" /> C. Officer Decision
+                  </h3>
+                  <span className={`vs-face__status-pill is-${decisionTone}`}>
+                    {formatDecisionLabel(verification.officer_review_decision)}
+                  </span>
+                </div>
+
+                <p className="vs-face__disclaimer">
+                  Administrative human decision only — recording a decision never alters the AI assessment or raw cosine similarity score.
+                </p>
+
+                {verification.reviewed_by_name && (
+                  <div className="vs-face__reviewer-meta">
+                    Recorded by <strong>{verification.reviewed_by_name}</strong> ({verification.reviewed_by_email})
+                    {verification.reviewed_at ? ` · ${new Date(verification.reviewed_at).toLocaleString()}` : ''}
+                  </div>
+                )}
+
+                <label className="vs-face__notes-label" htmlFor="vs-face-review-notes">
+                  Review notes {requiresOverrideReason ? <span className="vs-face__req">(required for Approve / Reject override)</span> : '(optional)'}
+                </label>
                 <textarea
-                  rows={2}
+                  id="vs-face-review-notes"
+                  rows={3}
                   className="vs-face__notes"
-                  placeholder="Optional officer review notes..."
+                  placeholder={
+                    requiresOverrideReason
+                      ? 'Provide justification for overriding an uncalibrated or inconclusive biometric result...'
+                      : 'Optional officer review notes...'
+                  }
                   value={reviewNotes}
-                  onChange={(e) => setReviewNotes(e.target.value)}
+                  onChange={(e) => {
+                    setReviewNotes(e.target.value);
+                    if (reviewError) setReviewError('');
+                  }}
                 />
-                <div className="vs-face__capture-actions">
-                  <Button size="sm" variant="primary" disabled={reviewSaving} onClick={() => handleOfficerReview('APPROVED')}>
+
+                {reviewError && <span className="vs-face__err-note">{reviewError}</span>}
+                {reviewMessage && <span className="vs-face__ok-note">{reviewMessage}</span>}
+
+                <div className="vs-face__decision-actions">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={reviewSaving || (requiresOverrideReason && !reviewNotes.trim())}
+                    onClick={() => handleOfficerReview('APPROVED')}
+                  >
                     Approve
                   </Button>
-                  <Button size="sm" variant="secondary" disabled={reviewSaving} onClick={() => handleOfficerReview('ESCALATED')}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={reviewSaving}
+                    onClick={() => handleOfficerReview('ESCALATED')}
+                  >
                     Escalate
                   </Button>
-                  <Button size="sm" variant="secondary" disabled={reviewSaving} onClick={() => handleOfficerReview('REJECTED')}>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={reviewSaving || (requiresOverrideReason && !reviewNotes.trim())}
+                    onClick={() => handleOfficerReview('REJECTED')}
+                  >
                     Reject
                   </Button>
                 </div>
-                {reviewMessage && <span className="vs-face__caption">{reviewMessage}</span>}
               </div>
             </>
           )}

@@ -16,7 +16,7 @@ from PIL import Image
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from ai.face_verification.exceptions import MultipleFacesError
+from ai.face_verification.exceptions import FaceModelUnavailableError, MultipleFacesError
 from apps.audit.models import AuditEventType, AuditLog
 from apps.documents.models import DocumentType
 from apps.face_verification.models import FaceVerification, FaceVerificationStatus, LivenessStatus
@@ -231,5 +231,180 @@ class FaceVerificationAPITests(APITestCase):
         self.assertEqual(res.status_code, status.HTTP_201_CREATED, res.data)
         ver = res.data['data']['verification']
         self.assertEqual(ver['verification_status'], FaceVerificationStatus.INCONCLUSIVE)
+        self.assertEqual(ver['assessment_status'], 'INSUFFICIENT EVIDENCE')
         self.assertIsNone(ver['similarity_score'])
         self.assertEqual(ver['liveness_status'], LivenessStatus.LIVENESS_NOT_VERIFIED)
+        self.assertEqual(ver['liveness_display_status'], 'LIVENESS NOT VERIFIED')
+        self.assertEqual(
+            ver['liveness_display_explanation'],
+            'Liveness not verified — a static image cannot establish physical presence.',
+        )
+        self.assertEqual(len(ver['pipeline_stages']), 9)
+        smap = {s['key']: s['status'] for s in ver['pipeline_stages']}
+        self.assertEqual(smap['face_alignment'], 'SKIPPED')
+        self.assertEqual(smap['embedding_generation'], 'SKIPPED')
+
+    def _run_mocked_verify(self, *, sim, calibrated, ver_status, liveness_status, capture_source='upload', doc_usable=True, selfie_usable=True, ad_hoc_liveness=None):
+        fake_pipe = MagicMock()
+        fake_pipe.verify_bytes.return_value = {
+            'verification_status': ver_status,
+            'model_name': 'face_recognition_sface_2021dec',
+            'model_version': '2021dec',
+            'detector_model': 'face_detection_yunet_2023mar',
+            'similarity_metric': 'cosine',
+            'similarity_score': sim,
+            'threshold_version': 'sface-cosine-calibrated-1.0' if calibrated else 'sface-cosine-exp-0.1-uncalibrated',
+            'threshold_calibrated': calibrated,
+            'document_face': {'detected': True, 'face_count': 1, 'normalized_bbox': {'nx1': 0.1, 'ny1': 0.1, 'nx2': 0.3, 'ny2': 0.4}},
+            'selfie_face': {'detected': True, 'face_count': 1, 'normalized_bbox': {'nx1': 0.2, 'ny1': 0.2, 'nx2': 0.5, 'ny2': 0.6}},
+            'document_quality': {'usable': doc_usable, 'overall_status': 'GOOD' if doc_usable else 'DEGRADED', 'issues': [], 'metrics': {}},
+            'selfie_quality': {'usable': selfie_usable, 'overall_status': 'GOOD' if selfie_usable else 'DEGRADED', 'issues': [], 'metrics': {}},
+            'liveness': ad_hoc_liveness or {
+                'status': liveness_status,
+                'advisory_only': True,
+                'validated_liveness': False,
+                'explanation': 'Passive check explanation.',
+            },
+            'manual_review_required': not calibrated,
+            'explanation': 'Pipeline explanation.',
+            'probability_disclaimer': 'Cosine similarity is NOT a percentage probability of identity.',
+            'stages': [],
+            'processing_time_ms': 35,
+        }
+        with patch('ai.face_verification.get_face_pipeline', return_value=fake_pipe):
+            selfie = SimpleUploadedFile('selfie.jpg', _make_img_bytes('JPEG'), content_type='image/jpeg')
+            return self.client.post(
+                f'/api/face-verification/screenings/{self.screening_id}/verify/',
+                {'selfie': selfie, 'consent_given': 'true', 'capture_source': capture_source, 'page': '1'},
+                format='multipart',
+            )
+
+    def test_uncalibrated_high_and_low_similarity_presentation_and_override_safeguard(self):
+        # 1. High raw similarity (0.8842) with uncalibrated threshold
+        high_res = self._run_mocked_verify(
+            sim=0.8842, calibrated=False,
+            ver_status=FaceVerificationStatus.INCONCLUSIVE,
+            liveness_status=LivenessStatus.LIVENESS_NOT_VERIFIED,
+            capture_source='upload',
+        )
+        self.assertEqual(high_res.status_code, status.HTTP_201_CREATED)
+        hv = high_res.data['data']['verification']
+        self.assertEqual(hv['assessment_status'], 'REVIEW REQUIRED')
+        self.assertEqual(hv['similarity_interpretation'], 'HIGH RAW SIMILARITY (EXPERIMENTAL)')
+        self.assertEqual(hv['calibration_status'], 'UNCALIBRATED')
+        self.assertAlmostEqual(hv['similarity_score'], 0.8842, places=4)
+        self.assertIn('high facial embedding similarity', hv['assessment_explanation'].lower())
+        self.assertIn('cannot independently establish identity', hv['assessment_explanation'])
+        self.assertNotIn('88.42%', hv['assessment_explanation'])
+        self.assertEqual(hv['liveness_display_status'], 'LIVENESS NOT VERIFIED')
+        self.assertEqual(
+            hv['liveness_display_explanation'],
+            'Liveness not verified — a static image cannot establish physical presence.',
+        )
+        self.assertTrue(hv['requires_override_reason'])
+        self.assertEqual(len(hv['pipeline_stages']), 9)
+
+        # Manual override without reason MUST be rejected (400) for Approve/Reject
+        for dec in ('APPROVED', 'REJECTED'):
+            bad_rev = self.client.post(
+                f'/api/face-verification/{hv["id"]}/review/',
+                {'decision': dec, 'notes': '   '},
+                format='json',
+            )
+            self.assertEqual(bad_rev.status_code, status.HTTP_400_BAD_REQUEST)
+
+        # With explicit justification, override succeeds, audits manual_override=True, preserves AI output
+        ok_rev = self.client.post(
+            f'/api/face-verification/{hv["id"]}/review/',
+            {'decision': 'APPROVED', 'notes': 'Verified in-person against secondary photo ID.'},
+            format='json',
+        )
+        self.assertEqual(ok_rev.status_code, status.HTTP_200_OK)
+        ov = ok_rev.data['data']['verification']
+        self.assertEqual(ov['officer_review_decision'], 'APPROVED')
+        self.assertEqual(ov['verification_status'], FaceVerificationStatus.INCONCLUSIVE)
+        self.assertEqual(ov['assessment_status'], 'REVIEW REQUIRED')
+        self.assertAlmostEqual(ov['similarity_score'], 0.8842, places=4)
+        self.assertEqual(ov['reviewed_by_email'], self.user_a.email)
+        audit = AuditLog.objects.filter(
+            event_type=AuditEventType.FACE_VERIFICATION_REVIEWED, entity_id=hv['id']
+        ).first()
+        self.assertTrue(audit.metadata['manual_override'])
+        self.assertEqual(audit.metadata['original_verification_status'], FaceVerificationStatus.INCONCLUSIVE)
+        self.assertFalse(audit.metadata['original_threshold_calibrated'])
+
+        # 2. Low raw similarity (0.1123) with uncalibrated threshold MUST stay REVIEW REQUIRED (never NO MATCH)
+        low_res = self._run_mocked_verify(
+            sim=0.1123, calibrated=False,
+            ver_status=FaceVerificationStatus.INCONCLUSIVE,
+            liveness_status=LivenessStatus.LIVENESS_NOT_VERIFIED,
+            capture_source='upload',
+        )
+        lv = low_res.data['data']['verification']
+        self.assertEqual(lv['assessment_status'], 'REVIEW REQUIRED')
+        self.assertEqual(lv['similarity_interpretation'], 'LOW RAW SIMILARITY (EXPERIMENTAL)')
+        self.assertEqual(lv['calibration_status'], 'UNCALIBRATED')
+
+    def test_calibrated_thresholds_and_live_camera_evidence(self):
+        m_res = self._run_mocked_verify(
+            sim=0.71, calibrated=True,
+            ver_status=FaceVerificationStatus.MATCH,
+            liveness_status=LivenessStatus.LIVE_EVIDENCE,
+            capture_source='camera',
+        )
+        mv = m_res.data['data']['verification']
+        self.assertEqual(mv['assessment_status'], 'MATCH THRESHOLD CALIBRATED')
+        self.assertEqual(mv['calibration_status'], 'CALIBRATED')
+        self.assertEqual(mv['liveness_display_status'], 'LIVE EVIDENCE')
+        self.assertFalse(mv['requires_override_reason'])
+
+        nm_res = self._run_mocked_verify(
+            sim=0.15, calibrated=True,
+            ver_status=FaceVerificationStatus.NO_MATCH,
+            liveness_status=LivenessStatus.LIVE_EVIDENCE,
+            capture_source='camera',
+        )
+        nmv = nm_res.data['data']['verification']
+        self.assertEqual(nmv['assessment_status'], 'NO MATCH THRESHOLD CALIBRATED')
+
+        nv_res = self._run_mocked_verify(
+            sim=0.65, calibrated=True,
+            ver_status=FaceVerificationStatus.LIVENESS_NOT_VERIFIED,
+            liveness_status=LivenessStatus.LIVENESS_NOT_VERIFIED,
+            capture_source='upload',
+        )
+        nvv = nv_res.data['data']['verification']
+        self.assertEqual(nvv['assessment_status'], 'NOT VERIFIED')
+        self.assertEqual(
+            nvv['liveness_display_explanation'],
+            'Liveness not verified — a static image cannot establish physical presence.',
+        )
+
+    def test_missing_model_weights_and_failed_inference(self):
+        miss_pipe = MagicMock()
+        miss_pipe.verify_bytes.side_effect = FaceModelUnavailableError('SFace SHA-256 mismatch during load.')
+        with patch('ai.face_verification.get_face_pipeline', return_value=miss_pipe):
+            selfie = SimpleUploadedFile('s1.jpg', _make_img_bytes('JPEG'), content_type='image/jpeg')
+            res_503 = self.client.post(
+                f'/api/face-verification/screenings/{self.screening_id}/verify/',
+                {'selfie': selfie, 'consent_given': 'true', 'capture_source': 'camera'},
+                format='multipart',
+            )
+        self.assertEqual(res_503.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        fv_503 = res_503.data['errors']['verification']
+        self.assertEqual(fv_503['assessment_status'], 'PROCESSING FAILED')
+        self.assertEqual(fv_503['liveness_display_status'], 'LIVENESS UNAVAILABLE')
+
+        boom_pipe = MagicMock()
+        boom_pipe.verify_bytes.side_effect = RuntimeError('Unexpected inference crash')
+        with patch('ai.face_verification.get_face_pipeline', return_value=boom_pipe):
+            selfie = SimpleUploadedFile('s2.jpg', _make_img_bytes('JPEG'), content_type='image/jpeg')
+            res_422 = self.client.post(
+                f'/api/face-verification/screenings/{self.screening_id}/verify/',
+                {'selfie': selfie, 'consent_given': 'true', 'capture_source': 'upload'},
+                format='multipart',
+            )
+        self.assertEqual(res_422.status_code, status.HTTP_422_UNPROCESSABLE_ENTITY)
+        fv_422 = res_422.data['errors']['verification']
+        self.assertEqual(fv_422['assessment_status'], 'PROCESSING FAILED')
+        self.assertNotIn('Unexpected inference crash', fv_422['error_message'])
