@@ -182,7 +182,7 @@ class TruForAdapter(BaseForensicModel):
         orig_h, orig_w = image_rgb.shape[:2]
         resized, scale = resize_for_inference(image_rgb, max_dim=self.max_image_dim)
         inf_h, inf_w = resized.shape[:2]
-        tensor = torch.from_numpy(np.ascontiguousarray(resized)).permute(2, 0, 1).float().div(255.0).unsqueeze(0)
+        tensor = torch.from_numpy(np.array(resized, dtype=np.uint8, copy=True)).permute(2, 0, 1).float().div(255.0).unsqueeze(0)
         return {
             'tensor': tensor,
             'original_size': (int(orig_w), int(orig_h)),

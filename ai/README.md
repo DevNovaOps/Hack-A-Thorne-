@@ -71,6 +71,10 @@ Outputs `localization_heatmap.png`, `reliability_map.png`, and JSON metadata con
 
 ## Important Limitations
 
+- **Official Checkpoint**: `trufor.pth.tar` (`268.5 MB`, extracted MD5: `55d7075dd1ff945e9c0f9437c5df9495` from official archive MD5 `7bee48f3476c75616c3c5721ab256ff8`).
+- **Measured Local Inference (`torch-2.16.0+cpu`, `timm-1.0.32`, 12-core CPU)**:
+  - Synthetic spliced JPEG (`768×512`, patch pasted at `[460, 220, 588, 348]`): localized to **`[459, 219, 589, 350]`** (`score=0.68848`, `peak_prob=0.9942`, `mean_prob=0.9311`, `mean_reliability=0.94063`, **`5,640 ms`**).
+  - Synthetic pristine PIL text JPEG (`768×512`): returned `score=0.54803` (`[64, 64, 225, 123]`, `5,669 ms`) — an honest false positive on synthetic sharp text reinforcing that TruFor requires human review and must never be used alone as proof of forgery.
 - TruFor was trained on natural and synthetic photography (`COCO`, `RAISE`, `CASIA`, etc.), **not** scanned identity-document templates. High-contrast borders, holographic laminates, security guillotines, or aggressive compression can produce false positives.
 - Outputs are statistical indicators requiring manual officer review — never standalone proof of forgery.
 - For PDF documents, the calling backend renders individual pages to images (`pdf_rendered_page`) before inference; TruFor does **not** directly analyze PDF container structures.
