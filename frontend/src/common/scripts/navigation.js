@@ -26,7 +26,7 @@ export const PUBLIC_NAV_LINKS = [
 export const SIDEBAR_WORKSPACE_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', path: '/dashboard', icon: 'Home' },
   { id: 'history', label: 'Screening History', path: '/history', icon: 'History' },
-  { id: 'cases', label: 'Cases', path: '/cases/CS-2025-0142', matchPrefix: '/cases', icon: 'FolderSearch' },
+  { id: 'cases', label: 'Cases', path: '/cases', matchPrefix: '/cases', icon: 'FolderSearch' },
   { id: 'analytics', label: 'Reports & Analytics', path: '/analytics', icon: 'BarChart3' },
   { id: 'watchlist', label: 'Watchlist', path: '/watchlist', icon: 'ShieldAlert' },
   { id: 'settings', label: 'Settings', path: '/profile', icon: 'Settings' },

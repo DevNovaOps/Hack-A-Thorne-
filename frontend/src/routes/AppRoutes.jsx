@@ -20,6 +20,7 @@ const FaceVerification = lazy(() => import('../pages/face-verification/FaceVerif
 const RiskAssessment = lazy(() => import('../pages/risk-assessment/RiskAssessment.jsx'));
 const ScreeningReport = lazy(() => import('../pages/screening-report/ScreeningReport.jsx'));
 const ScreeningHistory = lazy(() => import('../pages/screening-history/ScreeningHistory.jsx'));
+const Cases = lazy(() => import('../pages/cases/Cases.jsx'));
 const CaseDetails = lazy(() => import('../pages/case-details/CaseDetails.jsx'));
 const Analytics = lazy(() => import('../pages/analytics/Analytics.jsx'));
 const Watchlist = lazy(() => import('../pages/watchlist/Watchlist.jsx'));
@@ -56,6 +57,7 @@ export default function AppRoutes() {
         <Route path="/screening/risk-assessment" element={<ProtectedRoute><RiskAssessment /></ProtectedRoute>} />
         <Route path="/screening/report" element={<ProtectedRoute><ScreeningReport /></ProtectedRoute>} />
         <Route path="/history" element={<ProtectedRoute><ScreeningHistory /></ProtectedRoute>} />
+        <Route path="/cases" element={<ProtectedRoute><Cases /></ProtectedRoute>} />
         <Route path="/cases/:id" element={<ProtectedRoute><CaseDetails /></ProtectedRoute>} />
         <Route path="/analytics" element={<ProtectedRoute><Analytics /></ProtectedRoute>} />
         <Route path="/watchlist" element={<ProtectedRoute><Watchlist /></ProtectedRoute>} />

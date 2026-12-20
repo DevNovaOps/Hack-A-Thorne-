@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -7,77 +7,162 @@ import {
   CheckCircle2,
   Clock,
   Download,
-  FileText,
+  ExternalLink,
   FolderSearch,
-  MessageSquarePlus,
-  Share2,
+  RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   User,
 } from 'lucide-react';
 import DashboardLayout from '../../common/layouts/DashboardLayout';
 import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import Button from '../../common/components/Button/Button';
-import Modal from '../../common/components/Modal/Modal';
+import PrivatePersonPhoto from '../../common/components/PrivatePersonPhoto/PrivatePersonPhoto';
+import { fetchCaseDetailsBundle } from '../../services/caseService';
+import { downloadScreeningReportPdf } from '../../services/reportService';
+import { reviewWatchlistMatch, runWatchlistCheckForScreening } from '../../services/watchlistService';
 import { useScreening } from '../../hooks/useScreening';
-import { fetchCaseById } from '../../services/caseService';
-import { downloadJson, triggerPrintPdf } from '../../common/scripts/common';
-import { CASE_TABS } from './CaseDetails.js';
 import './CaseDetails.css';
+
+const TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'ocr', label: 'OCR & Validation' },
+  { id: 'forensics', label: 'Forensics' },
+  { id: 'biometrics', label: 'Face Verification' },
+  { id: 'risk', label: 'Risk & Report' },
+  { id: 'watchlist', label: 'Watchlist' },
+  { id: 'audit', label: 'Audit Trail' },
+];
 
 export default function CaseDetails() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { cases, addCaseNote, addToast } = useScreening();
-  const [fetchedCase, setFetchedCase] = useState(null);
+  const { addToast } = useScreening();
 
-  const localMatch = id
-    ? cases.find((c) => c.id === id || c.backendId === id || c.shortId === id) || null
-    : cases[0];
-  const activeCase = localMatch || fetchedCase;
+  const [bundle, setBundle] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [errorState, setErrorState] = useState(null);
+  const [activeTab, setActiveTab] = useState('overview');
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [wlBusy, setWlBusy] = useState(false);
+
+  const loadBundle = useCallback(async () => {
+    if (!id) {
+      setErrorState({ code: 404, message: 'No case identifier provided.' });
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setErrorState(null);
+    try {
+      const data = await fetchCaseDetailsBundle(id);
+      setBundle(data);
+    } catch (err) {
+      setBundle(null);
+      setErrorState({
+        code: err?.status || 404,
+        message: err?.message || `Case ${id} was not found.`,
+      });
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
 
   useEffect(() => {
-    if (!id || localMatch) return;
-    let cancelled = false;
-    fetchCaseById(id)
-      .then((item) => {
-        if (!cancelled && item) setFetchedCase(item);
-      })
-      .catch(() => {
-        // Case remains null -> renders Not Found UI
+    loadBundle();
+  }, [loadBundle]);
+
+  const caseItem = bundle?.caseItem || null;
+  const details = bundle?.details || null;
+  const wlMatches = bundle?.watchlistMatches || [];
+
+  const handleDownloadPdf = async () => {
+    if (!caseItem?.backendId) return;
+    setPdfBusy(true);
+    try {
+      const res = await downloadScreeningReportPdf(caseItem.backendId, caseItem.id);
+      addToast({ type: 'success', title: 'PDF Downloaded', message: `${res.filename} (${(res.size / 1024).toFixed(1)} KB)` });
+    } catch (err) {
+      addToast({ type: 'error', title: 'PDF Failed', message: err?.message || 'Unable to generate PDF report.' });
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
+  const handleRunWatchlist = async () => {
+    if (!caseItem?.backendId) return;
+    setWlBusy(true);
+    try {
+      const res = await runWatchlistCheckForScreening(caseItem.backendId);
+      addToast({
+        type: res.checked_match_count > 0 ? 'warning' : 'success',
+        title: 'Watchlist Check Complete',
+        message: `${res.checked_match_count} potential match(es) found against active alerts.`,
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [id, localMatch]);
+      await loadBundle();
+    } catch (err) {
+      addToast({ type: 'error', title: 'Check Failed', message: err?.message || 'Unable to run watchlist check.' });
+    } finally {
+      setWlBusy(false);
+    }
+  };
 
-  const [activeTab, setActiveTab] = useState('overview');
-  const [noteOpen, setNoteOpen] = useState(false);
-  const [noteText, setNoteText] = useState('');
-  const [evidenceFilter, setEvidenceFilter] = useState('All');
-  const [selectedEvidence, setSelectedEvidence] = useState(null);
+  const handleReviewMatch = async (matchId, review_status) => {
+    const notes = review_status === 'CONFIRMED'
+      ? 'Confirmed match after officer review.'
+      : 'Dismissed as false positive after officer review.';
+    try {
+      await reviewWatchlistMatch(matchId, { review_status, notes });
+      addToast({ type: 'info', title: 'Match Updated', message: `Watchlist match marked ${review_status}.` });
+      await loadBundle();
+    } catch (err) {
+      addToast({ type: 'error', title: 'Review Failed', message: err?.message || 'Unable to update match review.' });
+    }
+  };
 
-  if (!activeCase) {
+  if (loading) {
     return (
       <DashboardLayout
-        title="Case"
-        accentTitle="Not Found"
-        subtitle="The requested screening case ID could not be located."
+        title="Loading"
+        accentTitle="Case"
+        subtitle="Retrieving persisted screening evidence from the database..."
         breadcrumbs={[
           { label: 'Workspace', path: '/dashboard' },
-          { label: 'Cases', path: '/history' },
+          { label: 'Cases', path: '/cases' },
+          { label: id || '' },
+        ]}
+        bannerIcon={FolderSearch}
+      >
+        <section className="vs-card vs-case__panel">
+          <p>Loading case {id}...</p>
+        </section>
+      </DashboardLayout>
+    );
+  }
+
+  if (!caseItem || errorState) {
+    return (
+      <DashboardLayout
+        title={errorState?.code === 403 ? 'Access' : 'Case'}
+        accentTitle={errorState?.code === 403 ? 'Denied' : 'Not Found'}
+        subtitle="The requested screening case could not be opened."
+        breadcrumbs={[
+          { label: 'Workspace', path: '/dashboard' },
+          { label: 'Cases', path: '/cases' },
           { label: id || 'Unknown' },
         ]}
         bannerIcon={FolderSearch}
       >
         <section className="vs-card vs-case__panel">
-          <h2>Case {id} was not found</h2>
-          <p>
-            It may have been cleared from your local browser session or the case identifier is invalid.
-          </p>
-          <div>
-            <Button variant="primary" onClick={() => navigate('/history')}>
+          <h2>Case {id} — {errorState?.code === 403 ? 'Access Denied' : 'Not Found'}</h2>
+          <p>{errorState?.message || 'Verify the case identifier and try again.'}</p>
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <Button variant="primary" onClick={() => navigate('/cases')}>
               <ArrowLeft size={15} aria-hidden="true" />
-              <span>Return to Screening History</span>
+              <span>Return to Cases</span>
+            </Button>
+            <Button variant="secondary" onClick={() => navigate('/history')}>
+              <span>Screening History</span>
             </Button>
           </div>
         </section>
@@ -85,225 +170,132 @@ export default function CaseDetails() {
     );
   }
 
-  const handleAddNote = (e) => {
-    e.preventDefault();
-    if (!noteText.trim()) return;
-    addCaseNote(activeCase.id, noteText.trim());
-    setNoteText('');
-    setNoteOpen(false);
-    addToast({
-      type: 'success',
-      title: 'Case Note Added',
-      message: `Audit note appended to ${activeCase.id}.`,
-    });
-  };
-
-  const handleShare = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      addToast({
-        type: 'info',
-        title: 'Case Link Copied',
-        message: `${activeCase.id} reference URL copied to clipboard.`,
-      });
-    } catch {
-      addToast({
-        type: 'info',
-        title: 'Case Reference',
-        message: `Share case ID ${activeCase.id} (${window.location.pathname}).`,
-      });
-    }
-  };
-
-  const filteredEvidence =
-    evidenceFilter === 'All'
-      ? activeCase.evidence
-      : activeCase.evidence.filter((ev) => ev.kind === evidenceFilter);
+  const ocr = details?.ocr || {};
+  const val = details?.validation || {};
+  const forensics = details?.forensics || {};
+  const bio = details?.biometrics || {};
+  const risk = details?.risk_assessment || {};
+  const decision = details?.officer_decision || {};
+  const auditTrail = details?.audit_trail || [];
 
   return (
     <DashboardLayout
       title="Case"
       accentTitle="Details"
-      subtitle="Complete case information, forensic findings, evidence gallery, and officer timeline."
+      subtitle="Database-backed view linking document, OCR, forensics, biometrics, risk, watchlist, and audit trail."
       breadcrumbs={[
         { label: 'Workspace', path: '/dashboard' },
-        { label: 'Cases', path: '/history' },
-        { label: activeCase.id },
+        { label: 'Cases', path: '/cases' },
+        { label: caseItem.id },
       ]}
       bannerIcon={FolderSearch}
       headerActions={
         <>
-          <Button variant="secondary" size="sm" onClick={() => navigate('/history')}>
+          <Button variant="secondary" size="sm" onClick={() => navigate('/cases')}>
             <ArrowLeft size={14} aria-hidden="true" />
             <span>Back to Cases</span>
           </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => downloadJson(activeCase, `${activeCase.id}.json`)}
-          >
+          <Button variant="secondary" size="sm" onClick={loadBundle}>
+            <RefreshCw size={14} aria-hidden="true" />
+            <span>Refresh</span>
+          </Button>
+          <Button variant="primary" size="sm" onClick={handleDownloadPdf} disabled={pdfBusy}>
             <Download size={14} aria-hidden="true" />
-            <span>Download Case</span>
-          </Button>
-          <Button variant="secondary" size="sm" onClick={triggerPrintPdf}>
-            <FileText size={14} aria-hidden="true" />
-            <span>Print PDF</span>
-          </Button>
-          <Button variant="secondary" size="sm" onClick={handleShare}>
-            <Share2 size={14} aria-hidden="true" />
-            <span>Share</span>
-          </Button>
-          <Button variant="primary" size="sm" onClick={() => setNoteOpen(true)}>
-            <MessageSquarePlus size={14} aria-hidden="true" />
-            <span>Add Note</span>
+            <span>{pdfBusy ? 'Generating PDF...' : 'Download PDF Report'}</span>
           </Button>
         </>
       }
     >
-      {/* Case Header Strip */}
+      {/* Header Strip */}
       <section className="vs-card vs-card--glow-blue vs-case__header-card">
         <div className="vs-case__id-block">
           <div className="vs-case__id-row">
-            <h2>{activeCase.id}</h2>
-            <RiskBadge level={activeCase.status} />
+            <h2>{caseItem.id}</h2>
+            <RiskBadge level={caseItem.status} />
+            {caseItem.isStaleRisk && <RiskBadge level="Warning" label="Stale Risk" />}
           </div>
           <div className="vs-case__dates">
-            <span>
-              <Calendar size={14} aria-hidden="true" /> Created: {activeCase.screenedAt}
-            </span>
-            <span>
-              <Clock size={14} aria-hidden="true" /> Last Updated: {activeCase.updatedAt}
-            </span>
-            <span>
-              <User size={14} aria-hidden="true" /> Officer: {activeCase.officer}
-            </span>
+            <span><Calendar size={14} aria-hidden="true" /> Screened: {caseItem.screenedAt}</span>
+            <span><Clock size={14} aria-hidden="true" /> Updated: {caseItem.updatedAt}</span>
+            <span><User size={14} aria-hidden="true" /> Officer: {caseItem.officer}</span>
           </div>
         </div>
-
         <div className="vs-case__metrics-strip">
           <div className="vs-case__score-pill">
-            <span>Risk Score</span>
-            <strong>{activeCase.riskScore}/100</strong>
-            <RiskBadge level={activeCase.riskLevel} label={`${activeCase.riskLevel} Risk`} />
+            <span>Risk Index</span>
+            <strong>{caseItem.riskScore !== null ? `${caseItem.riskScore.toFixed(1)}/100` : 'N/A'}</strong>
+            <RiskBadge level={caseItem.riskLevel} label={caseItem.riskLevel} />
           </div>
           <div className="vs-case__decision-pill">
-            <span>Officer Decision</span>
-            <RiskBadge level={activeCase.decision} />
+            <span>Overall Officer Decision</span>
+            <RiskBadge level={caseItem.decision} />
           </div>
         </div>
       </section>
 
-      {/* Case Section Tabs */}
       <nav className="vs-tabs" aria-label="Case sections">
-        {CASE_TABS.map((tab) => (
+        {TABS.map((t) => (
           <button
-            key={tab.id}
+            key={t.id}
             type="button"
-            className={`vs-tab ${activeTab === tab.id ? 'is-active' : ''}`}
-            onClick={() => setActiveTab(tab.id)}
+            className={`vs-tab ${activeTab === t.id ? 'is-active' : ''}`}
+            onClick={() => setActiveTab(t.id)}
           >
-            {tab.label}
-            {tab.id === 'evidence' && ` (${activeCase.evidence.length})`}
-            {tab.id === 'notes' && ` (${activeCase.notes.length})`}
+            {t.label}
+            {t.id === 'watchlist' && wlMatches.length > 0 ? ` (${wlMatches.length})` : ''}
           </button>
         ))}
       </nav>
 
-      {/* Tab Content */}
       {activeTab === 'overview' && (
         <div className="vs-case__grid">
-          {/* Subject Information */}
           <section className="vs-card vs-card--glow-blue vs-case__panel">
             <div className="vs-card-head__title">
               <User size={18} aria-hidden="true" />
               <h3>Subject &amp; Document Information</h3>
             </div>
             <div className="vs-case__subject">
-              <img src={activeCase.portraitUrl} alt={activeCase.subjectName} />
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
+                <PrivatePersonPhoto
+                  photoUrl={caseItem.photoUrl}
+                  source={caseItem.photoSource}
+                  alt={caseItem.subjectName}
+                  size={104}
+                  rounded="square"
+                  thumb={false}
+                />
+                <small style={{ fontSize: '0.68rem', color: '#94a3b8' }}>
+                  {caseItem.photoSource === 'SELFIE'
+                    ? 'Submitted Selfie'
+                    : caseItem.photoSource === 'DOCUMENT_PORTRAIT'
+                      ? 'Document Portrait'
+                      : 'No photo available'}
+                </small>
+              </div>
               <dl className="vs-kv-list">
-                <div><dt>Full Name</dt><dd>{activeCase.subjectName}</dd></div>
-                <div><dt>Nationality</dt><dd>{activeCase.nationality}</dd></div>
-                <div><dt>Date of Birth</dt><dd>{activeCase.dob}</dd></div>
-                <div><dt>Gender</dt><dd>{activeCase.gender}</dd></div>
-                <div><dt>Document Type</dt><dd>{activeCase.documentType}</dd></div>
-                <div><dt>Document No.</dt><dd>{activeCase.documentNumber}</dd></div>
-                <div><dt>Expiry Date</dt><dd>{activeCase.expiryDate}</dd></div>
+                <div><dt>Full Name</dt><dd>{caseItem.subjectName}</dd></div>
+                <div><dt>Masked Doc No.</dt><dd>{caseItem.documentNumber}</dd></div>
+                <div><dt>Document Type</dt><dd>{caseItem.documentType}</dd></div>
+                <div><dt>Nationality</dt><dd>{caseItem.nationality}</dd></div>
+                <div><dt>Date of Birth</dt><dd>{caseItem.dob}</dd></div>
+                <div><dt>Expiry Date</dt><dd>{caseItem.expiryDate}</dd></div>
+                <div><dt>Screening ID</dt><dd>{caseItem.backendId}</dd></div>
               </dl>
             </div>
           </section>
 
-          {/* Screening Results */}
           <section className="vs-card vs-card--glow-purple vs-case__panel">
             <div className="vs-card-head__title">
               <ShieldCheck size={18} aria-hidden="true" />
-              <h3>Screening Results</h3>
+              <h3>Module Statuses</h3>
             </div>
             <ul className="vs-case__results-list">
-              <li>
-                <span><CheckCircle2 size={15} className="ok" /> Document Validation</span>
-                <RiskBadge level={activeCase.riskLevel === 'High' ? 'Failed' : 'Passed'} />
-              </li>
-              <li>
-                <span><CheckCircle2 size={15} className="ok" /> Tampering Detection</span>
-                <RiskBadge level={activeCase.riskScore > 35 ? 'Review' : 'Passed'} />
-              </li>
-              <li>
-                <span><CheckCircle2 size={15} className="ok" /> Face Verification</span>
-                <RiskBadge level={activeCase.riskLevel === 'High' ? 'Mismatch' : 'Matched'} />
-              </li>
-              <li>
-                <span><CheckCircle2 size={15} className="ok" /> Risk Assessment</span>
-                <RiskBadge level={activeCase.riskLevel} label={`${activeCase.riskScore}/100`} />
-              </li>
-            </ul>
-
-            <div className="vs-case__summary-box">
-              <strong>Case Summary</strong>
-              <p>{activeCase.summary}</p>
-              <div className="vs-case__tags">
-                {activeCase.tags.map((tag) => (
-                  <span key={tag}>{tag}</span>
-                ))}
-              </div>
-            </div>
-          </section>
-
-          {/* Key Findings */}
-          <section className="vs-card vs-case__panel">
-            <div className="vs-card-head__title">
-              <AlertTriangle size={18} aria-hidden="true" />
-              <h3>Key Findings</h3>
-            </div>
-            {activeCase.findings.length === 0 ? (
-              <p className="vs-case__empty-note">No anomalies or fraud indicators recorded.</p>
-            ) : (
-              <div className="vs-case__findings">
-                {activeCase.findings.map((f, idx) => (
-                  <div key={idx} className="vs-case__finding-item">
-                    <div className="vs-case__finding-top">
-                      <strong>{f.title}</strong>
-                      <RiskBadge level={f.severity} />
-                    </div>
-                    <p>{f.detail}</p>
-                    <small>Module: {f.module}</small>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Timeline */}
-          <section className="vs-card vs-case__panel">
-            <div className="vs-card-head__title">
-              <Clock size={18} aria-hidden="true" />
-              <h3>Case Timeline</h3>
-            </div>
-            <ul className="vs-case__timeline">
-              {activeCase.timeline.map((t, i) => (
-                <li key={i}>
-                  <span className="time">{t.time}</span>
-                  <span className="dot" aria-hidden="true" />
-                  <span className="desc">{t.event}</span>
+              {(details?.pipeline || []).map((stg) => (
+                <li key={stg.key}>
+                  <span>
+                    <CheckCircle2 size={14} className={stg.status === 'COMPLETED' ? 'ok' : ''} /> {stg.label}
+                  </span>
+                  <RiskBadge level={stg.status === 'COMPLETED' ? 'Passed' : stg.status === 'FAILED' ? 'Failed' : 'Pending'} label={String(stg.status).replaceAll('_', ' ')} />
                 </li>
               ))}
             </ul>
@@ -311,103 +303,164 @@ export default function CaseDetails() {
         </div>
       )}
 
-      {activeTab === 'evidence' && (
+      {activeTab === 'ocr' && (
         <section className="vs-card vs-case__panel">
-          <div className="vs-card-head">
-            <h3>Evidence Gallery</h3>
-            <div className="vs-chip-group">
-              {['All', 'Documents', 'Images', 'Reports'].map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  className={`vs-chip ${evidenceFilter === kind ? 'is-active' : ''}`}
-                  onClick={() => setEvidenceFilter(kind)}
-                >
-                  {kind}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {filteredEvidence.length === 0 ? (
-            <p className="vs-case__empty-note">No evidence files in this category.</p>
+          <h3>OCR Extraction &amp; Validation</h3>
+          {!ocr.available ? (
+            <p className="vs-case__empty-note">OCR extraction has not been completed for this screening.</p>
           ) : (
-            <div className="vs-case__evidence-grid">
-              {filteredEvidence.map((ev) => (
-                <button
-                  key={ev.id}
-                  type="button"
-                  className="vs-case__evidence-card"
-                  onClick={() => setSelectedEvidence(ev)}
-                >
-                  <div className="vs-case__evidence-thumb">
-                    <img src={ev.previewUrl || activeCase.portraitUrl} alt={ev.name} />
-                  </div>
-                  <strong>{ev.name}</strong>
-                  <span>{ev.kind} • {ev.size}</span>
-                </button>
-              ))}
+            <div className="vs-table-wrap">
+              <table className="vs-table">
+                <thead><tr><th>Field</th><th>Value (Masked)</th><th>Conf.</th><th>Extraction</th></tr></thead>
+                <tbody>
+                  {(ocr.fields || []).map((f, i) => (
+                    <tr key={`${f.field_name}-${i}`}>
+                      <td><strong>{f.field_label}</strong></td>
+                      <td>{f.value || 'NOT DETECTED'}</td>
+                      <td>{f.confidence !== null && f.confidence !== undefined ? `${Number(f.confidence).toFixed(1)}%` : '—'}</td>
+                      <td>{f.extraction_status}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <h4 style={{ marginTop: '16px' }}>Validation Rules ({val.passed || 0}/{val.total_rules || 0} passed)</h4>
+          {(val.rules || []).length === 0 ? (
+            <p className="vs-case__empty-note">No validation rules run yet.</p>
+          ) : (
+            <div className="vs-table-wrap">
+              <table className="vs-table">
+                <thead><tr><th>Rule</th><th>Status</th><th>Severity</th><th>Explanation</th></tr></thead>
+                <tbody>
+                  {val.rules.map((r) => (
+                    <tr key={r.id}>
+                      <td><strong>{r.rule_label}</strong></td>
+                      <td><RiskBadge level={r.validation_status === 'PASS' ? 'Passed' : r.validation_status === 'FAIL' ? 'Failed' : 'Pending'} label={r.validation_status} /></td>
+                      <td>{r.severity}</td>
+                      <td>{r.explanation}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
         </section>
       )}
 
-      {activeTab === 'results' && (
+      {activeTab === 'forensics' && (
         <section className="vs-card vs-case__panel">
-          <h3>Multi-Module Findings ({activeCase.id})</h3>
-          <div className="vs-case__findings">
-            {activeCase.findings.length > 0 ? (
-              activeCase.findings.map((f, idx) => (
-                <div key={idx} className="vs-case__finding-item">
+          <h3>Forensic Tampering Analysis</h3>
+          {!forensics.available ? (
+            <p className="vs-case__empty-note">Forensic analysis has not been run yet for this case.</p>
+          ) : (
+            <>
+              <div className="vs-table-wrap">
+                <table className="vs-table">
+                  <thead><tr><th>Technique</th><th>Status</th><th>Severity</th><th>Observation</th></tr></thead>
+                  <tbody>
+                    {(forensics.techniques || []).map((t, i) => (
+                      <tr key={`${t.detection_type}-${i}`}>
+                        <td><strong>{t.detection_type}</strong></td>
+                        <td>{t.status}</td>
+                        <td>{t.severity}</td>
+                        <td>{t.description}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {forensics.ai_forensic && (
+                <p style={{ marginTop: '12px', fontSize: '0.84rem' }}>
+                  <strong>AI Localization ({forensics.ai_forensic.model_name}):</strong> {forensics.ai_forensic.assessment} (page {forensics.ai_forensic.page_num}). {forensics.ai_forensic.raw_score_note}
+                </p>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      {activeTab === 'biometrics' && (
+        <section className="vs-card vs-case__panel">
+          <h3>Face Verification &amp; Officer Review</h3>
+          {!bio.available ? (
+            <p className="vs-case__empty-note">Face verification has not been executed for this case.</p>
+          ) : (
+            <div className="vs-case__subject">
+              <PrivatePersonPhoto
+                photoUrl={caseItem.photoUrl}
+                source={caseItem.photoSource}
+                alt={caseItem.subjectName}
+                size={120}
+                rounded="square"
+                thumb={false}
+              />
+              <dl className="vs-kv-list">
+                <div><dt>Raw Cosine Similarity</dt><dd>{bio.similarity_score !== null ? Number(bio.similarity_score).toFixed(4) : 'N/A'}</dd></div>
+                <div><dt>Interpretation</dt><dd>{bio.similarity_interpretation}</dd></div>
+                <div><dt>Calibration</dt><dd>{bio.calibration_status}</dd></div>
+                <div><dt>Image Quality</dt><dd>Doc: {bio.document_quality_label} · Selfie: {bio.selfie_quality_label}</dd></div>
+                <div><dt>Liveness</dt><dd>{bio.liveness_display_status}</dd></div>
+                <div><dt>Biometric Review Decision</dt><dd>{bio.officer_decision_label}{bio.reviewed_by_name ? ` (${bio.reviewed_by_name})` : ''}</dd></div>
+              </dl>
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeTab === 'risk' && (
+        <section className="vs-card vs-case__panel">
+          <div className="vs-card-head">
+            <h3>Composite Risk Assessment &amp; Decision</h3>
+            <Button size="sm" variant="secondary" onClick={handleDownloadPdf} disabled={pdfBusy}>
+              <Download size={13} aria-hidden="true" />
+              <span>PDF Report</span>
+            </Button>
+          </div>
+          {!risk.available ? (
+            <p className="vs-case__empty-note">Risk assessment has not been calculated yet.</p>
+          ) : (
+            <dl className="vs-kv-list" style={{ maxWidth: '720px' }}>
+              <div><dt>Risk Index</dt><dd>{risk.risk_index !== null ? `${Number(risk.risk_index).toFixed(1)}/100` : 'N/A'} ({risk.risk_classification})</dd></div>
+              <div><dt>Scoring Version</dt><dd>{risk.scoring_version}</dd></div>
+              <div><dt>Evidence Coverage</dt><dd>{Number(risk.evidence_coverage || 0).toFixed(1)}%</dd></div>
+              <div><dt>Recommendation</dt><dd>{risk.recommendation}</dd></div>
+              <div><dt>Overall Case Decision</dt><dd>{decision.overall_decision || decision.decision}</dd></div>
+              <div><dt>Biometric Review</dt><dd>{decision.biometric_review?.decision || 'NOT STARTED'}</dd></div>
+            </dl>
+          )}
+        </section>
+      )}
+
+      {activeTab === 'watchlist' && (
+        <section className="vs-card vs-case__panel">
+          <div className="vs-card-head">
+            <h3>
+              <ShieldAlert size={16} aria-hidden="true" /> Watchlist Cross-Check
+            </h3>
+            <Button variant="primary" size="sm" onClick={handleRunWatchlist} disabled={wlBusy}>
+              <RefreshCw size={14} aria-hidden="true" />
+              <span>{wlBusy ? 'Checking...' : 'Run Watchlist Check'}</span>
+            </Button>
+          </div>
+          {wlMatches.length === 0 ? (
+            <p className="vs-case__empty-note">No matches recorded against active watchlist alerts.</p>
+          ) : (
+            <div className="vs-case__findings">
+              {wlMatches.map((m) => (
+                <div key={m.id} className="vs-case__finding-item">
                   <div className="vs-case__finding-top">
-                    <strong>{f.title}</strong>
-                    <RiskBadge level={f.severity} />
+                    <strong>{m.watchlist_id} — {m.subject_name} ({m.document_number_masked || 'Name-only'})</strong>
+                    <RiskBadge level={m.severity === 'MEDIUM' ? 'Medium' : 'High'} label={m.match_type.replaceAll('_', ' ')} />
                   </div>
-                  <p>{f.detail}</p>
-                </div>
-              ))
-            ) : (
-              <p className="vs-case__empty-note">All automated checks cleared cleanly.</p>
-            )}
-          </div>
-        </section>
-      )}
-
-      {activeTab === 'timeline' && (
-        <section className="vs-card vs-case__panel">
-          <h3>Full Audit Timeline</h3>
-          <ul className="vs-case__timeline">
-            {activeCase.timeline.map((t, i) => (
-              <li key={i}>
-                <span className="time">{t.time}</span>
-                <span className="dot" aria-hidden="true" />
-                <span className="desc">{t.event}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {activeTab === 'notes' && (
-        <section className="vs-card vs-case__panel">
-          <div className="vs-card-head">
-            <h3>Officer Case Notes</h3>
-            <Button variant="primary" size="sm" onClick={() => setNoteOpen(true)}>
-              <MessageSquarePlus size={14} />
-              <span>Add Note</span>
-            </Button>
-          </div>
-          {activeCase.notes.length === 0 ? (
-            <p className="vs-case__empty-note">No officer notes added yet.</p>
-          ) : (
-            <div className="vs-case__notes-list">
-              {activeCase.notes.map((n) => (
-                <div key={n.id} className="vs-case__note-item">
-                  <div className="vs-case__note-meta">
-                    <strong>{n.author}</strong>
-                    <span>{n.time}</span>
-                  </div>
-                  <p>{n.text}</p>
+                  <p>{m.explanation}</p>
+                  <small>Similarity: {m.similarity_score.toFixed(2)} · Review Status: {m.review_status}</small>
+                  {m.review_status === 'PENDING_REVIEW' && (
+                    <div style={{ display: 'flex', gap: '8px', marginTop: '8px' }}>
+                      <Button size="sm" variant="primary" onClick={() => handleReviewMatch(m.id, 'CONFIRMED')}>Confirm</Button>
+                      <Button size="sm" variant="secondary" onClick={() => handleReviewMatch(m.id, 'DISMISSED')}>Dismiss</Button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -415,66 +468,43 @@ export default function CaseDetails() {
         </section>
       )}
 
-      <Modal
-        isOpen={noteOpen}
-        onClose={() => setNoteOpen(false)}
-        title={`Add Officer Note — ${activeCase.id}`}
-        subtitle="Record audit reasoning or secondary inspection observations"
-        maxWidth="500px"
-      >
-        <form onSubmit={handleAddNote} className="vs-case__note-form">
-          <label className="vs-field">
-            <span className="vs-field__label">Note *</span>
-            <textarea
-              rows={4}
-              required
-              className="vs-textarea"
-              value={noteText}
-              onChange={(e) => setNoteText(e.target.value)}
-              placeholder="Enter officer verification note..."
-              autoFocus
-            />
-          </label>
-          <div className="vs-modal-actions">
-            <Button variant="secondary" onClick={() => setNoteOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary">
-              Save Note
-            </Button>
-          </div>
-        </form>
-      </Modal>
-
-      <Modal
-        isOpen={Boolean(selectedEvidence)}
-        onClose={() => setSelectedEvidence(null)}
-        title={selectedEvidence ? `Artifact: ${selectedEvidence.name}` : ''}
-        subtitle={selectedEvidence ? `${selectedEvidence.kind} • ${selectedEvidence.size}` : ''}
-        maxWidth="540px"
-      >
-        {selectedEvidence && (
-          <div className="vs-case__evidence-preview">
-            <img
-              src={selectedEvidence.previewUrl || activeCase.portraitUrl}
-              alt={selectedEvidence.name}
-              style={{ width: '100%', maxHeight: '320px', objectFit: 'contain', borderRadius: '10px' }}
-            />
-            <div className="vs-modal-actions">
-              <Button
-                variant="secondary"
-                onClick={() => downloadJson({ caseId: activeCase.id, artifact: selectedEvidence }, `${selectedEvidence.name}.json`)}
-              >
-                <Download size={14} aria-hidden="true" />
-                <span>Download Metadata</span>
-              </Button>
-              <Button variant="primary" onClick={() => setSelectedEvidence(null)}>
-                Close
-              </Button>
+      {activeTab === 'audit' && (
+        <section className="vs-card vs-case__panel">
+          <h3>Audit Trail ({auditTrail.length})</h3>
+          {auditTrail.length === 0 ? (
+            <p className="vs-case__empty-note">No audit records available.</p>
+          ) : (
+            <div className="vs-table-wrap">
+              <table className="vs-table">
+                <thead><tr><th>Timestamp</th><th>Event</th><th>Actor</th><th>Entity</th></tr></thead>
+                <tbody>
+                  {auditTrail.map((ev) => (
+                    <tr key={ev.id}>
+                      <td>{ev.timestamp ? new Date(ev.timestamp).toLocaleString() : '—'}</td>
+                      <td><strong>{ev.event_type}</strong></td>
+                      <td>{ev.actor}</td>
+                      <td>{ev.entity_type}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+          )}
+          <div style={{ marginTop: '12px' }}>
+            <Button variant="secondary" size="sm" onClick={() => navigate('/screening/report')}>
+              <ExternalLink size={13} aria-hidden="true" />
+              <span>Open Full Screening Report</span>
+            </Button>
           </div>
-        )}
-      </Modal>
+        </section>
+      )}
+
+      {activeTab === 'overview' && wlMatches.length > 0 && (
+        <div className="vs-status-banner is-warning" role="alert" style={{ marginTop: '16px' }}>
+          <AlertTriangle size={16} aria-hidden="true" />
+          <span>{wlMatches.length} potential watchlist match(es) require officer review in the Watchlist tab.</span>
+        </div>
+      )}
     </DashboardLayout>
   );
 }
