@@ -18,14 +18,14 @@
 }
 
 .vs-feature-tile:hover {
-  transform: translateY(-3px);
-  border-color: var(--cyan);
-  box-shadow: var(--specular-edge), 0 16px 38px rgba(0, 217, 255, 0.14);
+  transform: translateY(-2px);
+  border-color: rgba(56, 189, 248, 0.44);
+  box-shadow: inset 0 1px 0 var(--specular-edge), 0 16px 36px -14px rgba(0, 217, 255, 0.18);
 }
 
 [data-theme='light'] .vs-feature-tile:hover {
-  border-color: var(--primary-blue);
-  box-shadow: var(--specular-edge), 0 16px 34px rgba(7, 91, 238, 0.12);
+  border-color: rgba(7, 91, 238, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.96), 0 16px 34px -14px rgba(7, 91, 238, 0.15);
 }
 
 .vs-feature-tile__body {
@@ -47,14 +47,15 @@
 .vs-feature-tile__go {
   color: var(--muted-text);
   margin-top: 2px;
-  opacity: 0;
-  transition: opacity var(--duration-fast), transform var(--duration-fast);
+  opacity: 0.45;
+  flex-shrink: 0;
+  transition: opacity var(--duration-fast), transform var(--duration-fast), color var(--duration-fast);
 }
 
 .vs-feature-tile:hover .vs-feature-tile__go {
   opacity: 1;
   transform: translateX(2px);
-  color: var(--cyan);
+  color: var(--accent-text);
 }
 
 @media (max-width: 1200px) {

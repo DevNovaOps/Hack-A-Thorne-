@@ -119,7 +119,7 @@ export default function Analytics() {
       }
     >
       {error && (
-        <div className="vs-auth-alert is-error" role="alert" style={{ marginBottom: '16px' }}>
+        <div className="vs-auth-alert is-error" role="alert">
           {error}
         </div>
       )}
@@ -164,30 +164,39 @@ export default function Analytics() {
                 No screening trend records in this date window yet.
               </p>
             ) : (
-              <ResponsiveContainer width="100%" height={240}>
-                <AreaChart data={trendData} margin={{ top: 10, right: 12, left: -16, bottom: 0 }}>
+              <ResponsiveContainer width="100%" height={264}>
+                <AreaChart data={trendData} margin={{ top: 12, right: 16, left: -16, bottom: 0 }}>
                   <defs>
                     <linearGradient id="anBlue" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#2589FF" stopOpacity={0.35} />
+                      <stop offset="0%" stopColor="#38BDF8" stopOpacity={0.32} />
                       <stop offset="100%" stopColor="#2589FF" stopOpacity={0} />
                     </linearGradient>
+                    <linearGradient id="anGreen" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#22C985" stopOpacity={0.22} />
+                      <stop offset="100%" stopColor="#22C985" stopOpacity={0} />
+                    </linearGradient>
+                    <linearGradient id="anAmber" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#FFB020" stopOpacity={0.18} />
+                      <stop offset="100%" stopColor="#FFB020" stopOpacity={0} />
+                    </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" />
-                  <XAxis dataKey="date" tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
-                  <YAxis allowDecimals={false} tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
+                  <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--border-subtle)" />
+                  <XAxis dataKey="date" axisLine={false} tickLine={false} tick={{ fill: 'var(--secondary-text)', fontSize: 11.5 }} />
+                  <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: 'var(--secondary-text)', fontSize: 11.5 }} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: 'var(--card-background)',
                       borderColor: 'var(--border-color)',
-                      borderRadius: '10px',
+                      borderRadius: '12px',
+                      boxShadow: '0 12px 28px rgba(2, 6, 23, 0.35)',
                       color: 'var(--primary-text)',
                     }}
                     itemStyle={{ color: 'var(--primary-text)' }}
                   />
-                  <Legend />
-                  <Area type="monotone" dataKey="total" name="Total Screenings" stroke="#2589FF" strokeWidth={2.4} fill="url(#anBlue)" />
-                  <Area type="monotone" dataKey="cleared" name="Completed" stroke="#22C985" strokeWidth={2} fill="none" />
-                  <Area type="monotone" dataKey="flagged" name="Pending / Failed" stroke="#FFB020" strokeWidth={2} fill="none" />
+                  <Legend wrapperStyle={{ paddingTop: '10px', fontSize: '0.8rem' }} />
+                  <Area type="monotone" dataKey="total" name="Total Screenings" stroke="#38BDF8" strokeWidth={2.5} activeDot={{ r: 5 }} fill="url(#anBlue)" />
+                  <Area type="monotone" dataKey="cleared" name="Completed" stroke="#22C985" strokeWidth={2.2} activeDot={{ r: 4.5 }} fill="url(#anGreen)" />
+                  <Area type="monotone" dataKey="flagged" name="Pending / Failed" stroke="#FFB020" strokeWidth={2.2} activeDot={{ r: 4.5 }} fill="url(#anAmber)" />
                 </AreaChart>
               </ResponsiveContainer>
             )}
@@ -244,14 +253,15 @@ export default function Analytics() {
             ) : (
               <ResponsiveContainer width="100%" height={200}>
                 <BarChart data={docDistribution} margin={{ top: 10, right: 10, left: -16, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" />
-                  <XAxis dataKey="name" tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
-                  <YAxis allowDecimals={false} tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
+                  <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--border-subtle)" />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
+                  <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: 'var(--card-background)',
                       borderColor: 'var(--border-color)',
-                      borderRadius: '10px',
+                      borderRadius: '12px',
+                      boxShadow: 'var(--card-shadow)',
                       color: 'var(--primary-text)',
                     }}
                     itemStyle={{ color: 'var(--primary-text)' }}

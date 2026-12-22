@@ -22,7 +22,6 @@
   grid-template-columns: 1.05fr 1fr;
   gap: 20px;
   align-items: stretch;
-  margin-bottom: 20px;
 }
 
 .vs-risk__right-stack {
@@ -101,27 +100,27 @@
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.04em;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  color: #cbd5e1;
+  border: 1px solid var(--border-color);
+  color: var(--neutral-text);
   background: rgba(148, 163, 184, 0.12);
 }
 
 .vs-risk__class-badge.is-success {
-  border-color: rgba(16, 185, 129, 0.45);
-  color: #34d399;
-  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.38);
+  color: var(--success-text);
+  background: rgba(16, 185, 129, 0.12);
 }
 
 .vs-risk__class-badge.is-warning {
-  border-color: rgba(245, 158, 11, 0.5);
-  color: #fbbf24;
-  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.42);
+  color: var(--warning-text);
+  background: rgba(245, 158, 11, 0.12);
 }
 
 .vs-risk__class-badge.is-danger {
-  border-color: rgba(239, 68, 68, 0.5);
-  color: #f87171;
-  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.42);
+  color: var(--danger-text);
+  background: rgba(239, 68, 68, 0.12);
 }
 
 .vs-risk__meta-grid {
@@ -167,34 +166,34 @@
   font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid var(--border-color);
   background: rgba(148, 163, 184, 0.1);
-  color: #cbd5e1;
+  color: var(--neutral-text);
   white-space: nowrap;
 }
 
 .vs-risk__pill.is-success {
-  border-color: rgba(16, 185, 129, 0.45);
-  background: rgba(16, 185, 129, 0.14);
-  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.38);
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--success-text);
 }
 
 .vs-risk__pill.is-warning {
-  border-color: rgba(245, 158, 11, 0.5);
-  background: rgba(245, 158, 11, 0.14);
-  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.42);
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--warning-text);
 }
 
 .vs-risk__pill.is-danger {
-  border-color: rgba(239, 68, 68, 0.5);
-  background: rgba(239, 68, 68, 0.14);
-  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.42);
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--danger-text);
 }
 
 .vs-risk__pill.is-info {
-  border-color: rgba(0, 217, 255, 0.45);
-  background: rgba(0, 217, 255, 0.12);
-  color: var(--cyan);
+  border-color: rgba(56, 189, 248, 0.38);
+  background: rgba(0, 217, 255, 0.1);
+  color: var(--accent-text);
 }
 
 .vs-risk__rec-banner {
@@ -203,26 +202,26 @@
   gap: 10px;
   padding: 12px 14px;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid var(--border-color);
   background: rgba(148, 163, 184, 0.08);
   font-size: 0.92rem;
 }
 
 .vs-risk__rec-banner.is-success {
-  border-color: rgba(16, 185, 129, 0.45);
-  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.38);
+  color: var(--success-text);
   background: rgba(16, 185, 129, 0.1);
 }
 
 .vs-risk__rec-banner.is-warning {
-  border-color: rgba(245, 158, 11, 0.5);
-  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.42);
+  color: var(--warning-text);
   background: rgba(245, 158, 11, 0.1);
 }
 
 .vs-risk__rec-banner.is-danger {
-  border-color: rgba(239, 68, 68, 0.5);
-  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.42);
+  color: var(--danger-text);
   background: rgba(239, 68, 68, 0.1);
 }
 
@@ -263,7 +262,7 @@
 }
 
 .vs-risk__section-wrap {
-  margin-bottom: 20px;
+  margin-bottom: 0;
 }
 
 .vs-risk__section-title {
@@ -350,9 +349,9 @@
   gap: 10px;
   padding: 14px;
   border-radius: 10px;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  border: 1px solid rgba(16, 185, 129, 0.34);
   background: rgba(16, 185, 129, 0.08);
-  color: #34d399;
+  color: var(--success-text);
   font-size: 0.84rem;
 }
 
@@ -387,7 +386,7 @@
   font-family: var(--font-display);
   font-size: 0.82rem;
   font-weight: 700;
-  color: #fb923c;
+  color: var(--warning-text);
   white-space: nowrap;
 }
 
@@ -447,14 +446,14 @@
 }
 
 .vs-risk__req {
-  color: #fbbf24;
+  color: var(--warning-text);
 }
 
 .vs-risk__notes {
   width: 100%;
   border-radius: 8px;
   border: 1px solid var(--border-color);
-  background: var(--card-background);
+  background: var(--surface-inset);
   color: var(--primary-text);
   padding: 9px 11px;
   font-size: 0.82rem;
@@ -470,12 +469,12 @@
 
 .vs-risk__err-text {
   font-size: 0.76rem;
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 .vs-risk__ok-text {
   font-size: 0.76rem;
-  color: #34d399;
+  color: var(--success-text);
 }
 
 .vs-risk__modal-body {

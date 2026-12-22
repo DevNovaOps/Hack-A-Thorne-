@@ -10,7 +10,7 @@ export default function DataTable({
   emptyMessage = 'No records match the current filter.',
 }) {
   return (
-    <div className="vs-table-wrap">
+    <div className="vs-table-wrap" role="region" aria-label="Data table" tabIndex={0}>
       <table className="vs-table">
         <thead>
           <tr>

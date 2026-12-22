@@ -47,7 +47,7 @@
   background: var(--card-surface-alt);
   backdrop-filter: blur(14px) saturate(155%);
   -webkit-backdrop-filter: blur(14px) saturate(155%);
-  box-shadow: var(--specular-edge);
+  box-shadow: inset 0 1px 0 var(--specular-edge);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -68,10 +68,11 @@
 }
 
 .vs-case__panel {
-  padding: 20px;
+  padding: 22px 24px;
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
 }
 
 .vs-case__subject {
@@ -117,7 +118,7 @@
 }
 
 .vs-case__results-list .ok {
-  color: var(--success);
+  color: var(--success-text);
 }
 
 .vs-case__summary-box {
@@ -200,11 +201,8 @@
 
 .vs-case__timeline .time {
   font-weight: 700;
-  color: var(--cyan);
-}
-
-[data-theme='light'] .vs-case__timeline .time {
-  color: var(--primary-blue);
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
 }
 
 .vs-case__timeline .dot {

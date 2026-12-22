@@ -1,7 +1,7 @@
 .vs-footer {
   border-top: 1px solid var(--border-color);
   background: var(--secondary-background);
-  padding: 48px 0 24px;
+  padding: 52px 0 28px;
 }
 
 .vs-footer__grid {

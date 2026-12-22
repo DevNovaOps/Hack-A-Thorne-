@@ -13,7 +13,6 @@ import {
 } from 'lucide-react';
 import DashboardLayout from '../../common/layouts/DashboardLayout';
 import StatCard from '../../common/components/StatCard/StatCard';
-import SearchBar from '../../common/components/SearchBar/SearchBar';
 import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import DataTable from '../../common/components/DataTable/DataTable';
 import Button from '../../common/components/Button/Button';
@@ -37,7 +36,6 @@ export default function ScreeningHistory() {
   const navigate = useNavigate();
   const { cases, addToast } = useScreening();
 
-  const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [riskFilter, setRiskFilter] = useState('All');
   const [docFilter, setDocFilter] = useState('All');
@@ -53,16 +51,10 @@ export default function ScreeningHistory() {
   }, [cases]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
     const list = cases.filter((c) => {
       const okStatus = statusFilter === 'All' || c.status === statusFilter;
       const okRisk = riskFilter === 'All' || c.riskLevel === riskFilter;
       const okDoc = docFilter === 'All' || c.documentType === docFilter;
-      const okQ =
-        !q ||
-        String(c.id || '').toLowerCase().includes(q) ||
-        String(c.subjectName || '').toLowerCase().includes(q) ||
-        String(c.documentNumber || '').toLowerCase().includes(q);
 
       let okDate = true;
       if (dateFilter !== 'all' && latestCaseTimeMs > 0) {
@@ -71,7 +63,7 @@ export default function ScreeningHistory() {
         okDate = latestCaseTimeMs - ts <= maxDays * 24 * 60 * 60 * 1000;
       }
 
-      return okStatus && okRisk && okDoc && okQ && okDate;
+      return okStatus && okRisk && okDoc && okDate;
     });
 
     return [...list].sort((a, b) => {
@@ -81,7 +73,7 @@ export default function ScreeningHistory() {
       }
       return String(a[sortKey] || '').localeCompare(String(b[sortKey] || '')) * factor;
     });
-  }, [cases, query, statusFilter, riskFilter, docFilter, dateFilter, latestCaseTimeMs, sortKey, sortDir]);
+  }, [cases, statusFilter, riskFilter, docFilter, dateFilter, latestCaseTimeMs, sortKey, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -97,7 +89,6 @@ export default function ScreeningHistory() {
   };
 
   const handleResetFilters = () => {
-    setQuery('');
     setStatusFilter('All');
     setRiskFilter('All');
     setDocFilter('All');
@@ -207,7 +198,7 @@ export default function ScreeningHistory() {
     <DashboardLayout
       title="Screening"
       accentTitle="History"
-      subtitle="Search, filter, sort, and export past document screening records."
+      subtitle="Filter, sort, and export past document screening records."
       breadcrumbs={[
         { label: 'Workspace', path: '/dashboard' },
         { label: 'Screening History' },
@@ -303,18 +294,6 @@ export default function ScreeningHistory() {
             ))}
           </select>
         </label>
-
-        <div className="vs-hist__search-col">
-          <span>Search</span>
-          <SearchBar
-            value={query}
-            onChange={(val) => {
-              setQuery(val);
-              setPage(1);
-            }}
-            placeholder="Search by name, document number, or case ID..."
-          />
-        </div>
       </section>
 
       {/* Summary KPIs */}

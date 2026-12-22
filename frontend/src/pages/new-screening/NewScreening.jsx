@@ -22,7 +22,12 @@ import { formatFileSize } from '../../common/scripts/common';
 import { useScreening } from '../../hooks/useScreening';
 import { uploadDocumentFile } from '../../services/documentService';
 import { startDocumentScreening } from '../../services/screeningService';
-import { DOCUMENT_CATEGORIES, SCREENING_TYPES, UPLOAD_GUIDELINES } from './NewScreening.js';
+import {
+  DOCUMENT_CATEGORIES,
+  DOCUMENT_GUIDELINES,
+  SCREENING_TYPES,
+  UPLOAD_GUIDELINES,
+} from './NewScreening.js';
 import './NewScreening.css';
 
 const CATEGORY_ICONS = {
@@ -204,6 +209,16 @@ export default function NewScreening() {
     }
   };
 
+  const activeCategory = uploadedFile?.category || selectedCategory;
+  const activeCategoryMeta =
+    DOCUMENT_CATEGORIES.find((cat) => cat.id === activeCategory) || DOCUMENT_CATEGORIES[0];
+  const ActiveGuideIcon = CATEGORY_ICONS[activeCategoryMeta.icon] || BookOpen;
+  const activeGuide = DOCUMENT_GUIDELINES[activeCategory] || {
+    badgeLabel: activeCategory.toUpperCase(),
+    title: `${activeCategory} guidelines`,
+    tips: UPLOAD_GUIDELINES,
+  };
+
   return (
     <DashboardLayout
       title="New"
@@ -232,7 +247,7 @@ export default function NewScreening() {
             <div className="vs-doc-categories__row">
               {DOCUMENT_CATEGORIES.map((cat) => {
                 const Icon = CATEGORY_ICONS[cat.icon] || BookOpen;
-                const active = (uploadedFile?.category || selectedCategory) === cat.id;
+                const active = activeCategory === cat.id;
                 return (
                   <button
                     key={cat.id}
@@ -322,16 +337,16 @@ export default function NewScreening() {
           <section className="vs-card vs-card--glow-purple vs-new-screening__guide-card">
             <div className="vs-card-head__title">
               <Layers size={18} aria-hidden="true" />
-              <h2>Document guidelines</h2>
+              <h2>{activeGuide.title}</h2>
             </div>
 
             <div className="vs-guide-content">
               <div className="vs-guide-passport-icon" aria-hidden="true">
-                <BookOpen size={34} />
-                <span>PASSPORT</span>
+                <ActiveGuideIcon size={34} />
+                <span>{activeGuide.badgeLabel}</span>
               </div>
               <ul className="vs-guide-list">
-                {UPLOAD_GUIDELINES.map((item) => (
+                {activeGuide.tips.map((item) => (
                   <li key={item}>
                     <CheckCircle2 size={15} aria-hidden="true" />
                     <span>{item}</span>

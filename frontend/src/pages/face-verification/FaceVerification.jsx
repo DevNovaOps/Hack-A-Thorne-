@@ -532,7 +532,7 @@ export default function FaceVerification() {
       </section>
 
       {errorMsg && (
-        <div className="vs-status-banner is-error" role="alert" style={{ marginBottom: '16px' }}>
+        <div className="vs-status-banner is-error" role="alert">
           <AlertTriangle size={18} aria-hidden="true" />
           <span>{errorMsg}</span>
         </div>

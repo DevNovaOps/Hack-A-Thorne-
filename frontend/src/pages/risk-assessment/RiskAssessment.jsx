@@ -294,19 +294,19 @@ export default function RiskAssessment() {
       <ScreeningStepper currentStep={7} />
 
       {errorMsg && (
-        <div className="vs-status-banner is-error" role="alert" style={{ marginBottom: '16px' }}>
+        <div className="vs-status-banner is-error" role="alert">
           <AlertTriangle size={18} aria-hidden="true" />
           <span>{errorMsg}</span>
         </div>
       )}
       {pdfNotice && (
-        <div className="vs-status-banner is-success" role="status" style={{ marginBottom: '16px' }}>
+        <div className="vs-status-banner is-success" role="status">
           <CheckCircle2 size={18} aria-hidden="true" />
           <span>{pdfNotice}</span>
         </div>
       )}
       {assessment && (assessment.is_outdated_methodology || assessment.is_stale) && (
-        <div className="vs-status-banner is-warning" role="alert" style={{ marginBottom: '16px' }}>
+        <div className="vs-status-banner is-warning" role="alert">
           <AlertTriangle size={18} aria-hidden="true" />
           <span>
             {assessment.is_outdated_methodology

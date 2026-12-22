@@ -21,7 +21,7 @@
   background: var(--card-surface-alt);
   backdrop-filter: blur(14px) saturate(155%);
   -webkit-backdrop-filter: blur(14px) saturate(155%);
-  box-shadow: var(--specular-edge);
+  box-shadow: inset 0 1px 0 var(--specular-edge);
   color: var(--primary-text);
   font-size: 0.85rem;
   transition:
@@ -32,7 +32,7 @@
 .vs-searchbar__input:focus {
   outline: none;
   border-color: var(--primary-blue);
-  box-shadow: 0 0 0 3px rgba(37, 137, 255, 0.16), var(--specular-edge);
+  box-shadow: 0 0 0 3px rgba(37, 137, 255, 0.16), inset 0 1px 0 var(--specular-edge);
 }
 
 .vs-searchbar__kbd {

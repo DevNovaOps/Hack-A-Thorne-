@@ -264,7 +264,7 @@ export default function CaseDetails() {
                   rounded="square"
                   thumb={false}
                 />
-                <small style={{ fontSize: '0.68rem', color: '#94a3b8' }}>
+                <small style={{ fontSize: '0.68rem', color: 'var(--muted-text)' }}>
                   {caseItem.photoSource === 'SELFIE'
                     ? 'Submitted Selfie'
                     : caseItem.photoSource === 'DOCUMENT_PORTRAIT'

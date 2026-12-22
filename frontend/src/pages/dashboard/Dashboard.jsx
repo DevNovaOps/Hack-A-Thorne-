@@ -24,7 +24,6 @@ import {
 import DashboardLayout from '../../common/layouts/DashboardLayout';
 import StatCard from '../../common/components/StatCard/StatCard';
 import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
-import SearchBar from '../../common/components/SearchBar/SearchBar';
 import DataTable from '../../common/components/DataTable/DataTable';
 import Button from '../../common/components/Button/Button';
 import PrivatePersonPhoto from '../../common/components/PrivatePersonPhoto/PrivatePersonPhoto';
@@ -44,7 +43,6 @@ export default function Dashboard() {
   const navigate = useNavigate();
   const { cases } = useScreening();
   const [range, setRange] = useState('7d');
-  const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [metrics, setMetrics] = useState(null);
   const [metricsError, setMetricsError] = useState('');
@@ -81,18 +79,8 @@ export default function Dashboard() {
   const totalDocs = metrics?.summary?.total_documents ?? 0;
 
   const filteredCases = useMemo(() => {
-    return cases.filter((c) => {
-      const matchesStatus = statusFilter === 'All' || c.status === statusFilter;
-      const q = searchQuery.trim().toLowerCase();
-      const matchesQuery =
-        !q ||
-        String(c.id || '').toLowerCase().includes(q) ||
-        String(c.shortId || '').toLowerCase().includes(q) ||
-        String(c.subjectName || '').toLowerCase().includes(q) ||
-        String(c.documentType || '').toLowerCase().includes(q);
-      return matchesStatus && matchesQuery;
-    });
-  }, [cases, statusFilter, searchQuery]);
+    return cases.filter((c) => statusFilter === 'All' || c.status === statusFilter);
+  }, [cases, statusFilter]);
 
   const columns = [
     {
@@ -175,7 +163,7 @@ export default function Dashboard() {
       }
     >
       {metricsError && (
-        <div className="vs-auth-alert is-error" role="alert" style={{ marginBottom: '16px' }}>
+        <div className="vs-auth-alert is-error" role="alert">
           {metricsError}
         </div>
       )}
@@ -215,18 +203,23 @@ export default function Dashboard() {
                 <AreaChart data={activityData} margin={{ top: 10, right: 12, left: -18, bottom: 0 }}>
                   <defs>
                     <linearGradient id="dashAreaBlue" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#00D9FF" stopOpacity={0.35} />
+                      <stop offset="0%" stopColor="#38BDF8" stopOpacity={0.32} />
                       <stop offset="100%" stopColor="#2589FF" stopOpacity={0} />
                     </linearGradient>
+                    <linearGradient id="dashAreaAmber" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#FFB020" stopOpacity={0.18} />
+                      <stop offset="100%" stopColor="#FFB020" stopOpacity={0} />
+                    </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" />
-                  <XAxis dataKey="day" tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
-                  <YAxis allowDecimals={false} tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
+                  <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="var(--border-subtle)" />
+                  <XAxis dataKey="day" axisLine={false} tickLine={false} tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
+                  <YAxis allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: 'var(--secondary-text)', fontSize: 11 }} />
                   <Tooltip
                     contentStyle={{
                       backgroundColor: 'var(--card-background)',
                       borderColor: 'var(--border-color)',
-                      borderRadius: '10px',
+                      borderRadius: '12px',
+                      boxShadow: 'var(--card-shadow)',
                       color: 'var(--primary-text)',
                     }}
                     itemStyle={{ color: 'var(--primary-text)' }}
@@ -235,8 +228,9 @@ export default function Dashboard() {
                     type="monotone"
                     dataKey="screened"
                     name="Screened"
-                    stroke="#00D9FF"
+                    stroke="#38BDF8"
                     strokeWidth={2.5}
+                    activeDot={{ r: 5 }}
                     fill="url(#dashAreaBlue)"
                   />
                   <Area
@@ -244,8 +238,9 @@ export default function Dashboard() {
                     dataKey="flagged"
                     name="Pending / Failed"
                     stroke="#FFB020"
-                    strokeWidth={2}
-                    fill="none"
+                    strokeWidth={2.2}
+                    activeDot={{ r: 4.5 }}
+                    fill="url(#dashAreaAmber)"
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -344,13 +339,6 @@ export default function Dashboard() {
             <h2 className="vs-dash__section-title">Recent screenings</h2>
 
             <div className="vs-dash__table-controls">
-              <div className="vs-dash__search">
-                <SearchBar
-                  value={searchQuery}
-                  onChange={setSearchQuery}
-                  placeholder="Search by case ID or name..."
-                />
-              </div>
               <select
                 className="vs-select"
                 value={statusFilter}

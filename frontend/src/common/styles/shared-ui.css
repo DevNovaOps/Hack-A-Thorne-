@@ -13,59 +13,67 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  color: var(--cyan);
-}
-
-[data-theme='light'] .vs-card-head__title {
-  color: var(--primary-blue);
+  color: var(--accent-text);
 }
 
 .vs-card-head__title h2,
 .vs-card-head__title h3 {
   font-size: 1rem;
   font-weight: 700;
+  letter-spacing: -0.01em;
   color: var(--primary-text);
 }
 
 /* Shared Selects, Pills & Chips */
 .vs-select {
-  height: 36px;
+  height: 38px;
   padding: 0 12px;
   border-radius: 10px;
-  border: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-color);
   background: var(--card-surface-alt);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   color: var(--primary-text);
   font-size: 0.82rem;
   font-weight: 600;
-  transition: border-color var(--duration-fast);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+[data-theme='dark'] .vs-select option,
+[data-theme='dark'] .vs-field__input option {
+  background-color: #0c162b;
+  color: #f1f5f9;
 }
 
 .vs-select:hover {
   border-color: var(--primary-blue);
 }
 
-.vs-select:focus {
+.vs-select:focus-visible {
   outline: none;
   border-color: var(--primary-blue);
+  box-shadow: 0 0 0 3px rgba(37, 137, 255, 0.2);
 }
 
 .vs-demo-pill {
   padding: 5px 12px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(0, 217, 255, 0.42);
-  background: rgba(0, 217, 255, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  background: rgba(0, 217, 255, 0.1);
   backdrop-filter: blur(10px);
-  color: var(--cyan);
-  font-size: 0.76rem;
+  color: var(--accent-text);
+  font-size: 0.74rem;
   font-weight: 700;
+  letter-spacing: 0.01em;
   white-space: nowrap;
 }
 
 [data-theme='light'] .vs-demo-pill {
-  color: var(--primary-blue);
-  border-color: rgba(7, 91, 238, 0.28);
+  border-color: rgba(7, 91, 238, 0.24);
   background: rgba(7, 91, 238, 0.08);
 }
 
@@ -101,49 +109,62 @@
 
 /* Shared Tab Bar */
 .vs-tabs {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 5px;
-  border-radius: 13px;
-  background: var(--glass-background);
-  border: 1px solid var(--border-subtle);
-  backdrop-filter: blur(16px);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(12, 21, 40, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   align-self: flex-start;
 }
 
+[data-theme='light'] .vs-tabs {
+  background: rgba(241, 245, 249, 0.92);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
 .vs-tab {
-  height: 36px;
-  padding: 0 15px;
+  height: 34px;
+  padding: 0 16px;
   border-radius: 9px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--secondary-text);
-  font-size: 0.83rem;
+  font-size: 0.82rem;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  cursor: pointer;
   transition: all var(--duration-fast) var(--ease-standard);
 }
 
 .vs-tab:hover {
   color: var(--primary-text);
-  background: var(--hover-overlay);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+[data-theme='light'] .vs-tab:hover {
+  background: rgba(255, 255, 255, 0.65);
 }
 
 .vs-tab.is-active {
-  background: var(--accent-primary-gradient);
-  color: #ffffff;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 6px 18px rgba(7, 91, 238, 0.25);
+  background: #ffffff;
+  color: #075bee;
+  border-color: rgba(15, 23, 42, 0.06);
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.16);
 }
 
 [data-theme='dark'] .vs-tab.is-active {
+  background: linear-gradient(135deg, rgba(255, 138, 61, 0.24) 0%, rgba(255, 94, 26, 0.12) 100%);
+  border-color: rgba(255, 138, 61, 0.52);
+  color: #ffffff;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 0 20px rgba(255, 138, 61, 0.35);
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 16px -4px rgba(255, 138, 61, 0.34);
 }
 
 /* Shared KPI Grids */
@@ -238,30 +259,40 @@
 
 /* Shared Alert Banners */
 .vs-status-banner {
-  padding: 13px 15px;
+  padding: 13px 16px;
   border-radius: 12px;
   display: flex;
   align-items: flex-start;
   gap: 11px;
+  font-size: 0.85rem;
+  line-height: 1.45;
   border: 1px solid transparent;
 }
 
-.vs-status-banner.is-warn {
-  background: rgba(255, 176, 32, 0.12);
-  border-color: rgba(255, 176, 32, 0.42);
-  color: var(--warning);
+.vs-status-banner svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
-.vs-status-banner.is-ok {
-  background: rgba(34, 201, 133, 0.12);
-  border-color: rgba(34, 201, 133, 0.42);
-  color: var(--success);
+.vs-status-banner.is-warn,
+.vs-status-banner.is-warning {
+  background: rgba(245, 158, 11, 0.11);
+  border-color: rgba(245, 158, 11, 0.34);
+  color: var(--warning-text);
 }
 
-.vs-status-banner.is-danger {
-  background: rgba(255, 77, 94, 0.12);
-  border-color: rgba(255, 77, 94, 0.42);
-  color: var(--danger);
+.vs-status-banner.is-ok,
+.vs-status-banner.is-success {
+  background: rgba(16, 185, 129, 0.11);
+  border-color: rgba(16, 185, 129, 0.34);
+  color: var(--success-text);
+}
+
+.vs-status-banner.is-danger,
+.vs-status-banner.is-error {
+  background: rgba(239, 68, 68, 0.11);
+  border-color: rgba(239, 68, 68, 0.34);
+  color: var(--danger-text);
 }
 
 .vs-status-banner strong {
@@ -272,6 +303,7 @@
 .vs-status-banner p {
   font-size: 0.8rem;
   margin-top: 3px;
+  color: var(--secondary-text);
 }
 
 /* Shared Key-Value List */
@@ -288,8 +320,9 @@
   justify-content: space-between;
   gap: 12px;
   font-size: 0.85rem;
-  padding-bottom: 8px;
+  padding-bottom: 9px;
   border-bottom: 1px solid var(--border-subtle);
+  min-width: 0;
 }
 
 .vs-kv-list div:last-child {
@@ -299,6 +332,7 @@
 
 .vs-kv-list dt {
   color: var(--secondary-text);
+  flex-shrink: 0;
 }
 
 .vs-kv-list dd {
@@ -306,28 +340,44 @@
   font-weight: 600;
   color: var(--primary-text);
   text-align: right;
+  word-break: break-word;
 }
 
 /* Shared Data Table Styles */
 .vs-table-wrap {
   width: 100%;
   overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-inset);
 }
 
 .vs-table {
   width: 100%;
-  border-collapse: collapse;
-  font-size: 0.85rem;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.84rem;
 }
 
-.vs-table th {
+.vs-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   text-align: left;
   padding: 11px 14px;
-  font-size: 0.77rem;
-  font-weight: 600;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: var(--secondary-text);
+  background: rgba(15, 27, 50, 0.92);
   border-bottom: 1px solid var(--border-color);
   white-space: nowrap;
+}
+
+[data-theme='light'] .vs-table thead th {
+  background: #f1f5fb;
+  border-bottom-color: rgba(15, 23, 42, 0.1);
 }
 
 .vs-table td {
@@ -335,6 +385,11 @@
   border-bottom: 1px solid var(--border-subtle);
   color: var(--primary-text);
   vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+
+.vs-table tbody tr {
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 
 .vs-table tbody tr:last-child td {
@@ -346,26 +401,29 @@
 }
 
 .vs-case-link {
-  color: var(--cyan);
+  color: var(--accent-text);
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
-[data-theme='light'] .vs-case-link {
-  color: var(--primary-blue);
+.vs-case-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .vs-table-link {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--cyan);
+  color: var(--accent-text);
   font-size: 0.82rem;
   font-weight: 600;
   white-space: nowrap;
 }
 
-[data-theme='light'] .vs-table-link {
-  color: var(--primary-blue);
+.vs-table-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* Shared Donut + Legend & Progress Bars */
@@ -504,13 +562,20 @@
 .vs-workflow-footer {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .vs-modal-actions {
   margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: flex-end;
   gap: 10px;
 }
@@ -592,17 +657,16 @@
   gap: 8px;
   padding: 6px 16px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(37, 137, 255, 0.5);
-  background: rgba(37, 137, 255, 0.12);
-  color: var(--cyan);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  background: rgba(37, 137, 255, 0.1);
+  color: var(--accent-text);
   font-size: 0.84rem;
   font-weight: 600;
 }
 
 [data-theme='light'] .vs-pub-pill {
-  color: var(--primary-blue);
   background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(7, 91, 238, 0.35);
+  border-color: rgba(7, 91, 238, 0.25);
 }
 
 .vs-pub-showcase__header h1 {
@@ -611,11 +675,7 @@
 }
 
 .vs-pub-accent {
-  color: var(--cyan);
-}
-
-[data-theme='light'] .vs-pub-accent {
-  color: var(--primary-blue);
+  color: var(--accent-text);
 }
 
 .vs-pub-showcase__header p {

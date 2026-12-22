@@ -30,6 +30,7 @@ body {
   min-height: 100dvh;
   background-color: var(--background);
   color: var(--primary-text);
+  accent-color: var(--accent-primary);
   overflow-x: hidden;
   transition:
     background-color var(--duration-normal) var(--ease-standard),
@@ -97,17 +98,17 @@ ol {
   padding-inline: 24px;
 }
 
-/* Frosted Specular Glass Card System */
+/* Modern Elevated Glass Card System */
 .vs-card {
   position: relative;
-  background: var(--card-surface-gradient);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  background: linear-gradient(180deg, rgba(16, 26, 48, 0.86) 0%, rgba(10, 17, 34, 0.94) 100%);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 16px;
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
   box-shadow:
-    inset 0 1px 0 var(--specular-edge),
-    var(--card-shadow);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 12px 32px -12px rgba(2, 6, 23, 0.65);
   transition:
     border-color var(--duration-fast) var(--ease-standard),
     box-shadow var(--duration-fast) var(--ease-standard),
@@ -115,50 +116,94 @@ ol {
 }
 
 [data-theme='light'] .vs-card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(248, 251, 255, 0.94) 100%);
+  border-color: rgba(15, 23, 42, 0.08);
   box-shadow:
-    inset 0 1px 0 var(--specular-edge),
-    0 0 0 1px rgba(15, 35, 95, 0.05),
-    var(--card-shadow);
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 10px 28px -14px rgba(15, 23, 42, 0.12),
+    0 2px 6px -2px rgba(15, 23, 42, 0.05);
 }
 
-[data-theme='dark'] .vs-card--glow-blue {
-  border-color: rgba(0, 217, 255, 0.42);
+[data-theme='dark'] .vs-card--glow-blue,
+[data-theme='dark'] .vs-card--glow-cyan {
+  border-color: rgba(56, 189, 248, 0.22);
   box-shadow:
-    inset 0 1px 0 rgba(0, 217, 255, 0.22),
-    0 0 28px rgba(0, 180, 255, 0.14),
-    var(--card-shadow);
+    inset 0 1px 0 rgba(56, 189, 248, 0.24),
+    0 14px 36px -14px rgba(0, 180, 255, 0.18),
+    0 10px 28px -12px rgba(2, 6, 23, 0.65);
 }
 
 [data-theme='dark'] .vs-card--glow-purple {
-  border-color: rgba(168, 85, 247, 0.48);
+  border-color: rgba(168, 85, 247, 0.24);
   box-shadow:
-    inset 0 1px 0 rgba(168, 85, 247, 0.22),
-    0 0 28px rgba(168, 85, 247, 0.15),
-    var(--card-shadow);
+    inset 0 1px 0 rgba(192, 132, 252, 0.24),
+    0 14px 36px -14px rgba(168, 85, 247, 0.18),
+    0 10px 28px -12px rgba(2, 6, 23, 0.65);
 }
 
 [data-theme='dark'] .vs-card--glow-green {
-  border-color: rgba(34, 201, 133, 0.48);
+  border-color: rgba(34, 201, 133, 0.24);
   box-shadow:
-    inset 0 1px 0 rgba(34, 201, 133, 0.22),
-    0 0 26px rgba(34, 201, 133, 0.14),
-    var(--card-shadow);
+    inset 0 1px 0 rgba(52, 211, 153, 0.24),
+    0 14px 36px -14px rgba(34, 201, 133, 0.16),
+    0 10px 28px -12px rgba(2, 6, 23, 0.65);
 }
 
 [data-theme='dark'] .vs-card--glow-amber {
-  border-color: rgba(255, 176, 32, 0.5);
+  border-color: rgba(255, 176, 32, 0.24);
   box-shadow:
-    inset 0 1px 0 rgba(255, 176, 32, 0.22),
-    0 0 26px rgba(255, 176, 32, 0.14),
-    var(--card-shadow);
+    inset 0 1px 0 rgba(251, 191, 36, 0.24),
+    0 14px 36px -14px rgba(255, 176, 32, 0.16),
+    0 10px 28px -12px rgba(2, 6, 23, 0.65);
 }
 
 [data-theme='dark'] .vs-card--glow-danger {
-  border-color: rgba(255, 77, 94, 0.52);
+  border-color: rgba(255, 77, 94, 0.24);
   box-shadow:
-    inset 0 1px 0 rgba(255, 77, 94, 0.22),
-    0 0 26px rgba(255, 77, 94, 0.15),
-    var(--card-shadow);
+    inset 0 1px 0 rgba(251, 113, 133, 0.24),
+    0 14px 36px -14px rgba(255, 77, 94, 0.16),
+    0 10px 28px -12px rgba(2, 6, 23, 0.65);
+}
+
+[data-theme='light'] .vs-card--glow-blue,
+[data-theme='light'] .vs-card--glow-cyan {
+  border-color: rgba(7, 91, 238, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 10px 28px -14px rgba(7, 91, 238, 0.12),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04);
+}
+
+[data-theme='light'] .vs-card--glow-purple {
+  border-color: rgba(124, 58, 237, 0.13);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 10px 28px -14px rgba(124, 58, 237, 0.1),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04);
+}
+
+[data-theme='light'] .vs-card--glow-green {
+  border-color: rgba(14, 159, 94, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 10px 28px -14px rgba(14, 159, 94, 0.11),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04);
+}
+
+[data-theme='light'] .vs-card--glow-amber {
+  border-color: rgba(217, 119, 6, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 10px 28px -14px rgba(217, 119, 6, 0.11),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04);
+}
+
+[data-theme='light'] .vs-card--glow-danger {
+  border-color: rgba(220, 38, 38, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 10px 28px -14px rgba(220, 38, 38, 0.11),
+    0 2px 6px -2px rgba(15, 23, 42, 0.04);
 }
 
 .vs-glass {
@@ -207,13 +252,24 @@ dialog::backdrop {
 @media print {
   .no-print,
   .vs-sidebar,
-  .vs-topbar {
+  .vs-topbar,
+  .vs-page-banner__bg,
+  .vs-page-banner__actions,
+  .vs-stepper-wrap,
+  .vs-workflow-footer {
     display: none !important;
   }
 
-  body {
+  body,
+  .vs-dash-shell,
+  .vs-dash-shell__main,
+  .vs-dash-content {
     background: #ffffff !important;
     background-image: none !important;
-    color: #000000 !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+    width: 100% !important;
   }
 }

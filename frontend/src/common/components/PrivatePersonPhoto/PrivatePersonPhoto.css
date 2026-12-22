@@ -3,10 +3,15 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border: 1px solid rgba(56, 189, 248, 0.35);
-  background: rgba(15, 23, 42, 0.85);
-  color: #64748b;
+  border: 1px solid var(--border-color);
+  background: var(--surface-inset);
+  color: var(--muted-text);
   flex-shrink: 0;
+}
+
+[data-theme='dark'] .vs-person-photo {
+  border-color: rgba(56, 189, 248, 0.28);
+  background: rgba(15, 23, 42, 0.85);
 }
 
 .vs-person-photo.is-circle {

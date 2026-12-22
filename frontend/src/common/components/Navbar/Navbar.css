@@ -130,17 +130,34 @@
   height: 38px;
   padding: 0 16px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 138, 61, 0.72);
-  background: rgba(255, 138, 61, 0.08);
+  border: 1px solid rgba(255, 138, 61, 0.65);
+  background: rgba(255, 138, 61, 0.1);
   color: var(--orange);
   font-size: 0.875rem;
   font-weight: 600;
   white-space: nowrap;
-  transition: all var(--duration-fast) var(--ease-standard);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    border-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
+    box-shadow var(--duration-fast) var(--ease-standard);
+}
+
+[data-theme='light'] .vs-navbar__secure-btn {
+  border-color: rgba(7, 91, 238, 0.32);
+  background: rgba(7, 91, 238, 0.07);
+  color: var(--primary-blue);
 }
 
 .vs-navbar__secure-btn:hover {
   background: var(--orange);
+  border-color: var(--orange);
+  color: #ffffff;
+}
+
+[data-theme='light'] .vs-navbar__secure-btn:hover {
+  background: var(--primary-blue);
+  border-color: var(--primary-blue);
   color: #ffffff;
 }
 

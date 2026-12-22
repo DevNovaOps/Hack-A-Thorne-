@@ -12,7 +12,6 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import DashboardLayout from '../../common/layouts/DashboardLayout';
-import SearchBar from '../../common/components/SearchBar/SearchBar';
 import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import Button from '../../common/components/Button/Button';
 import Modal from '../../common/components/Modal/Modal';
@@ -50,7 +49,6 @@ export default function Watchlist() {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const [query, setQuery] = useState('');
   const [severityFilter, setSeverityFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [page, setPage] = useState(1);
@@ -66,7 +64,6 @@ export default function Watchlist() {
     setErrorMsg('');
     try {
       const data = await fetchWatchlistEntries({
-        q: query,
         severity: severityFilter,
         status: statusFilter,
         page,
@@ -79,7 +76,7 @@ export default function Watchlist() {
     } finally {
       setLoading(false);
     }
-  }, [query, severityFilter, statusFilter, page]);
+  }, [severityFilter, statusFilter, page]);
 
   useEffect(() => {
     loadEntries();
@@ -188,24 +185,13 @@ export default function Watchlist() {
       }
     >
       {errorMsg && (
-        <div className="vs-status-banner is-error" role="alert" style={{ marginBottom: '16px' }}>
+        <div className="vs-status-banner is-error" role="alert">
           <AlertTriangle size={16} aria-hidden="true" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       <section className="vs-card vs-watchlist__controls">
-        <div className="vs-watchlist__search">
-          <SearchBar
-            value={query}
-            onChange={(v) => {
-              setQuery(v);
-              setPage(1);
-            }}
-            placeholder="Search by name, masked document number, reason, or watchlist ID..."
-          />
-        </div>
-
         <select
           className="vs-select"
           value={severityFilter}
@@ -260,7 +246,7 @@ export default function Watchlist() {
                   <ShieldAlert size={16} aria-hidden="true" />
                   <strong>{entry.subject_name}</strong>
                 </span>
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <div className="vs-watchlist-card__badges">
                   <RiskBadge level={labelSeverity(entry.severity)} label={entry.severity} />
                   <RiskBadge level={entry.status === 'ACTIVE' ? 'Completed' : 'Pending'} label={entry.status} />
                 </div>
@@ -273,11 +259,11 @@ export default function Watchlist() {
 
               <p className="vs-watchlist-card__reason">{entry.reason}</p>
 
-              <div className="vs-watchlist-card__foot" style={{ flexWrap: 'wrap', gap: '8px' }}>
+              <div className="vs-watchlist-card__foot">
                 <span>
                   Updated {new Date(entry.updated_at).toLocaleDateString()} · {entry.match_count || 0} match(es)
                 </span>
-                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                <div className="vs-watchlist-card__actions">
                   <Button size="sm" variant="secondary" onClick={() => setDetailEntry(entry)}>
                     <Eye size={12} aria-hidden="true" />
                     <span>Details</span>
@@ -311,7 +297,7 @@ export default function Watchlist() {
       </section>
 
       {pagination.total_pages > 1 && (
-        <div className="vs-hist__pagination" style={{ marginTop: '16px' }}>
+        <div className="vs-hist__pagination">
           <span className="vs-hist__count">
             Showing {entries.length} of {pagination.total} entries
           </span>
@@ -351,7 +337,7 @@ export default function Watchlist() {
             onChange={(e) => setFormData((p) => ({ ...p, document_number: e.target.value }))}
             placeholder="e.g., P98421045"
           />
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+          <div className="vs-watchlist__form-row">
             <label className="vs-field">
               <span className="vs-field__label">Document Type</span>
               <select

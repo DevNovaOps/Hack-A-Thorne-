@@ -223,19 +223,19 @@ export default function ScreeningReport() {
       </div>
 
       {errorMsg && (
-        <div className="vs-status-banner is-error no-print" role="alert" style={{ marginBottom: '16px' }}>
+        <div className="vs-status-banner is-error no-print" role="alert">
           <AlertTriangle size={18} aria-hidden="true" />
           <span>{errorMsg}</span>
         </div>
       )}
       {noticeMsg && (
-        <div className="vs-status-banner is-success no-print" role="status" style={{ marginBottom: '16px' }}>
+        <div className="vs-status-banner is-success no-print" role="status">
           <CheckCircle2 size={18} aria-hidden="true" />
           <span>{noticeMsg}</span>
         </div>
       )}
       {report && meta.is_stale && (
-        <div className="vs-status-banner is-warning no-print" role="alert" style={{ marginBottom: '16px' }}>
+        <div className="vs-status-banner is-warning no-print" role="alert">
           <AlertTriangle size={18} aria-hidden="true" />
           <span>
             <strong>Outdated / Stale Report:</strong>{' '}

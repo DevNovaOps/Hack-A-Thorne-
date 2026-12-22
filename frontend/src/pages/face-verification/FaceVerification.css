@@ -32,8 +32,7 @@
 }
 
 .vs-face__consent {
-  padding: 14px 20px;
-  margin-bottom: 18px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -65,23 +64,23 @@
 }
 
 .vs-face__chip.is-ready {
-  border-color: rgba(16, 185, 129, 0.45);
-  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.38);
+  color: var(--success-text);
 }
 
 .vs-face__chip.is-warn {
-  border-color: rgba(245, 158, 11, 0.45);
-  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.38);
+  color: var(--warning-text);
 }
 
 .vs-face__chip.is-missing {
-  border-color: rgba(239, 68, 68, 0.45);
-  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.38);
+  color: var(--danger-text);
 }
 
 .vs-face__chip.is-neutral {
-  border-color: rgba(148, 163, 184, 0.35);
-  color: #94a3b8;
+  border-color: var(--border-color);
+  color: var(--neutral-text);
 }
 
 .vs-face__pipeline-summary {
@@ -104,8 +103,8 @@
 }
 
 .vs-face__tag.is-warn {
-  border-color: rgba(245, 158, 11, 0.4);
-  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.38);
+  color: var(--warning-text);
 }
 
 .vs-face__head-row {
@@ -218,13 +217,13 @@
 }
 
 .vs-face__mini-pill.is-success {
-  border-color: rgba(16, 185, 129, 0.45);
-  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.38);
+  color: var(--success-text);
 }
 
 .vs-face__mini-pill.is-warning {
-  border-color: rgba(245, 158, 11, 0.45);
-  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.38);
+  color: var(--warning-text);
 }
 
 .vs-face__mini-pill.is-neutral {
@@ -238,8 +237,8 @@
 }
 
 .vs-face__swap {
-  color: var(--cyan);
-  padding-top: 90px;
+  color: var(--accent-text);
+  align-self: center;
 }
 
 .vs-face__capture-actions {
@@ -306,18 +305,18 @@
 }
 
 .vs-face__pipeline-item.is-success .vs-face__stage-num {
-  background: rgba(16, 185, 129, 0.18);
-  color: #34d399;
+  background: rgba(16, 185, 129, 0.16);
+  color: var(--success-text);
 }
 
 .vs-face__pipeline-item.is-warning .vs-face__stage-num {
-  background: rgba(245, 158, 11, 0.18);
-  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--warning-text);
 }
 
 .vs-face__pipeline-item.is-danger .vs-face__stage-num {
-  background: rgba(239, 68, 68, 0.18);
-  color: #f87171;
+  background: rgba(239, 68, 68, 0.16);
+  color: var(--danger-text);
 }
 
 .vs-face__stage-body {
@@ -350,33 +349,33 @@
   letter-spacing: 0.03em;
   text-transform: uppercase;
   white-space: nowrap;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid var(--border-color);
   background: rgba(148, 163, 184, 0.12);
-  color: #cbd5e1;
+  color: var(--neutral-text);
 }
 
 .vs-face__status-pill.is-success {
-  border-color: rgba(16, 185, 129, 0.45);
-  background: rgba(16, 185, 129, 0.14);
-  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.36);
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--success-text);
 }
 
 .vs-face__status-pill.is-warning {
-  border-color: rgba(245, 158, 11, 0.5);
-  background: rgba(245, 158, 11, 0.14);
-  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.4);
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--warning-text);
 }
 
 .vs-face__status-pill.is-danger {
-  border-color: rgba(239, 68, 68, 0.5);
-  background: rgba(239, 68, 68, 0.14);
-  color: #f87171;
+  border-color: rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.12);
+  color: var(--danger-text);
 }
 
 .vs-face__status-pill.is-neutral {
-  border-color: rgba(148, 163, 184, 0.35);
+  border-color: var(--border-color);
   background: rgba(148, 163, 184, 0.1);
-  color: #94a3b8;
+  color: var(--neutral-text);
 }
 
 /* Right Column: Top Biometric Assessment Banner */
@@ -424,19 +423,19 @@
 }
 
 .vs-face__assessment-banner.is-warning .vs-face__assessment-status {
-  color: #fbbf24;
+  color: var(--warning-text);
 }
 
 .vs-face__assessment-banner.is-success .vs-face__assessment-status {
-  color: #34d399;
+  color: var(--success-text);
 }
 
 .vs-face__assessment-banner.is-danger .vs-face__assessment-status {
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 .vs-face__assessment-banner.is-neutral .vs-face__assessment-status {
-  color: #cbd5e1;
+  color: var(--neutral-text);
 }
 
 .vs-face__assessment-banner small {
@@ -477,15 +476,15 @@
 }
 
 .vs-face__summary-decision.is-success {
-  color: #34d399;
+  color: var(--success-text);
 }
 
 .vs-face__summary-decision.is-warning {
-  color: #fbbf24;
+  color: var(--warning-text);
 }
 
 .vs-face__summary-decision.is-danger {
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 @media (max-width: 640px) {
@@ -597,27 +596,27 @@
   border-radius: 7px;
   font-size: 0.72rem;
   font-weight: 700;
-  border: 1px solid rgba(148, 163, 184, 0.35);
-  color: #cbd5e1;
+  border: 1px solid var(--border-color);
+  color: var(--neutral-text);
   background: rgba(148, 163, 184, 0.1);
 }
 
 .vs-face__interp-pill.is-warning {
-  border-color: rgba(245, 158, 11, 0.45);
+  border-color: rgba(245, 158, 11, 0.4);
   background: rgba(245, 158, 11, 0.12);
-  color: #fbbf24;
+  color: var(--warning-text);
 }
 
 .vs-face__interp-pill.is-success {
-  border-color: rgba(16, 185, 129, 0.45);
+  border-color: rgba(16, 185, 129, 0.36);
   background: rgba(16, 185, 129, 0.12);
-  color: #34d399;
+  color: var(--success-text);
 }
 
 .vs-face__interp-pill.is-danger {
-  border-color: rgba(239, 68, 68, 0.45);
+  border-color: rgba(239, 68, 68, 0.4);
   background: rgba(239, 68, 68, 0.12);
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 .vs-face__kv-row {
@@ -679,7 +678,7 @@
 }
 
 .vs-face__req {
-  color: #fbbf24;
+  color: var(--warning-text);
   font-weight: 600;
 }
 
@@ -687,7 +686,7 @@
   width: 100%;
   border-radius: 8px;
   border: 1px solid var(--border-color);
-  background: var(--card-background);
+  background: var(--surface-inset);
   color: var(--primary-text);
   padding: 9px 11px;
   font-size: 0.82rem;
@@ -703,12 +702,12 @@
 
 .vs-face__err-note {
   font-size: 0.76rem;
-  color: #f87171;
+  color: var(--danger-text);
 }
 
 .vs-face__ok-note {
   font-size: 0.76rem;
-  color: #34d399;
+  color: var(--success-text);
 }
 
 @media (max-width: 1120px) {

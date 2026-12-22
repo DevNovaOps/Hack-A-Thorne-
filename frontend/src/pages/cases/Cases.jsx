@@ -2,37 +2,29 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, FolderSearch, RefreshCw, ShieldAlert } from 'lucide-react';
 import DashboardLayout from '../../common/layouts/DashboardLayout';
-import SearchBar from '../../common/components/SearchBar/SearchBar';
 import RiskBadge from '../../common/components/RiskBadge/RiskBadge';
 import DataTable from '../../common/components/DataTable/DataTable';
 import Button from '../../common/components/Button/Button';
 import PrivatePersonPhoto from '../../common/components/PrivatePersonPhoto/PrivatePersonPhoto';
 import { useScreening } from '../../hooks/useScreening';
+import '../screening-history/ScreeningHistory.css';
 
 export default function Cases() {
   const navigate = useNavigate();
   const { cases, casesLoading, casesError, refreshCases } = useScreening();
 
-  const [query, setQuery] = useState('');
   const [riskFilter, setRiskFilter] = useState('All');
   const [statusFilter, setStatusFilter] = useState('All');
   const [page, setPage] = useState(1);
   const pageSize = 10;
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return cases.filter((c) => {
       const okStatus = statusFilter === 'All' || c.status === statusFilter;
       const okRisk = riskFilter === 'All' || c.riskLevel === riskFilter;
-      const okQ =
-        !q ||
-        String(c.id || '').toLowerCase().includes(q) ||
-        String(c.subjectName || '').toLowerCase().includes(q) ||
-        String(c.documentNumber || '').toLowerCase().includes(q) ||
-        String(c.documentType || '').toLowerCase().includes(q);
-      return okStatus && okRisk && okQ;
+      return okStatus && okRisk;
     });
-  }, [cases, query, riskFilter, statusFilter]);
+  }, [cases, riskFilter, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages);
@@ -78,7 +70,7 @@ export default function Cases() {
             label={row.isStaleRisk ? `${row.riskLevel} (Stale)` : row.riskLevel}
           />
           {row.watchlistMatchCount > 0 && (
-            <span style={{ fontSize: '0.68rem', color: '#fbbf24', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+            <span className="vs-watchlist-hit-note">
               <ShieldAlert size={11} aria-hidden="true" />
               {row.watchlistMatchCount} watchlist hit(s)
             </span>
@@ -130,12 +122,12 @@ export default function Cases() {
       }
     >
       {casesError && (
-        <div className="vs-status-banner is-error" role="alert" style={{ marginBottom: '16px' }}>
+        <div className="vs-status-banner is-error" role="alert">
           <span>{casesError}</span>
         </div>
       )}
 
-      <section className="vs-card vs-hist__filters" style={{ marginBottom: '16px' }}>
+      <section className="vs-card vs-hist__filters">
         <label className="vs-hist__filter-col">
           <span>Screening Status</span>
           <select
@@ -173,18 +165,6 @@ export default function Cases() {
             <option value="Critical">Critical</option>
           </select>
         </label>
-
-        <div className="vs-hist__search-col">
-          <span>Search Cases</span>
-          <SearchBar
-            value={query}
-            onChange={(v) => {
-              setQuery(v);
-              setPage(1);
-            }}
-            placeholder="Search by Case ID, person name, masked document number..."
-          />
-        </div>
       </section>
 
       <section className="vs-card vs-hist__table-wrap">

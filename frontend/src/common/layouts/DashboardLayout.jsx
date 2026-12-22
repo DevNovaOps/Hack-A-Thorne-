@@ -1,18 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   Bell,
-  ChevronDown,
   Home,
   Menu,
-  User,
 } from 'lucide-react';
 import Sidebar from '../components/Sidebar/Sidebar';
-import SearchBar from '../components/SearchBar/SearchBar';
 import ThemeToggle from '../components/ThemeToggle/ThemeToggle';
-import RiskBadge from '../components/RiskBadge/RiskBadge';
 import { useAuth } from '../../hooks/useAuth';
 import { useScreening } from '../../hooks/useScreening';
+import { useTheme } from '../../hooks/useTheme';
 import './DashboardLayout.css';
 
 export default function DashboardLayout({
@@ -24,42 +21,26 @@ export default function DashboardLayout({
   bannerIcon: BannerIcon,
   children,
 }) {
-  const navigate = useNavigate();
-  const { user, logout } = useAuth();
-  const { cases, notifications, markNotificationsRead } = useScreening();
+  const { user } = useAuth();
+  const { notifications, markNotificationsRead } = useScreening();
+  const { isDark } = useTheme();
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [searchTerm, setSearchTerm] = useState('');
   const [notifOpen, setNotifOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
 
-  const searchInputRef = useRef(null);
-  const searchWrapRef = useRef(null);
   const notifWrapRef = useRef(null);
-  const profileWrapRef = useRef(null);
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        searchInputRef.current?.focus();
-      } else if (e.key === 'Escape') {
+      if (e.key === 'Escape') {
         setNotifOpen(false);
-        setProfileOpen(false);
-        setSearchTerm('');
       }
     };
 
     const onPointerDown = (e) => {
-      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) {
-        setSearchTerm('');
-      }
       if (notifWrapRef.current && !notifWrapRef.current.contains(e.target)) {
         setNotifOpen(false);
-      }
-      if (profileWrapRef.current && !profileWrapRef.current.contains(e.target)) {
-        setProfileOpen(false);
       }
     };
 
@@ -72,15 +53,6 @@ export default function DashboardLayout({
   }, []);
 
   const unreadCount = notifications.filter((n) => n.unread).length;
-
-  const matchingCases = searchTerm.trim()
-    ? cases.filter(
-        (c) =>
-          c.id.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          c.subjectName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          c.documentNumber.toLowerCase().includes(searchTerm.toLowerCase())
-      )
-    : [];
 
   return (
     <div className={`vs-dash-shell ${collapsed ? 'is-collapsed' : ''}`}>
@@ -122,50 +94,12 @@ export default function DashboardLayout({
           </div>
 
           <div className="vs-topbar__right">
-            <div ref={searchWrapRef} className="vs-topbar__search-wrap">
-              <SearchBar
-                inputRef={searchInputRef}
-                value={searchTerm}
-                onChange={setSearchTerm}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && matchingCases.length > 0) {
-                    const first = matchingCases[0];
-                    setSearchTerm('');
-                    navigate(`/cases/${first.id}`);
-                  }
-                }}
-                placeholder="Search cases or document ID..."
-                shortcutHint="⌘K"
-              />
-              {matchingCases.length > 0 && (
-                <div className="vs-topbar__search-results vs-glass">
-                  {matchingCases.slice(0, 5).map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="vs-topbar__search-item"
-                      onClick={() => {
-                        setSearchTerm('');
-                        navigate(`/cases/${item.id}`);
-                      }}
-                    >
-                      <span>
-                        <strong>{item.id}</strong> — {item.subjectName}
-                      </span>
-                      <RiskBadge level={item.riskLevel} />
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
             <div ref={notifWrapRef} className="vs-topbar__notif-wrap">
               <button
                 type="button"
                 className="vs-topbar__icon-btn"
                 onClick={() => {
                   setNotifOpen((p) => !p);
-                  setProfileOpen(false);
                   markNotificationsRead();
                 }}
                 aria-label="Notifications"
@@ -195,86 +129,50 @@ export default function DashboardLayout({
 
             <ThemeToggle />
 
-            <div ref={profileWrapRef} className="vs-topbar__profile-wrap">
-              <button
-                type="button"
-                className="vs-topbar__profile-btn"
-                onClick={() => {
-                  setProfileOpen((p) => !p);
-                  setNotifOpen(false);
-                }}
-              >
-                <img
-                  src={user?.avatarUrl || '/assets/images/officer-tan.jpg'}
-                  alt={user?.name || user?.email || 'Officer'}
-                  className="vs-topbar__avatar"
-                />
-                <span className="vs-topbar__officer-meta">
-                  <strong>{user?.name || user?.email || 'Officer'}</strong>
-                  <span>{user?.designation || 'Immigration Screening Officer'}</span>
-                </span>
-                <ChevronDown size={14} aria-hidden="true" />
-              </button>
-
-              {profileOpen && (
-                <div className="vs-topbar__popover vs-topbar__popover--sm vs-glass">
-                  <Link
-                    to="/profile"
-                    className="vs-topbar__menu-link"
-                    onClick={() => setProfileOpen(false)}
-                  >
-                    <User size={15} aria-hidden="true" />
-                    <span>Officer Profile</span>
-                  </Link>
-                  <button
-                    type="button"
-                    className="vs-topbar__menu-link vs-topbar__menu-link--danger"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      logout();
-                      navigate('/login');
-                    }}
-                  >
-                    <span>Sign Out</span>
-                  </button>
-                </div>
-              )}
-            </div>
+            <Link
+              to="/profile"
+              className="vs-topbar__avatar-link"
+              title={user?.name || user?.email || 'Officer Profile'}
+              aria-label={`Open profile for ${user?.name || user?.email || 'Officer'}`}
+            >
+              <img
+                src={user?.avatarUrl || '/assets/images/officer-tan.jpg'}
+                alt={user?.name || user?.email || 'Officer'}
+                className="vs-topbar__avatar"
+              />
+            </Link>
           </div>
         </header>
 
         {/* Page Content */}
         <main className="vs-dash-content">
           <div className="vs-page-banner">
-            {/* Dark-mode atmospheric holographic passport + globe visual matching reference banners */}
-            <div className="vs-page-banner__holo" aria-hidden="true">
-              <div className="vs-banner-passport">
-                <span>PASSPORT</span>
-                <div className="vs-banner-passport__body">
-                  <i />
-                  <div className="lines">
-                    <b />
-                    <b />
-                    <b />
-                  </div>
-                </div>
-                <div className="vs-banner-passport__beam" />
-              </div>
-              <svg className="vs-banner-globe" viewBox="0 0 120 120">
-                <defs>
-                  <radialGradient id="bnrGlobe" cx="45%" cy="45%" r="55%">
-                    <stop offset="0%" stopColor="#00D9FF" stopOpacity="0.45" />
-                    <stop offset="65%" stopColor="#2589FF" stopOpacity="0.2" />
-                    <stop offset="100%" stopColor="transparent" />
-                  </radialGradient>
-                </defs>
-                <circle cx="60" cy="60" r="52" fill="url(#bnrGlobe)" />
-                <circle cx="60" cy="60" r="42" fill="none" stroke="#00D9FF" strokeOpacity="0.55" strokeWidth="1" />
-                <ellipse cx="60" cy="60" rx="42" ry="18" fill="none" stroke="#2589FF" strokeOpacity="0.5" strokeWidth="1" />
-                <ellipse cx="60" cy="60" rx="18" ry="42" fill="none" stroke="#FF8A3D" strokeOpacity="0.5" strokeWidth="1" />
-                <circle cx="82" cy="40" r="2.8" fill="#FF8A3D" />
-                <circle cx="42" cy="74" r="2.4" fill="#00D9FF" />
-              </svg>
+            {/* Custom theme-specific looping horizontal telemetry banner video */}
+            <div className="vs-page-banner__bg" aria-hidden="true">
+              <video
+                key={isDark ? 'banner-dark' : 'banner-light'}
+                className="vs-page-banner__video"
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="auto"
+                poster={
+                  isDark
+                    ? '/assets/images/banner-dark-poster.jpg'
+                    : '/assets/images/banner-light-poster.jpg'
+                }
+              >
+                <source
+                  src={
+                    isDark
+                      ? '/assets/videos/banner-dark.mp4'
+                      : '/assets/videos/banner-light.mp4'
+                  }
+                  type="video/mp4"
+                />
+              </video>
+              <div className="vs-page-banner__scrim" />
             </div>
 
             <div className="vs-page-banner__left">

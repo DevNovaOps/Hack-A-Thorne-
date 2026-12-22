@@ -1,35 +1,44 @@
 .vs-watchlist__controls {
-  padding: 14px 16px;
+  padding: 14px 18px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 12px;
-}
-
-.vs-watchlist__search {
-  flex: 1;
-  min-width: 240px;
 }
 
 .vs-watchlist__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   gap: 16px;
 }
 
 .vs-watchlist-card {
-  padding: 18px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  min-width: 0;
+  transition: border-color var(--duration-fast) var(--ease-standard);
+}
+
+.vs-watchlist-card:hover {
+  border-color: var(--border-strong);
 }
 
 .vs-watchlist-card__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+.vs-watchlist-card__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .vs-watchlist-card__id {
@@ -37,41 +46,53 @@
   align-items: center;
   gap: 8px;
   font-size: 0.96rem;
+  min-width: 0;
 }
 
 .vs-watchlist-card__id svg {
-  color: var(--danger);
+  color: var(--danger-text);
+  flex-shrink: 0;
 }
 
 .vs-watchlist-card__doc {
   font-size: 0.82rem;
   color: var(--secondary-text);
+  font-variant-numeric: tabular-nums;
 }
 
 .vs-watchlist-card__reason {
   font-size: 0.85rem;
-  line-height: 1.5;
+  line-height: 1.55;
   flex: 1;
 }
 
 .vs-watchlist-card__foot {
+  margin-top: auto;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 10px;
+  padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   color: var(--muted-text);
+}
+
+.vs-watchlist-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .vs-watchlist__empty {
   grid-column: 1 / -1;
-  padding: 36px;
+  padding: 40px 24px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  text-align: center;
+  gap: 12px;
   color: var(--muted-text);
 }
 
@@ -79,4 +100,17 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.vs-watchlist__form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 560px) {
+  .vs-watchlist__grid,
+  .vs-watchlist__form-row {
+    grid-template-columns: 1fr;
+  }
 }

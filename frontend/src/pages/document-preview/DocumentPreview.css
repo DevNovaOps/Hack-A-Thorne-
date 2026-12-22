@@ -8,10 +8,10 @@
 .vs-doc-preview__viewer-card,
 .vs-doc-preview__info-card,
 .vs-doc-preview__quality-card {
-  padding: 20px;
+  padding: 22px 24px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .vs-doc-preview__head {
@@ -195,7 +195,8 @@
   font-family: var(--font-display);
   font-size: 1.05rem;
   font-weight: 800;
-  color: var(--success);
+  font-variant-numeric: tabular-nums;
+  color: var(--success-text);
 }
 
 .vs-quality-checks {
@@ -214,11 +215,11 @@
 }
 
 .vs-quality-checks svg {
-  color: var(--success);
+  color: var(--success-text);
 }
 
 .vs-quality-checks strong {
-  color: var(--success);
+  color: var(--success-text);
 }
 
 .vs-doc-preview__nav-actions {

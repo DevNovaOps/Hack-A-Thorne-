@@ -1,18 +1,18 @@
 .vs-login-tabs {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 6px;
+  gap: 4px;
   padding: 4px;
   margin-bottom: 18px;
   border-radius: 12px;
   border: 1px solid var(--border-color);
-  background: var(--card-surface-alt);
+  background: var(--surface-inset);
 }
 
 .vs-login-tab {
   height: 36px;
   border-radius: 9px;
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--secondary-text);
   font-size: 0.84rem;
@@ -26,14 +26,21 @@
 
 .vs-login-tab:hover {
   color: var(--primary-text);
+  background: var(--hover-overlay);
 }
 
 .vs-login-tab.is-active {
-  background: var(--accent-primary-gradient);
-  color: #ffffff;
-  box-shadow: 0 4px 14px rgba(7, 91, 238, 0.24);
+  background: #ffffff;
+  color: #075bee;
+  border-color: rgba(15, 23, 42, 0.06);
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.16);
 }
 
 [data-theme='dark'] .vs-login-tab.is-active {
-  box-shadow: 0 0 16px rgba(255, 138, 61, 0.34);
+  background: linear-gradient(135deg, rgba(255, 138, 61, 0.24) 0%, rgba(255, 94, 26, 0.12) 100%);
+  border-color: rgba(255, 138, 61, 0.52);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 16px -4px rgba(255, 138, 61, 0.34);
 }

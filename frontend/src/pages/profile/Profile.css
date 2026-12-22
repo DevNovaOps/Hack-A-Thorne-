@@ -5,7 +5,7 @@
 }
 
 .vs-profile__card {
-  padding: 22px;
+  padding: 24px;
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -47,8 +47,9 @@
   margin-top: 8px;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
-  background: rgba(34, 201, 133, 0.14);
-  color: var(--success);
+  border: 1px solid rgba(16, 185, 129, 0.28);
+  background: rgba(16, 185, 129, 0.12);
+  color: var(--success-text);
   font-size: 0.74rem;
   font-weight: 700;
 }

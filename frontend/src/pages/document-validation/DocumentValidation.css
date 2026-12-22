@@ -5,18 +5,18 @@
 }
 
 .vs-val__stat-pill {
-  padding: 16px 18px;
+  padding: 18px 20px;
   display: flex;
   align-items: center;
   gap: 14px;
 }
 
 .vs-val__stat-pill .ok {
-  color: var(--success);
+  color: var(--success-text);
 }
 
 .vs-val__stat-pill .warn {
-  color: var(--warning);
+  color: var(--warning-text);
 }
 
 .vs-val__stat-pill .muted {
@@ -25,7 +25,8 @@
 
 .vs-val__stat-pill strong {
   display: block;
-  font-size: 1rem;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .vs-val__stat-pill span {
@@ -42,7 +43,7 @@
 
 .vs-val__checks-card,
 .vs-val__side-card {
-  padding: 20px;
+  padding: 22px 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -125,15 +126,15 @@
 }
 
 .vs-val__alert.is-warn {
-  background: rgba(255, 176, 32, 0.12);
-  border-color: rgba(255, 176, 32, 0.42);
-  color: var(--warning);
+  background: rgba(245, 158, 11, 0.11);
+  border-color: rgba(245, 158, 11, 0.34);
+  color: var(--warning-text);
 }
 
 .vs-val__alert.is-ok {
-  background: rgba(34, 201, 133, 0.12);
-  border-color: rgba(34, 201, 133, 0.42);
-  color: var(--success);
+  background: rgba(16, 185, 129, 0.11);
+  border-color: rgba(16, 185, 129, 0.34);
+  color: var(--success-text);
 }
 
 .vs-val__alert p {
