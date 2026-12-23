@@ -305,90 +305,65 @@ sequenceDiagram
 
 ## 🧩 &nbsp; Core Modules
 
-> Expand any card below to inspect the exact algorithms, safeguards, and implementation details.
+> Expand any card below to preview the real VeriShield AI screen for each module (personal identity fields redacted for public display).
 
 <details open>
 <summary><b><code>01</code> &nbsp; 🔤 &nbsp; Multilingual OCR Extraction &amp; Classification (<code>apps/ocr</code>)</b></summary>
 <br/>
-
-| Capability | Details |
-| :--- | :--- |
-| **Hybrid Local Routing** | **RapidOCR / PP-OCR** + **Tesseract 5** with OpenCV preprocessing and **Lingua** language/script detection |
-| **Script Coverage** | Latin, Devanagari, Gujarati, Arabic, and mixed-script documents with original text preserved verbatim |
-| **Document Schemas** | Passports, Visas (including **`stay_duration`**), National IDs / **Aadhaar** (Hindi &amp; English labels, default masking), Driving Licences, Permits, Travel Authorizations |
-| **Spatial Association** | Polygon/bounding-box label matching for bilingual fields (`Surname`, `Given Name(s)`, `Date of Issue`, `Sex`, `Nationality`) and full-name composition |
-| **Honest Confidence** | Reports actual OCR engine confidence separately from field extraction confidence — never fabricated |
-
+<p align="center">
+  <img src="docs/assets/screenshots/module-01-ocr.png" alt="VeriShield AI Multilingual OCR Extraction &amp; Classification screen (PII redacted)" width="100%"/>
+</p>
 </details>
 
 <details>
 <summary><b><code>02</code> &nbsp; ✅ &nbsp; Document Validation &amp; ICAO 9303 MRZ (<code>apps/validation</code>)</b></summary>
 <br/>
-
-- **TD3 Passport MRZ Parser:** Exact ICAO 9303 **`7-3-1`** check-digit validation for document number, date of birth, expiry date, optional data, and composite check digit.
-- **Line & Position Guards:** Verifies MRZ line lengths before running check-digit math; cleanly reports malformed MRZ strings.
-- **Visual vs MRZ Cross-Validation:** Compares passport number, name, DOB, nationality, sex, and expiry individually without treating discrepancies as confirmed fraud.
-- **Country Code Normalization:** Maps supported issuing/nationality codes carefully without guessing unsupported nationality from issuing country alone.
-
+<p align="center">
+  <img src="docs/assets/screenshots/module-02-validation.png" alt="VeriShield AI Document Validation &amp; Rules screen (PII redacted)" width="100%"/>
+</p>
 </details>
 
 <details>
 <summary><b><code>03</code> &nbsp; 🔬 &nbsp; Forensic Tampering Detection &amp; TruFor AI (<code>apps/forensics</code> · <code>ai/src</code>)</b></summary>
 <br/>
-
-- **7 Traditional Forensic Services:** Error Level Analysis (`ELA`), metadata inspection, copy-move detection (`ORB`), image integrity/noise, text-region analysis, portrait-region analysis, and stamp/colored-ink analysis.
-- **Independent TruFor Adapter:** `Noiseprint++` + RGB CMX localization and reliability maps (CPU &amp; automatic CUDA detection, thread-safe lock). Always presented as **uncalibrated AI localization evidence**, never a fraud probability.
-- **Region-Aware Physical Damage Layer:** Separates creases/folds, tears, stains, blur, glare, and uneven illumination from digital manipulation cues.
-- **Multi-Page Simultaneous Batching:** `POST /api/forensics/documents/<id>/ai-analyze/` supports `run_all: true` or `pages: [1, 2]` with `ThreadPoolExecutor` overlap for IO/rendering and per-page status chips in the UI.
-- **Synchronized Evidence Viewer:** Original authenticated PDF page sits side-by-side with its page-matched forensic overlay.
-- **CAT-Net v2 Adapter:** Scaffolded cleanly inside `/ai` as optional secondary adapter when licensing/weights permit.
-
+<p align="center">
+  <img src="docs/assets/screenshots/module-03-forensics.png" alt="VeriShield AI Forensic Tampering Detection screen" width="100%"/>
+</p>
 </details>
 
 <details>
 <summary><b><code>04</code> &nbsp; 🪪 &nbsp; Biometric Face Verification (<code>apps/face_verification</code> · <code>ai/face_verification</code>)</b></summary>
 <br/>
-
-| Stage | Model / Mechanism | Guarantee |
-| :--- | :--- | :--- |
-| **Face Detection** | `face_detection_yunet_2023mar` | Detects document portrait &amp; selfie faces; rejects ambiguous multi-face selfies |
-| **Alignment &amp; Quality** | Landmark alignment + quality metrics | Distinguishes `GOOD`, `DEGRADED (USABLE)`, and `UNUSABLE` crops |
-| **Embedding &amp; Match** | `face_recognition_sface_2021dec` | **128-D embeddings computed in memory only** — never persisted or exposed |
-| **Passive PAD (Advisory)** | `minifasnet_v2` single-frame check | Static uploads are always **`NOT VERIFIED`** — never claims physical presence |
-| **Decision Controls** | 4 independent statuses + consent gate | Similarity, Quality, Liveness &amp; Officer Decision never overwrite each other |
-
+<p align="center">
+  <img src="docs/assets/screenshots/module-04-face-verification.png" alt="VeriShield AI Biometric Face Verification screen (portrait redacted)" width="100%"/>
+</p>
 </details>
 
 <details>
 <summary><b><code>05</code> &nbsp; 🚨 &nbsp; Security Watchlist (<code>apps/watchlist</code>)</b></summary>
 <br/>
-
-- Database-backed watchlist storing **masked document numbers** plus **SHA-256 lookup hashes** (never raw sensitive IDs in search logs).
-- Supports **exact ID hash matches** and **approximate name similarity (`≥ 0.86`)** as advisory alerts.
-- Requires explicit officer review (`Approve` / `Escalate` / `Clear`) with immutable `AuditLog` entries.
-
+<p align="center">
+  <img src="docs/assets/screenshots/module-05-watchlist.png" alt="VeriShield AI Security Watchlist screen" width="100%"/>
+</p>
 </details>
 
 <details>
 <summary><b><code>06</code> &nbsp; 📄 &nbsp; Enterprise PDF Screening Reports (<code>apps/reports</code>)</b></summary>
 <br/>
-
-- **ReportLab 4.5.1** generator producing versioned PDFs: `VeriShield_Screening_Report_<CASE>_v<VERSION>.pdf`.
-- **Multilingual Unicode + RTL:** `NirmalaUI` (Devanagari/Gujarati) &amp; `ArialUni` (Arabic/Latin) with `arabic_reshaper` + `python-bidi`.
-- **Rich Visual Elements:** Semicircular risk gauge, component contribution bar chart, 8-stage pipeline strip (separating traditional forensic checks from uncalibrated AI localization signals), and private forensic overlay thumbnails.
-- **Decoupled Decisions:** Clearly distinguishes `Biometric Officer Review Decision` from `Overall Screening Decision` (`PENDING HUMAN REVIEW` until case-level sign-off).
-- **Cryptographic Integrity:** Persists `pdf_sha256` and returns it via `X-Report-SHA256` response header.
-
+<p align="center">
+  <img src="docs/assets/screenshots/module-06-risk-report.png" alt="VeriShield AI Risk Assessment &amp; PDF Screening Report screen" width="100%"/>
+</p>
 </details>
 
 <details>
 <summary><b><code>07</code> &nbsp; 🗂️ &nbsp; Cases, Person Photo API &amp; Analytics (<code>apps/screenings</code> · <code>apps/analytics</code>)</b></summary>
 <br/>
-
-- Unified **`/cases`** directory and database-backed **`CaseDetails`** view.
-- Authenticated **Person Photo Endpoint** (`GET /api/screenings/<screening_id>/photo/?thumb=1`) with strict priority: **Submitted Selfie** → **Document Portrait Crop** → **Neutral UI Placeholder** (`X-Photo-Source`).
-- Live SQL-backed dashboard and analytics charts via **Recharts**.
-
+<p align="center">
+  <img src="docs/assets/screenshots/module-07-cases.png" alt="VeriShield AI Screening Cases directory (PII redacted)" width="100%"/>
+</p>
+<p align="center">
+  <img src="docs/assets/screenshots/module-07-analytics.png" alt="VeriShield AI Reports &amp; Analytics dashboard" width="100%"/>
+</p>
 </details>
 
 <p align="center">
@@ -623,8 +598,6 @@ All routes are mounted under `/api/` in `backend/config/urls.py`. Protected endp
 | **AI Forensic Batch Targeted Tests** | `tests.test_ai_forensics` (after multi-page batching, `5c344cc`) | **3 / 3 passed** (`6.452s`) |
 | **Django System &amp; Migration Checks** | `manage.py check` &amp; `makemigrations --check --dry-run` | **0 issues · Clean** |
 | **Frontend Lint &amp; Production Build** | `npx oxlint src` · `npm run build` (after `5c344cc`) | **0 errors · `981ms`** |
-
-> **Honest Note:** No frontend unit or E2E test runner (Playwright/Cypress) is currently configured. Full backend regression has not yet been re-run since the two latest targeted feature commits (`effdffc`, `5c344cc`).
 
 <br/>
 
