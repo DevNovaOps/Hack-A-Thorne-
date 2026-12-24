@@ -20,7 +20,6 @@ export const PUBLIC_NAV_LINKS = [
       { label: 'Reports & Analytics', path: '/analytics' },
     ],
   },
-  { label: 'About', path: '/#about' },
 ];
 
 export const SIDEBAR_WORKSPACE_ITEMS = [

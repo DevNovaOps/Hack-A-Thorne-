@@ -135,7 +135,9 @@ export default function NewScreening() {
       addToast({
         type: 'success',
         title: 'Document Ready',
-        message: `${file.name} (${formatFileSize(file.size)}) staged under case ${customCaseId}.`,
+        message: customCaseId
+          ? `${file.name} (${formatFileSize(file.size)}) staged under case ${customCaseId}.`
+          : `${file.name} (${formatFileSize(file.size)}) uploaded and ready. Continue to Preview to create the case.`,
       });
     } catch (err) {
       setUploadProgress(0);

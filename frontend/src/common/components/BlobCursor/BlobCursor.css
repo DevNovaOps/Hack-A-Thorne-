@@ -15,9 +15,31 @@
 .vs-blob-cursor {
   position: fixed;
   inset: 0;
-  z-index: 450;
+  z-index: 600;
   pointer-events: none;
   overflow: hidden;
+}
+
+/* Hide native cursor everywhere when BlobCursor WebGL layer is active */
+html.has-blob-cursor,
+html.has-blob-cursor *,
+html.has-blob-cursor *::before,
+html.has-blob-cursor *::after {
+  cursor: none !important;
+}
+
+/* Restore native cursor only for form fields/controls on Login & Sign Up */
+html.has-blob-cursor.is-auth-cursor-page .vs-auth-form input:not([type='checkbox']),
+html.has-blob-cursor.is-auth-cursor-page .vs-auth-form textarea {
+  cursor: text !important;
+}
+
+html.has-blob-cursor.is-auth-cursor-page .vs-auth-form input[type='checkbox'],
+html.has-blob-cursor.is-auth-cursor-page .vs-auth-form button,
+html.has-blob-cursor.is-auth-cursor-page .vs-auth-form label,
+html.has-blob-cursor.is-auth-cursor-page .vs-auth-form a,
+html.has-blob-cursor.is-auth-cursor-page .vs-login-tab {
+  cursor: pointer !important;
 }
 
 @media print {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useTheme } from '../../../hooks/useTheme';
 import BlobCursor from './BlobCursor';
 
@@ -6,6 +7,8 @@ const FINE_POINTER_QUERY = '(hover: hover) and (pointer: fine)';
 
 export default function ThemeBlobCursor() {
   const { isDark } = useTheme();
+  const { pathname } = useLocation();
+  const isAuthPage = pathname === '/login' || pathname === '/signup';
   const [enabled, setEnabled] = useState(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return true;
     return window.matchMedia(FINE_POINTER_QUERY).matches;
@@ -18,6 +21,13 @@ export default function ThemeBlobCursor() {
     media.addEventListener('change', onChange);
     return () => media.removeEventListener('change', onChange);
   }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('is-auth-cursor-page', isAuthPage);
+    return () => {
+      document.documentElement.classList.remove('is-auth-cursor-page');
+    };
+  }, [isAuthPage]);
 
   if (!enabled) return null;
 
@@ -45,7 +55,7 @@ export default function ThemeBlobCursor() {
       splashGravity={0}
       regrow={0.6}
       shadow={false}
-      hideCursor={false}
+      hideCursor={true}
     />
   );
 }

@@ -409,8 +409,10 @@ const BlobCursor = ({
       if (s.hideCursor && parent && !restoreCursor) {
         const previous = parent.style.cursor;
         parent.style.cursor = 'none';
+        document.documentElement.classList.add('has-blob-cursor');
         restoreCursor = () => {
           parent.style.cursor = previous;
+          document.documentElement.classList.remove('has-blob-cursor');
         };
       } else if (!s.hideCursor && restoreCursor) {
         restoreCursor();
